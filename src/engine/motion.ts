@@ -111,13 +111,14 @@ export function rungeKutta(
 }
 
 /** 1 組の刻みに許す誤差。比べる大きさに対する割合（AD-17） */
-const TOLERANCE = 1e-7;
+const TOLERANCE = 1e-10;
 
-/** 1 組の刻みで進めた値と、その長さを使ってよいかどうか。 */
+/** 1 組の刻みで進めた値と、その長さを使ってよいかを決める値。 */
 export interface Pair {
   readonly next: Moment;
   readonly calm: boolean;
-  readonly accurate: boolean;
+  /** 誤差の見積もりの、許す誤差に対する比。1 以下なら使ってよい */
+  readonly error: number;
 }
 
 /**
@@ -127,7 +128,7 @@ export interface Pair {
  * 前者なら速さは 0 にならず、後者なら速さは一方へ変わり続けるので、
  * 途中で止まったかどうかが、終わりの速さの符号だけで分かる（AD-16）。
  *
- * `accurate` は、速さ・質量・ガスのエネルギーの誤差の見積もりが、どれも小さいこと（AD-17）。
+ * `error` は、速さ・質量・ガスのエネルギーの誤差の見積もりのうち、いちばん大きいもの（AD-17）。
  * 1 回の刻みで進めた値と比べる。4 次の方法では、刻みを半分にすると誤差が 16 分の 1 になるので、差の 15 分の 1 が残りの誤差になる。
  */
 export function stepPair(rate: RateOf, from: Moment, h: number): Pair {
@@ -147,9 +148,12 @@ export function stepPair(rate: RateOf, from: Moment, h: number): Pair {
   }
   const calm = h * largest <= Math.abs(from.omega) / 2 || change <= Math.abs(first.omega) / 2;
 
-  const isClose = (key: 'omega' | 'mass' | 'energy', scale: number): boolean =>
-    Math.abs(next[key] - whole.next[key]) / 15 <= TOLERANCE * scale;
-  const accurate =
-    isClose('omega', Math.max(Math.abs(from.omega), Math.abs(next.omega))) && isClose('mass', from.mass) && isClose('energy', from.energy);
-  return { next, calm, accurate };
+  const errorOf = (key: 'omega' | 'mass' | 'energy', scale: number): number =>
+    Math.abs(next[key] - whole.next[key]) / 15 / (TOLERANCE * scale);
+  const error = Math.max(
+    errorOf('omega', Math.max(Math.abs(from.omega), Math.abs(next.omega))),
+    errorOf('mass', from.mass),
+    errorOf('energy', from.energy),
+  );
+  return { next, calm, error };
 }

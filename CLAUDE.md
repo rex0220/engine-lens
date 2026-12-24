@@ -2,7 +2,7 @@
 
 Engine Lens は、エンジンをクランクの角度で 15° ずつ進めて・戻して、圧力・温度・トルクをのぞくブラウザー教材（MIT ライセンス）。隣の `../z80-lens`・`../watch-lens` の姉妹作で、道具と画面の流儀をならう。
 
-- **今の段階: Phase 0（`src/engine/`、画面なし）を実装し、Codex の実装レビュー（`docs/architecture.md` 付録 B.3）を反映済み。直した差分の再レビュー 0S の裁定が済めば、Phase 0 は完了。Phase 1 の画面は、Watch Lens の Phase 1 の画面が固まってから。** `prototypes/phase0/` は使い捨ての試作。段階が進んだら、この行を直す（短く保つ）。
+- **今の段階: Phase 0（`src/engine/`、画面なし）は完了（2026-12-24。記録は `docs/architecture.md` 付録 A.9・B.4）。次の Phase 1（画面）は未着手で、着手はオーナーが決める。** `prototypes/phase0/` は使い捨ての試作。段階が進んだら、この行を直す（短く保つ）。
 
 ## 文書
 

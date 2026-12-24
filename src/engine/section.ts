@@ -101,8 +101,8 @@ interface Reached {
   readonly moment: Moment;
   /** 使った時間（秒） */
   readonly time: number;
-  /** 速さ 0 や停留点に合わせて切り詰める前の、組の長さ（秒） */
-  readonly length: number;
+  /** 次の組の長さの上限（秒） */
+  readonly longest: number;
 }
 
 /**
@@ -115,12 +115,13 @@ function stepToward(rate: RateOf, from: Moment, target: number, direction: Direc
   const after = (time: number): Moment => stepPair(rate, from, time).next;
 
   let time = h;
-  let { next: end, calm, accurate } = stepPair(rate, from, time);
-  while (!(calm && accurate) && time > MIN_LENGTH) {
+  let { next: end, calm, error } = stepPair(rate, from, time);
+  while (!(calm && error <= 1) && time > MIN_LENGTH) {
     time = Math.max(time / 2, MIN_LENGTH);
-    ({ next: end, calm, accurate } = stepPair(rate, from, time));
+    ({ next: end, calm, error } = stepPair(rate, from, time));
   }
-  const length = time;
+  // 長さを 2 倍にすると、誤差は 32 倍になる。その余裕があるときだけ、次に 2 倍まで戻す
+  const longest = Math.max(error <= 1 / 32 ? 2 * time : time, MIN_LENGTH);
 
   if (isBack(end)) {
     // 速さ 0 の瞬間を、二分法で探す。下限の長さでも落ち着かないときは、その終わりを速さ 0 とする
@@ -139,7 +140,7 @@ function stepToward(rate: RateOf, from: Moment, target: number, direction: Direc
     end = { ...end, omega: 0 };
   }
   // 届いたかどうかは、この終わりの角度だけで決める。どれほど近くても、届いていなければ着いたことにしない
-  if (!isOver(end) || end.angle === target) return { moment: end, time, length };
+  if (!isOver(end) || end.angle === target) return { moment: end, time, longest };
 
   // 着く瞬間を、ニュートン法で探す。範囲を外れたら二分法に戻す
   let low = 0;
@@ -154,7 +155,7 @@ function stepToward(rate: RateOf, from: Moment, target: number, direction: Direc
     if (isOver(end)) high = time;
     else low = time;
   }
-  return { moment: { ...end, angle: target, omega: isBack(end) ? 0 : end.omega }, time, length };
+  return { moment: { ...end, angle: target, omega: isBack(end) ? 0 : end.omega }, time, longest };
 }
 
 /** 次の 1 組の長さ（設計書 3.5 の 3）。 */
@@ -222,16 +223,16 @@ export function advance(engine: Engine, state: State, limits: StepLimits = STAND
   };
 
   let steps = 0;
-  let longest = Infinity; // 前の組で縮めた長さから、2 倍ずつ戻す
+  let longest = Infinity;
   for (const stop of stopsFrom(engine, controls, start.angle, direction)) {
     while (now.angle !== stop.angle) {
       steps += 2;
       if (steps > MAX_STEPS) return failed('step-limit');
       const rate = rateOf(engine, controls, direction, burning);
       const reached = stepToward(rate, now, stop.angle, direction, Math.min(longest, pairLength(now, burning, limits)));
-      longest = 2 * Math.max(reached.length, MIN_LENGTH);
       now = reached.moment;
       time += reached.time;
+      longest = reached.longest;
       if (!isSound(now)) return failed('out-of-range');
       if (burning !== null) {
         burning = { age: burning.age + reached.time, duration: burning.duration };
