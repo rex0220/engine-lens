@@ -1,0 +1,222 @@
+import { describe, expect, it } from 'vitest';
+import { initialState, parseEngine } from '../src/engine';
+import { changed, engineOf, isDeepFrozen, type Json, problems, sample, SAMPLES } from './helpers';
+
+const broken = (change: (json: Json) => void): string[] => problems(changed('idle', change));
+/** "a.b[0].c" の場所の値を書き換える。 */
+const put = (path: string, value: unknown) => (json: Json): void => {
+  const keys = path.split(/[.[\]]+/).filter((key) => key !== '');
+  const last = keys.pop() as string;
+  keys.reduce((at, key) => at[key], json)[last] = value;
+};
+
+describe('定義 JSON の検査（DEF-01〜DEF-03・DEF-07）', () => {
+  it.each(SAMPLES)('見本 %s を読める', (name) => {
+    expect(problems(sample(name))).toEqual([]);
+  });
+
+  it.each([[null], ['x'], [[]], [undefined], [3]])('オブジェクトでない値 %j', (value) => {
+    expect(problems(value)).toEqual(['error ']);
+  });
+
+  it('形式か版が違えば、ほかは調べない', () => {
+    expect(broken((json) => Object.assign(json, { format: 'watch-lens-movement', fuel: 0 }))).toEqual(['error format']);
+    expect(broken((json) => Object.assign(json, { version: 2, fuel: 0 }))).toEqual(['error version']);
+    expect(broken((json) => (json.version = '1'))).toEqual(['error version']);
+  });
+
+  it('離れたところの誤りを、1 回でまとめて返す', () => {
+    const found = broken((json) => {
+      json.connections = [];
+      delete json.name;
+      json.crankshaft.inertia = 0;
+      json.cylinders[0].bore = '70';
+      json.cylinders[0].color = 'red';
+      json.intake = 5;
+      delete json.exhaust.close;
+      json.start.spark = 1;
+    });
+    expect(found.sort()).toEqual(
+      ['connections', 'name', 'crankshaft.inertia', 'cylinders[0].bore', 'cylinders[0].color', 'intake', 'exhaust.close', 'start.spark']
+        .map((where) => `error ${where}`)
+        .sort(),
+    );
+  });
+
+  it('例の項目は、すべて必須で、無ければ 1 つずつ知らせる', () => {
+    const paths = (value: Json, where: string): string[] =>
+      Object.keys(value).flatMap((key) => {
+        const path = Array.isArray(value) ? `${where}[${key}]` : where === '' ? key : `${where}.${key}`;
+        const inner = value[key];
+        return typeof inner === 'object' ? [...(Array.isArray(value) ? [] : [path]), ...paths(inner, path)] : [path];
+      });
+    const all = paths(sample('idle'), '');
+    expect(all).toHaveLength(32);
+    for (const path of all) {
+      const found = broken((json) => {
+        const keys = path.split(/[.[\]]+/).filter((key) => key !== '');
+        const last = keys.pop() as string;
+        delete keys.reduce((at, key) => at[key], json)[last];
+      });
+      expect(found, path).toEqual([`error ${path}`]);
+    }
+  });
+
+  // [場所, 下限, 上限]。外れたら知らせは 1 つだけ
+  it.each([
+    ['crankshaft.inertia', 0.001, 10],
+    ['crankshaft.friction', 0.1, 100],
+    ['crankshaft.frictionPerSpeed', 0.0001, 0.1],
+    ['cylinders[0].compressionRatio', 4, 25],
+    ['cylinders[0].reciprocatingMass', 0.01, 5],
+    ['intake.open', -60, 40],
+    ['intake.close', 150, 280],
+    ['exhaust.open', 440, 570],
+    ['exhaust.close', 680, 780],
+    ['start.rpm', 100, 6000],
+    ['start.throttle', 0, 1],
+    ['start.load', 0, 1000],
+    ['start.advance', -20, 60],
+  ])('%s は %d〜%d', (path, min, max) => {
+    expect(broken(put(path, min))).toEqual([]);
+    expect(broken(put(path, max))).toEqual([]);
+    for (const value of [min - 1e-6, max + 1e-6, String(min), null, true, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(broken(put(path, value)), String(value)).toEqual([`error ${path}`]);
+    }
+  });
+
+  it('内径と行程は 20〜200 mm。ほかの項目との比は、合わせて変えて調べる', () => {
+    const sized = (bore: number, stroke: number) =>
+      broken((json) => {
+        const piston = (Math.PI * bore ** 2) / 4;
+        Object.assign(json.cylinders[0], { bore, stroke, rod: stroke * 2 });
+        Object.assign(json.intake, { area: piston * 0.1, throttleArea: piston * 0.01 });
+        json.exhaust.area = piston * 0.1;
+      });
+    expect(sized(20, 20)).toEqual([]);
+    expect(sized(200, 200)).toEqual([]);
+    expect(sized(19.9, 20)).toEqual(['error cylinders[0].bore']);
+    expect(sized(20, 200.1)).toEqual(['error cylinders[0].stroke']);
+  });
+
+  it('部品をまたぐ範囲: コンロッドと行程、弁とピストンの面積', () => {
+    const piston = (Math.PI * 70 ** 2) / 4;
+    expect(broken(put('cylinders[0].rod', 65))).toEqual([]);
+    expect(broken(put('cylinders[0].rod', 325))).toEqual([]);
+    for (const rod of [64.9, 325.1, 0, -120]) expect(broken(put('cylinders[0].rod', rod))).toEqual(['error cylinders[0].rod']);
+    for (const [path, min, max] of [['intake.area', 0.01, 0.3], ['intake.throttleArea', 0.0001, 0.3], ['exhaust.area', 0.01, 0.3]] as const) {
+      expect(broken(put(path, piston * min * 1.0001))).toEqual([]);
+      expect(broken(put(path, piston * max * 0.9999))).toEqual([]);
+      for (const area of [piston * min * 0.999, piston * max * 1.001, 0, -400]) expect(broken(put(path, area)), `${path} ${area}`).toEqual([`error ${path}`]);
+    }
+  });
+
+  it('比べる相手に誤りがあれば、またぐ範囲は調べない。1 つの値だけで分かる誤りは、別に知らせる', () => {
+    expect(broken(put('cylinders[0].stroke', '65'))).toEqual(['error cylinders[0].stroke']);
+    expect(broken(put('cylinders[0].bore', 1000))).toEqual(['error cylinders[0].bore']);
+    const both = broken((json) => {
+      json.cylinders[0].bore = '70';
+      json.intake.area = -400;
+    });
+    expect(both.sort()).toEqual(['error cylinders[0].bore', 'error intake.area']);
+  });
+
+  it('名前と燃料と始め方', () => {
+    expect(broken(put('name', 'あ'.repeat(100)))).toEqual([]);
+    for (const name of ['', 'あ'.repeat(101), 1]) expect(broken(put('name', name))).toEqual(['error name']);
+    for (const id of ['', 'x'.repeat(21), 1]) expect(broken(put('cylinders[0].id', id))).toEqual(['error cylinders[0].id']);
+    for (const fuel of ['gasolin', '', null]) expect(broken(put('fuel', fuel))).toEqual(['error fuel']);
+    for (const from of ['idle', 0]) expect(broken(put('start.from', from))).toEqual(['error start.from']);
+  });
+});
+
+describe('気筒の一覧と「未対応」（DEF-04・DEF-08）', () => {
+  /** 2 番の気筒を足す。 */
+  const second = (changes: Json = {}) => (json: Json): void => {
+    json.cylinders.push({ ...json.cylinders[0], id: '2', delay: 360, ...changes });
+  };
+
+  it('書き方の正しい 2 気筒、軽油、水素は「未対応」', () => {
+    expect(broken(second())).toEqual(['unsupported cylinders']);
+    expect(broken(put('fuel', 'diesel'))).toEqual(['unsupported fuel']);
+    expect(broken(put('fuel', 'hydrogen'))).toEqual(['unsupported fuel']);
+    expect(broken((json) => (second()(json), (json.fuel = 'diesel')))).toEqual(['unsupported cylinders', 'unsupported fuel']);
+  });
+
+  it('書き誤りがあれば、「未対応」は知らせない', () => {
+    expect(broken((json) => (second()(json), (json.start.rpm = 0)))).toEqual(['error start.rpm']);
+    expect(broken(second({ id: '1' }))).toEqual(['error cylinders[1].id']);
+    expect(broken(second({ delay: 720 }))).toEqual(['error cylinders[1].delay']);
+  });
+
+  it('気筒の数と、1 番の気筒の遅れ', () => {
+    expect(broken(put('cylinders', []))).toEqual(['error cylinders']);
+    expect(broken(put('cylinders', {}))).toEqual(['error cylinders']);
+    expect(broken(put('cylinders', [1]))).toEqual(['error cylinders[0]']);
+    expect(broken((json) => (json.cylinders = Array.from({ length: 7 }, (_, i) => ({ ...json.cylinders[0], id: String(i) }))))).toEqual(['error cylinders']);
+    expect(broken(put('cylinders[0].delay', 180))).toEqual(['error cylinders[0].delay']);
+    expect(broken(put('cylinders[0].delay', -1))).toEqual(['error cylinders[0].delay']);
+  });
+
+  it('弁の面積は、すべての気筒のピストンと比べ、知らせは項目ごとに 1 つ', () => {
+    expect(broken(second({ bore: 20 })).sort()).toEqual(['error exhaust.area', 'error intake.area']);
+    const three = broken((json) => {
+      second({ bore: 20 })(json);
+      second({ bore: 21, id: '3' })(json);
+    });
+    expect(three.sort()).toEqual(['error exhaust.area', 'error intake.area']);
+  });
+});
+
+describe('検査を通った定義（DEF-05・DEF-06・ENG-06）', () => {
+  it('中まで凍結してあり、元の JSON を書き換えても変わらない', () => {
+    const json = sample('idle');
+    const engine = engineOf(json);
+    expect(isDeepFrozen(engine)).toBe(true);
+    const before = JSON.stringify(engine);
+    json.cylinders[0].bore = 100;
+    json.start.rpm = 5;
+    json.crankshaft.inertia = 9;
+    expect(JSON.stringify(engine)).toBe(before);
+    expect(engine.definition).toMatchObject({ name: json.name, fuel: 'gasoline', cylinders: [{ bore: 70 }], start: { rpm: 1000 } });
+  });
+
+  it('mm・mm² を m・m² にする。容積は、手で計算した値と合う', () => {
+    const { chambers: [chamber], inertia, friction } = engineOf(sample('idle'));
+    expect([inertia, friction]).toEqual([0.05, 1.2]);
+    // 内径 70 mm・行程 65 mm の行程容積は 250.1493 cc。圧縮比 10 なので、すき間はその 1/9
+    expect(chamber.shapeAt(180).volume - chamber.shapeAt(0).volume).toBeCloseTo(250.1493e-6, 10);
+    expect(chamber.shapeAt(180).volume / chamber.shapeAt(0).volume).toBeCloseTo(10, 10);
+    expect([chamber.intake.area, chamber.throttleArea, chamber.exhaust.area].map((v) => +v.toPrecision(12))).toEqual([4e-4, 5e-5, 4e-4]);
+  });
+
+  it('弁の角度を 1e-6° の格子にそろえる（AD-14）', () => {
+    const { chambers: [{ intake, exhaust }], valveStops } = engineOf(
+      changed('idle', (json) => {
+        Object.assign(json.intake, { open: 0.0000004, close: 220.0000004 });
+        Object.assign(json.exhaust, { open: 499.9999996, close: 719.9999996 });
+      }),
+    );
+    expect([intake.open, intake.close, exhaust.open, exhaust.close]).toEqual([0, 220, 500, 720]);
+    expect(valveStops.map(({ angle }) => angle)).toEqual([0, 220, 500, 0]);
+  });
+
+  it('「回っているところから」と「キック」', () => {
+    const running = initialState(engineOf(sample('idle')));
+    expect(running).toMatchObject({ cycle: 0, angle: 0, time: 0, controls: { throttle: 0.124, load: 0, advance: 10, spark: true } });
+    expect(running.omega).toBeCloseTo((1000 * 2 * Math.PI) / 60, 10);
+    expect(running.chambers[0]).toMatchObject({ fuel: 0, fired: false, burn: null });
+
+    const kicked = initialState(engineOf(sample('kick-start')));
+    expect(kicked).toMatchObject({ cycle: 0, angle: 180, controls: { throttle: 1 } });
+    const { mass, fuel } = kicked.chambers[0];
+    expect(fuel / mass).toBeCloseTo(1 / 15.7, 12);
+    // 1 気圧・300 K の混合気。気体の状態方程式で、277.94 cc が 0.32710 g
+    expect(mass * 1e3).toBeCloseTo((101325 * 277.9437e-6 * 1e3) / (287 * 300), 6);
+  });
+
+  it('-0 は 0 にそろえる', () => {
+    const result = parseEngine(JSON.parse(JSON.stringify(sample('idle')).replace('"load":0', '"load":-0')));
+    expect(result.ok && Object.is(result.engine.definition.start.load, 0)).toBe(true);
+  });
+});

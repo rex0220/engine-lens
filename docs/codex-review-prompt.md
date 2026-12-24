@@ -116,3 +116,54 @@ A と B は見る範囲が違い、どちらを先にしても、同時に動か
 7. **文書**: 要件と設計書の食い違い、新しく書いた文のあいまいさ、付録 A の数値と試作の出力の違い。
 
 最後に、Phase 0 の実装に進んでよいかを判定する。
+
+## Phase 0 の実装レビュー C（計算）
+
+指摘の ID は `0C-01` からとする。C と D は見る範囲が違い、同時に動かしてよい。
+
+対象は `src/engine/` の `units.ts`・`crank.ts`・`gas.ts`・`motion.ts`・`section.ts`・`state.ts`・`inspect.ts`・`definition/compile.ts` と、`tests/` の `physics`・`section`・`balance`・`random`・`samples`。設計は、設計書 2 章・3.3〜3.5・3.8・3.9、付録 A.6〜A.8・B.2。
+
+読み出し専用でも、次のコマンドは動く。
+
+```sh
+npx tsc --noEmit && npx tsc --noEmit -p tests && npx oxlint
+npx vitest run --configLoader native
+node --input-type=module -e '
+import { registerHooks } from "node:module";
+registerHooks({ resolve(s, c, n) { try { return n(s, c); } catch (e) { if (s.startsWith(".")) return n(s + ".ts", c); throw e; } } });
+const { readFileSync } = await import("node:fs");
+const { parseEngine, createSession, inspect } = await import("./src/engine/index.ts");
+const { engine } = parseEngine(JSON.parse(readFileSync("src/samples/idle.json", "utf8")));
+const session = createSession(engine); session.nextStroke();
+console.log(inspect(engine, session.current.state));'
+```
+
+確かめてほしいこと:
+
+1. **設計どおりか**: 3.3 の式と 3.5 の 1〜7 が、そのとおりに書かれているか。違うところは、どちらが正しいかも書く。
+2. **速さ 0 の近く**: 書き直した 3.5 の 4〜7（AD-16）は、まだ独立した目で確かめていない。見逃す停止、起きていないできごと、終わらない計算、時間の進まない区間が続く場合を、自分で条件を作って探す。負荷を替えて同じ向きへまた動き出す場合、弁や点火の角度のすぐ手前で止まる場合、燃え終わりと重なる場合も見る。
+3. **境目の値**: 角度が 0° と 720°、逆転で 0° を通るとき、`cycle`・`cycleEnergy`・`fired`、`-0`、弁の開閉が 720° をまたぐとき、`stopped` と `reversed` の分け方。
+4. **状態**: `State` に、書き換えられるところや、計算に効くのに入っていない値が無いか。
+5. **収支と読み出し**: 残差が、両端の状態から独立に求まっているか。トルクの内訳の符号、止まっているときの抵抗。
+6. **テストの強さ**: 付録 A.8 の 43 通りに無い壊し方で、テストが通ってしまうものを探す。許す誤差が大きすぎて、誤りを隠しているテストは無いか。
+7. **付録 A.8**: 書いた数値と結論が、手元の実行と合うか。
+
+最後に、Phase 0 を完了としてよいかを判定する。
+
+## Phase 0 の実装レビュー D（定義・履歴・API・テスト）
+
+指摘の ID は `0D-01` からとする。動かし方は、レビュー C と同じ。
+
+対象は `src/engine/` の `definition/`・`state.ts`（`withControls`・`initialState`）・`session.ts`・`index.ts`、`src/samples/`、`package.json`・`tsconfig.json`・`.oxlintrc.json`、`tests/` の `parse`・`session`・`boundaries`・`random`。設計は、設計書 3.1・3.2・3.4・3.6〜3.9、要件は DEF・STP・ENG・TST。
+
+確かめてほしいこと:
+
+1. **定義の検査**: 3.2 の表・検査の順と一致するか。誤って通す値、誤って断る値、知らせ漏れ、1 つの誤りから 2 つ出る知らせ、「エラー」と「未対応」の取り違えを、自分で作った JSON で探す。`__proto__`・`constructor` のような項目名、とても大きい配列、まれな文字も見る。
+2. **履歴**: 3.6 の表のとおりか。上限の前後、過去位置での操作、値の変わらない操作、進めないとき、`nextStroke()`、上限 1。返した記録から、中の状態を書き換えられないか。
+3. **操作**: `withControls` が受け付ける値と、JSON の検査の範囲が同じか。範囲を外れた値で例外になったとき、何も変わらないか。
+4. **公開 API**: 3.7 と一致するか。Phase 1 の画面と共有 URL（SHR-01、AD-12・13）を作るのに、足りないものや、形を変えることになるものは無いか。先回りして作ったものは無いか。
+5. **要件とテスト**: Phase 0 の要件ごとに、確かめるテストがあるか。3.9 の表にあってテストに無いもの。要件の ID の付け間違い。
+6. **境界**: `src/engine/` が、外の部品・ブラウザーの API・時計・乱数を使っていないか。`boundaries.test.ts` がすり抜けさせる書き方は無いか。
+7. **文書**: 設計書・要件・`CLAUDE.md` と、コードの食い違い。
+
+最後に、Phase 0 を完了としてよいかを判定する。

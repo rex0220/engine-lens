@@ -1,0 +1,203 @@
+import { compileEngine, type Engine } from './compile';
+import type {
+  Controls,
+  CrankshaftDefinition,
+  CylinderDefinition,
+  Diagnostic,
+  EngineDefinition,
+  FuelName,
+  IntakeDefinition,
+  StartDefinition,
+  ValveDefinition,
+} from './types';
+
+export const FORMAT = 'engine-lens-engine';
+export const VERSION = 1;
+
+export type ParseResult =
+  | { readonly ok: true; readonly engine: Engine }
+  | { readonly ok: false; readonly diagnostics: readonly Diagnostic[] };
+
+type Fields = Readonly<Record<string, unknown>>;
+
+/** 数の範囲。どれも、計算が続けられると確かめた範囲（DEF-07、設計書 付録 A.4）。 */
+interface Range {
+  readonly accepts: (value: number) => boolean;
+  readonly expected: string;
+}
+const between = (min: number, max: number): Range => ({
+  accepts: (value) => value >= min && value <= max,
+  expected: `${min} 以上 ${max} 以下`,
+});
+const POSITIVE: Range = { accepts: (value) => value > 0, expected: '0 より大きい数' };
+
+const CRANKSHAFT: Readonly<Record<keyof CrankshaftDefinition, Range>> = {
+  inertia: between(0.001, 10),
+  friction: between(0.1, 100),
+  frictionPerSpeed: between(0.0001, 0.1),
+};
+const CYLINDER: Readonly<Record<Exclude<keyof CylinderDefinition, 'id'>, Range>> = {
+  bore: between(20, 200),
+  stroke: between(20, 200),
+  rod: POSITIVE, // stroke との比は、別に調べる
+  compressionRatio: between(4, 25),
+  reciprocatingMass: between(0.01, 5),
+  delay: { accepts: (value) => value >= 0 && value < 720, expected: '0 以上 720 未満' },
+};
+// 面積とピストンの面積の比は、別に調べる
+const INTAKE: Readonly<Record<keyof IntakeDefinition, Range>> = {
+  open: between(-60, 40),
+  close: between(150, 280),
+  area: POSITIVE,
+  throttleArea: POSITIVE,
+};
+const EXHAUST: Readonly<Record<keyof ValveDefinition, Range>> = {
+  open: between(440, 570),
+  close: between(680, 780),
+  area: POSITIVE,
+};
+const START_RPM = between(100, 6000);
+/** 運転中に変えられる数の範囲。 */
+export const CONTROL_RANGES: Readonly<Record<Exclude<keyof Controls, 'spark'>, Range>> = {
+  throttle: between(0, 1),
+  load: between(0, 1000),
+  advance: between(-20, 60),
+};
+
+const ROD_PER_STROKE = { min: 1, max: 5 };
+/** ピストンの面積に対する、弁と絞りの面積の割合 */
+const VALVE_SHARE = { min: 0.01, max: 0.3 };
+const THROTTLE_SHARE = { min: 0.0001, max: 0.3 };
+
+const FUELS: readonly FuelName[] = ['gasoline', 'diesel', 'hydrogen'];
+const STARTS: readonly StartDefinition['from'][] = ['running', 'kick'];
+const MAX_CYLINDERS = 6;
+
+const isFields = (value: unknown): value is Fields =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const keysOf = <T extends object>(ranges: T): (keyof T & string)[] => Object.keys(ranges) as (keyof T & string)[];
+
+/** `JSON.parse` した値を検査し、動かせるエンジンにする。見つかる誤りは、まとめて返す（DEF-02・DEF-03・DEF-08）。 */
+export function parseEngine(input: unknown): ParseResult {
+  const errors: Diagnostic[] = [];
+  const report = (where: string, message: string): void => {
+    errors.push({ kind: 'error', where, message });
+  };
+  const failed = (diagnostics: readonly Diagnostic[]): ParseResult => ({ ok: false, diagnostics });
+
+  if (!isFields(input)) {
+    report('', '定義は、JSON のオブジェクトにしてください。');
+    return failed(errors);
+  }
+  // 形式か版が違えば、ほかの項目の意味も分からないので、ここでやめる
+  if (input.format !== FORMAT) {
+    report('format', `形式は "${FORMAT}" にしてください。`);
+    return failed(errors);
+  }
+  if (input.version !== VERSION) {
+    report('version', `読める版は ${VERSION} だけです。`);
+    return failed(errors);
+  }
+
+  const pathOf = (where: string, key: string): string => (where === '' ? key : `${where}.${key}`);
+  const checkFields = (fields: Fields, where: string, keys: readonly string[]): void => {
+    for (const key of keys) if (!Object.hasOwn(fields, key)) report(pathOf(where, key), '項目がありません。');
+    for (const key of Object.keys(fields)) if (!keys.includes(key)) report(pathOf(where, key), '知らない項目です。');
+  };
+  /** 項目の値が条件に合えば返す。項目が無いことは checkFields が知らせる。 */
+  const read = <T>(fields: Fields, where: string, key: string, accepts: (value: unknown) => value is T, expected: string): T | undefined => {
+    if (!Object.hasOwn(fields, key)) return undefined;
+    const value = fields[key];
+    if (accepts(value)) return value;
+    report(pathOf(where, key), `${expected}にしてください。`);
+    return undefined;
+  };
+  const readObject = (fields: Fields, where: string, key: string): Fields =>
+    read(fields, where, key, isFields, 'オブジェクト') ?? {};
+  const readNumber = (fields: Fields, where: string, key: string, range: Range): number | undefined => {
+    const value = read(fields, where, key, (v): v is number => typeof v === 'number' && Number.isFinite(v), '数');
+    if (value === undefined) return undefined;
+    if (range.accepts(value)) return value + 0; // -0 を 0 にそろえる
+    report(pathOf(where, key), `${range.expected}にしてください。`);
+    return undefined;
+  };
+  const readNumbers = <K extends string>(fields: Fields, where: string, ranges: Readonly<Record<K, Range>>): Partial<Record<K, number>> => {
+    const values: Partial<Record<K, number>> = {};
+    for (const key of keysOf(ranges)) values[key] = readNumber(fields, where, key, ranges[key]);
+    return values;
+  };
+  const isText = (max: number) => (value: unknown): value is string =>
+    typeof value === 'string' && value !== '' && [...value].length <= max;
+  /** 中の項目を調べる。オブジェクトでないときは、それだけを知らせる。 */
+  const section = (key: string, keys: readonly string[]): Fields => {
+    const fields = readObject(top, '', key);
+    if (isFields(top[key])) checkFields(fields, key, keys);
+    return fields;
+  };
+
+  const top: Fields = input;
+  checkFields(top, '', ['format', 'version', 'name', 'crankshaft', 'cylinders', 'intake', 'exhaust', 'fuel', 'start']);
+  const name = read(top, '', 'name', isText(100), '1〜100 文字の文字列');
+  const crankshaft = readNumbers(section('crankshaft', keysOf(CRANKSHAFT)), 'crankshaft', CRANKSHAFT);
+  const intake = readNumbers(section('intake', keysOf(INTAKE)), 'intake', INTAKE);
+  const exhaust = readNumbers(section('exhaust', keysOf(EXHAUST)), 'exhaust', EXHAUST);
+  const fuel = read(top, '', 'fuel', (v): v is FuelName => FUELS.some((known) => known === v), `${FUELS.map((known) => `"${known}"`).join('・')} のどれか`);
+
+  const startFields = section('start', ['from', 'rpm', ...keysOf(CONTROL_RANGES), 'spark']);
+  const from = read(startFields, 'start', 'from', (v): v is StartDefinition['from'] => STARTS.some((known) => known === v), '"running" か "kick" ');
+  const start = {
+    from,
+    rpm: readNumber(startFields, 'start', 'rpm', START_RPM),
+    ...readNumbers(startFields, 'start', CONTROL_RANGES),
+    spark: read(startFields, 'start', 'spark', (v): v is boolean => typeof v === 'boolean', 'true か false '),
+  };
+
+  const cylinders: Partial<CylinderDefinition>[] = [];
+  const list = read(top, '', 'cylinders', (v): v is readonly unknown[] => Array.isArray(v), '配列') ?? [];
+  if (Array.isArray(top.cylinders) && (list.length < 1 || list.length > MAX_CYLINDERS)) {
+    report('cylinders', `気筒は 1〜${MAX_CYLINDERS} 個にしてください。`);
+  }
+  const ids = new Set<string>();
+  for (const [index, value] of list.slice(0, MAX_CYLINDERS).entries()) {
+    const where = `cylinders[${index}]`;
+    if (!isFields(value)) {
+      report(where, 'オブジェクトにしてください。');
+      continue;
+    }
+    checkFields(value, where, ['id', ...keysOf(CYLINDER)]);
+    const id = read(value, where, 'id', isText(20), '1〜20 文字の文字列');
+    if (id !== undefined && ids.has(id)) report(`${where}.id`, `"${id}" という気筒が 2 つあります。`);
+    if (id !== undefined) ids.add(id);
+    const numbers = readNumbers(value, where, CYLINDER);
+    const { stroke, rod, delay, bore } = numbers;
+    if (index === 0 && delay !== undefined && delay !== 0) report(`${where}.delay`, '1 番の気筒の遅れは 0 にしてください。');
+    // 部品をまたぐ範囲。比べる値が、どちらも正しいときだけ調べる
+    if (stroke !== undefined && rod !== undefined && (rod < stroke * ROD_PER_STROKE.min || rod > stroke * ROD_PER_STROKE.max)) {
+      report(`${where}.rod`, `行程（${stroke} mm）の ${ROD_PER_STROKE.min}〜${ROD_PER_STROKE.max} 倍にしてください。`);
+    }
+    cylinders.push({ ...numbers, ...(id === undefined ? {} : { id }) });
+    if (bore === undefined) continue;
+    const piston = (Math.PI * bore ** 2) / 4;
+    for (const [key, area, share] of [
+      ['intake.area', intake.area, VALVE_SHARE],
+      ['intake.throttleArea', intake.throttleArea, THROTTLE_SHARE],
+      ['exhaust.area', exhaust.area, VALVE_SHARE],
+    ] as const) {
+      if (area === undefined || (area >= piston * share.min && area <= piston * share.max)) continue;
+      if (errors.some(({ where: known }) => known === key)) continue; // 知らせは、項目ごとに 1 つ
+      report(key, `${where} のピストンの面積（${piston.toFixed(1)} mm²）の ${share.min * 100}〜${share.max * 100}% にしてください。`);
+    }
+  }
+  if (errors.length > 0) return failed(errors);
+
+  // 誤りが無ければ、すべての項目がそろっている
+  const definition = { name, crankshaft, cylinders, intake, exhaust, fuel, start } as EngineDefinition;
+  const unsupported: Diagnostic[] = [];
+  if (definition.cylinders.length > 1) {
+    unsupported.push({ kind: 'unsupported', where: 'cylinders', message: '気筒が 2 つ以上のエンジンは、まだ動かせません。' });
+  }
+  if (definition.fuel !== 'gasoline') {
+    unsupported.push({ kind: 'unsupported', where: 'fuel', message: 'ガソリンのほかの燃料は、まだ使えません。' });
+  }
+  return unsupported.length > 0 ? failed(unsupported) : { ok: true, engine: compileEngine(definition) };
+}

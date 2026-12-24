@@ -1,0 +1,144 @@
+import type { Engine } from './definition/compile';
+import type { Controls } from './definition/types';
+import { advance, type EngineEvent, type FailureReason } from './section';
+import { initialState, type State, withControls } from './state';
+
+/** その記録ができた理由。`changes` は、実際に変わった操作の値。 */
+export type Cause =
+  | { readonly type: 'initial' }
+  | { readonly type: 'section' }
+  | { readonly type: 'control'; readonly changes: Partial<Controls> };
+
+/** 履歴の 1 件。中まで凍結してあるので、外へそのまま渡せる。 */
+export interface HistoryRecord {
+  /** 初期状態を 0 とする通し番号。古い記録を捨てても、振り直さない */
+  readonly position: number;
+  readonly cause: Cause;
+  readonly state: State;
+  /** この記録までの区間で起きたこと。いちばん古い記録では空（AD-13） */
+  readonly events: readonly EngineEvent[];
+}
+
+/** 進めなかった理由。止まっているか、計算できない */
+export type Halt = 'stopped' | FailureReason;
+
+/** 履歴と、いまの位置（設計書 3.6）。 */
+export interface Session {
+  readonly engine: Engine;
+  /** いまの位置の記録 */
+  readonly current: HistoryRecord;
+  /** 残っている記録の範囲 */
+  readonly oldest: number;
+  readonly latest: number;
+  /** 残っている記録を読む。位置は動かさない。範囲の外なら例外 */
+  record(position: number): HistoryRecord;
+  /** 次の記録へ移る。最新位置では 1 区間計算する。進めなければ何も変えず、理由を返す */
+  step(): Halt | null;
+  /** 次の上死点か下死点、または速さが 0 になるまで、`step()` を繰り返す。進めなくなれば、その理由を返す */
+  nextStroke(): Halt | null;
+  /** 1 つ前の記録へ移る。いちばん古い記録では何もせず、false を返す */
+  stepBack(): boolean;
+  /** 残っている記録へ移る。範囲の外なら例外 */
+  seek(position: number): void;
+  /** 操作を変える。過去位置なら、後の記録を捨てる。値が変わらなければ、何も変えずに false を返す */
+  control(changes: Partial<Controls>): boolean;
+  /** 初期状態だけの履歴に戻す */
+  reset(): void;
+}
+
+export const DEFAULT_HISTORY_LIMIT = 100_000;
+
+const NO_EVENTS: readonly EngineEvent[] = Object.freeze([]);
+const INITIAL: Cause = Object.freeze({ type: 'initial' });
+const SECTION: Cause = Object.freeze({ type: 'section' });
+
+export function createSession(engine: Engine, options: { readonly limit?: number } = {}): Session {
+  const limit = options.limit ?? DEFAULT_HISTORY_LIMIT;
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('履歴の上限は、1 以上の整数にしてください');
+
+  const start = (): HistoryRecord => Object.freeze({ position: 0, cause: INITIAL, state: initialState(engine), events: NO_EVENTS });
+  // slots の head 番目からが、残っている記録。古い記録を 1 件捨てるたびに配列を詰めると遅いので、まとめて詰める
+  let slots: (HistoryRecord | undefined)[] = [start()];
+  let head = 0;
+  let oldest = 0;
+  let position = 0;
+
+  const latest = (): number => oldest + slots.length - head - 1;
+  const record = (at: number): HistoryRecord => {
+    const found = Number.isSafeInteger(at) && at >= oldest ? slots[head + at - oldest] : undefined;
+    if (found === undefined) throw new RangeError(`記録 ${at} は残っていません（${oldest}〜${latest()}）`);
+    return found;
+  };
+  const append = (cause: Cause, state: State, events: readonly EngineEvent[]): void => {
+    slots.length = head + position - oldest + 1; // 過去位置なら、後の記録を捨てる
+    position += 1;
+    slots.push(Object.freeze({ position, cause, state, events }));
+    if (slots.length - head <= limit) return;
+    slots[head] = undefined;
+    head += 1;
+    oldest += 1;
+    // 前の状態が無くなったので、区間の情報も持たせない（AD-13）
+    slots[head] = Object.freeze({ ...record(oldest), events: NO_EVENTS });
+    if (head >= limit) {
+      slots = slots.slice(head);
+      head = 0;
+    }
+  };
+
+  const step = (): Halt | null => {
+    if (position < latest()) {
+      position += 1;
+      return null;
+    }
+    const result = advance(engine, record(position).state);
+    if (result.type === 'stopped') return 'stopped';
+    if (result.type === 'failed') return result.reason;
+    append(SECTION, result.next, result.events);
+    return null;
+  };
+
+  return {
+    engine,
+    get current() {
+      return record(position);
+    },
+    get oldest() {
+      return oldest;
+    },
+    get latest() {
+      return latest();
+    },
+    record,
+    step,
+    nextStroke() {
+      for (;;) {
+        const halt = step();
+        if (halt !== null) return halt;
+        const { cause, state } = record(position);
+        if (cause.type === 'section' && (state.angle % 180 === 0 || state.omega === 0)) return null;
+      }
+    },
+    stepBack() {
+      if (position === oldest) return false;
+      position -= 1;
+      return true;
+    },
+    seek(at) {
+      position = record(at).position;
+    },
+    control(changes) {
+      const { state } = record(position);
+      const next = withControls(state, changes);
+      if (next === state) return false;
+      const changed = Object.entries(next.controls).filter(([key, value]) => value !== state.controls[key as keyof Controls]);
+      append(Object.freeze({ type: 'control', changes: Object.freeze(Object.fromEntries(changed)) }), next, NO_EVENTS);
+      return true;
+    },
+    reset() {
+      slots = [start()];
+      head = 0;
+      oldest = 0;
+      position = 0;
+    },
+  };
+}

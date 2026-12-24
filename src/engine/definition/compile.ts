@@ -1,0 +1,102 @@
+import { pistonAt } from '../crank';
+import { type FuelProperties, GASOLINE, type GasProperties, type Valve, WORKING_GAS } from '../gas';
+import { foldAngle, snapAngle } from '../units';
+import type { CylinderDefinition, EngineDefinition, ValveDefinition } from './types';
+
+/** ある角度での、作動室の形。角度はラジアンで微分する。 */
+export interface Shape {
+  /** 容積（m³）と、その微分（m³/rad）。圧力の差に掛けると、ガスのトルクになる */
+  readonly volume: number;
+  readonly volumeSlope: number;
+  /** 熱の逃げる壁の面積（m²） */
+  readonly wallArea: number;
+  /** 往復する部品の慣性を、クランクから見た値（kg·m²）と、その微分の半分（kg·m²/rad） */
+  readonly inertia: number;
+  readonly inertiaHalfSlope: number;
+}
+
+/** 作動室。計算は、中が気筒かどうかを知らない（AD-10）。 */
+export interface Chamber {
+  readonly shapeAt: (angle: number) => Shape;
+  readonly intake: Valve;
+  /** 絞りを全開にしたときの、有効な面積（m²） */
+  readonly throttleArea: number;
+  readonly exhaust: Valve;
+}
+
+export type ValveEvent = 'intake-open' | 'intake-close' | 'exhaust-open' | 'exhaust-close';
+/** 弁の開閉の角度（0 以上 720 未満）と、正転・逆転で通ったときのできごと。 */
+export interface ValveStop {
+  readonly angle: number;
+  readonly forward: ValveEvent;
+  readonly backward: ValveEvent;
+}
+
+/** 検査を通ったエンジン。中まで凍結してあり、動かしている間は変わらない（DEF-05）。値は SI 単位（ENG-06）。 */
+export interface Engine {
+  readonly definition: EngineDefinition;
+  /** はずみ車とクランクの慣性（kg·m²） */
+  readonly inertia: number;
+  readonly friction: number;
+  readonly frictionPerSpeed: number;
+  readonly gas: GasProperties;
+  readonly fuel: FuelProperties;
+  /** Phase 0・1 では、いつも 1 つ */
+  readonly chambers: readonly [Chamber];
+  readonly valveStops: readonly ValveStop[];
+}
+
+const MM = 1e-3;
+const MM2 = 1e-6;
+
+/** 弁の角度は格子にそろえ、流れの計算と、できごとの角度の両方で使う（AD-14）。 */
+const compileValve = ({ open, close, area }: ValveDefinition): Valve =>
+  Object.freeze({ open: snapAngle(open), close: snapAngle(close), area: area * MM2 });
+
+function cylinderShape(cylinder: CylinderDefinition): (angle: number) => Shape {
+  const bore = cylinder.bore * MM;
+  const radius = (cylinder.stroke * MM) / 2;
+  const rod = cylinder.rod * MM;
+  const area = (Math.PI * bore ** 2) / 4;
+  const clearance = (area * 2 * radius) / (cylinder.compressionRatio - 1);
+  const mass = cylinder.reciprocatingMass;
+  return (angle) => {
+    const { travel, slope, curve } = pistonAt(radius, rod, angle);
+    return {
+      volume: clearance + area * travel,
+      volumeSlope: area * slope,
+      wallArea: 2 * area + Math.PI * bore * travel,
+      inertia: mass * slope * slope,
+      inertiaHalfSlope: mass * slope * curve,
+    };
+  };
+}
+
+function deepFreeze<T>(value: T): T {
+  if (typeof value === 'object' && value !== null) {
+    for (const inner of Object.values(value)) deepFreeze(inner);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/** 検査を通った、1 気筒のガソリンの定義から、エンジンを作る。 */
+export function compileEngine(definition: EngineDefinition): Engine {
+  const [cylinder] = definition.cylinders;
+  if (cylinder === undefined) throw new Error('気筒がありません');
+  const intake = compileValve(definition.intake);
+  const exhaust = compileValve(definition.exhaust);
+  return deepFreeze({
+    definition,
+    ...definition.crankshaft,
+    gas: WORKING_GAS,
+    fuel: GASOLINE,
+    chambers: [{ shapeAt: cylinderShape(cylinder), intake, throttleArea: definition.intake.throttleArea * MM2, exhaust }],
+    valveStops: [
+      { angle: foldAngle(intake.open), forward: 'intake-open', backward: 'intake-close' },
+      { angle: foldAngle(intake.close), forward: 'intake-close', backward: 'intake-open' },
+      { angle: foldAngle(exhaust.open), forward: 'exhaust-open', backward: 'exhaust-close' },
+      { angle: foldAngle(exhaust.close), forward: 'exhaust-close', backward: 'exhaust-open' },
+    ],
+  } satisfies Engine);
+}
