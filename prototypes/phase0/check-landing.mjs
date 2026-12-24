@@ -1,0 +1,7 @@
+// 着地の探し方の比較と、止まりかけのときの弁の流れ
+import { single, run, idling, kicked, RPM, setNewton, setLinear, build, section, gasOf, P0 } from './model.mjs';
+for (const nw of [false, true]) { setNewton(nw); for (const [name, c, rpm, n] of [['アイドル', single, 1000, 30], ['高い回転', { ...single, throttle: 5e-5 }, 4500, 60]]) for (const limit of [{ deg: 0.5, sec: 1e-4 }, { deg: 0.25, sec: 5e-5 }]) { run(c, e => idling(e, rpm), 5, { limit }); const t = performance.now(), r = run(c, e => idling(e, rpm), n, { limit }), ms = performance.now() - t; console.log(nw ? 'ニュートン法' : '二分法', name, limit.deg, (r.s.w / RPM).toFixed(6), 'rpm 1 区間', (r.evals / r.sections).toFixed(1), '回', (ms / r.sections * 1000).toFixed(1), 'µs', '運転の時間の', (ms / 10 / r.s.t).toFixed(1) + '%'); } }
+setNewton(true);
+for (const lin of [0, 0.002]) for (const rpm of [3, 30, 200]) { setLinear(lin); const e = build({ ...single, throttle: 4e-4, inertia: 5, fric0: 0, fric1: 0 }); let s = { ...idling(e, rpm), deg: 600 }; s.U = P0 * gasOf(e, s).V / (e.gamma - 1); let flips = 0, prev = 0, steps = 0, big = 0;
+  for (let i = 0; i < 7; i++) s = section(e, s, { onStep: (a, k) => { steps++; const d = Math.sign(k.m); if (d && prev && d !== prev) flips++; if (d) prev = d; big = Math.max(big, Math.abs(gasOf(e, a).P / P0 - 1)); } }).next;
+  console.log('排気弁を開けて', rpm, 'rpm 直線の幅', lin, '刻み', steps, '向きの入れ替わり', flips, '大気圧とのずれ 最大', (big * 100).toExponential(1) + '%'); }
