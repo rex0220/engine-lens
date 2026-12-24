@@ -209,6 +209,27 @@ describe('操作（STP-05・STP-07・STP-08）', () => {
     expect(snapshot(session)).toBe(before);
   });
 
+  it.each([{ load: '1' }, { load: null }, { throttle: true }, { advance: [10] }, { load: Infinity }, { spark: 'false' }, { spark: Number.NaN }, { spark: null }, { spark: { a: 1 } }])(
+    '型の違う操作 %j は例外で、過去位置でも後の記録を捨てない（0D-01）',
+    (changes) => {
+      const session = createSession(idle);
+      for (let i = 0; i < 12; i += 1) session.step();
+      session.seek(4);
+      const last = session.record(12);
+      const before = snapshot(session);
+      expect(() => session.control(changes as unknown as Partial<Controls>)).toThrow(RangeError);
+      expect(snapshot(session)).toBe(before);
+      expect(session.record(12)).toBe(last);
+    },
+  );
+
+  it('undefined の項目は、書かなかったのと同じ', () => {
+    const session = createSession(idle);
+    expect(session.control({ load: undefined, spark: undefined } as unknown as Partial<Controls>)).toBe(false);
+    expect(session.control({ load: undefined, throttle: 1 } as unknown as Partial<Controls>)).toBe(true);
+    expect(session.current.state.controls).toEqual({ throttle: 1, load: 0, advance: 10, spark: true });
+  });
+
   it('止まる → 負荷を減らす → 動き出す → 止まった記録まで戻る → Step で記録をたどる', () => {
     const session = createSession(engineOf(changed('idle', (json) => (json.start.load = 50))));
     expect(untilHalt(session)).toBe('stopped');

@@ -64,12 +64,13 @@ describe('見本の結末は、摩擦と発熱を 10% 変えても同じ（TST-0
   });
 });
 
-describe('試作との比較（設計書 3.10、付録 A.3）', () => {
+describe('見本の値（設計書 付録 A.9）', () => {
+  // 試作（付録 A.3）との差は、ごく弱い流れの式（AD-18）による
   it('標準の値での、回転数と止まる角度', () => {
-    expect(rpmOf(outcome(varied('idle', 1, 1)).state)).toBeCloseTo(955.6063, 3);
+    expect(rpmOf(outcome(varied('idle', 1, 1)).state)).toBeCloseTo(955.598, 3);
     expect(totalAngle(outcome(varied('light-flywheel', 1, 1)).state)).toBeCloseTo(292.69, 2);
     const early = outcome(varied('early-spark', 1, 1));
-    expect(totalAngle(early.state)).toBeCloseTo(-6703.25, 1);
+    expect(totalAngle(early.state)).toBeCloseTo(-6702.82, 1);
     expect(early.lowest).toBeCloseTo(-1180, -1);
   });
 });

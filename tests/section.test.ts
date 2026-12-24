@@ -1,17 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { type Engine, initialState, type State } from '../src/engine';
-import { advance, type Balance, type StepLimits } from '../src/engine/section';
+import { advance, type StepLimits } from '../src/engine/section';
 import { gasTorque, isStopped, kineticEnergy } from '../src/engine/state';
-import { changed, engineOf, ENOUGH, isDeepFrozen, type Json, move, rpmOf, run, sample, SAMPLES, totalAngle, untilZero, withState } from './helpers';
+import { changed, engineOf, ENOUGH, isBalanced, isDeepFrozen, type Json, move, rpmOf, run, sample, SAMPLES, totalAngle, untilZero, withState } from './helpers';
 
 const kinds = (events: readonly { kind: string }[]): string[] => events.map(({ kind }) => kind);
 const idle = engineOf(sample('idle'));
 /** キック・絞り全開の定義を、少し変えたもの。 */
 const kick = (rpm: number, start: Json = {}): Engine => engineOf(changed('kick-start', (json) => Object.assign(json.start, { rpm, ...start })));
 
-/** 収支の 2 つの残りが、PHY-07 の限りに収まるか。 */
-const isBalanced = ({ mechanical, chamber }: Balance): boolean =>
-  [mechanical, chamber].every(({ error, scale }) => Math.abs(error) <= Math.max(1e-6 * scale, 1e-18));
 const LIMITS = (micro: number): StepLimits => ({ angle: 0.25, time: micro * 1e-6 });
 
 describe('1 区間（STP-01・ENG-04）', () => {
@@ -165,8 +162,8 @@ describe('止まる・逆転する（PHY-06）', () => {
   };
   it.each([
     ['0A-01', 10, 1e-4, 0.7802, 1e-3],
-    ['0R-01', 18.509, 1e-5, 7.234954, 1e-5],
-    ['0R-02', 18.49, 10 ** -3.5, 53.883776, 1e-5],
+    ['0R-01', 18.509, 1e-5, 6.926485, 1e-5],
+    ['0R-02', 18.49, 10 ** -3.5, 53.242586, 1e-5],
     ['0R-08', 10, 1e-7, 0.001, 1e-9],
   ])('%s: 動き出した直後にまた止まる瞬間を、刻みの上限によらず見つける', (_, degrees, less, micro, tolerance) => {
     const { engine, state } = balanced(degrees, less);
@@ -181,26 +178,29 @@ describe('止まる・逆転する（PHY-06）', () => {
   });
 
   it('0R-03: 点火の角度の手前で止まれば点火せず、ちょうどか先なら、点火してから速さが 0 になる', () => {
-    const spark = 341.905991;
     const restAt = (rpm: number) => untilZero(kick(rpm)).angle;
-    let low = 500;
-    let high = 500.00001;
-    for (;;) {
-      const middle = (low + high) / 2;
-      if (middle === low || middle === high) break;
-      if (restAt(middle) < spark) low = middle;
-      else high = middle;
-    }
     const seen = new Set<string>();
-    for (let k = -40; k <= 40; k += 1) {
-      const rpm = high + k * 2 ** -44; // 500 の近くの、隣り合う数の間隔
-      const gap = restAt(rpm) - spark;
-      const engine = kick(rpm, { advance: 360 - spark });
-      const { state, events } = run(engine, initialState(engine), ({ omega }) => omega === 0);
-      const near = Math.sign(gap);
-      seen.add(['手前', 'ちょうど', '先'][near + 1] as string);
-      expect(state.chambers[0].fired, `差 ${gap}`).toBe(gap >= 0);
-      expect(kinds(events).slice(-2), `差 ${gap}`).toEqual(gap >= 0 ? ['spark', 'reversed'] : ['bottom-dead-center', 'intake-close', 'reversed'].slice(-2));
+    // 止まる角度がちょうど格子に乗る回転数は、いつもあるとは限らないので、いくつかの格子で探す
+    for (let place = 1; place <= 6; place += 1) {
+      const spark = Math.round(restAt(500) * 1e6 + place) / 1e6;
+      let low = 500;
+      let high = 500.001;
+      expect(restAt(high)).toBeGreaterThan(spark);
+      for (;;) {
+        const middle = (low + high) / 2;
+        if (middle === low || middle === high) break;
+        if (restAt(middle) < spark) low = middle;
+        else high = middle;
+      }
+      for (let k = -20; k <= 20; k += 1) {
+        const rpm = high + k * 2 ** -44; // 500 の近くの、隣り合う数の間隔
+        const gap = restAt(rpm) - spark;
+        const engine = kick(rpm, { advance: 360 - spark });
+        const { state, events } = run(engine, initialState(engine), ({ omega }) => omega === 0);
+        seen.add(['手前', 'ちょうど', '先'][Math.sign(gap) + 1] as string);
+        expect(state.chambers[0].fired, `差 ${gap}`).toBe(gap >= 0);
+        expect(kinds(events).slice(-2), `差 ${gap}`).toEqual(gap >= 0 ? ['spark', 'reversed'] : ['intake-close', 'reversed']);
+      }
     }
     expect([...seen].sort()).toEqual(['ちょうど', '先', '手前'].sort());
   });
@@ -211,7 +211,7 @@ describe('刻みの粗さ（ENG-05）', () => {
     const after = (limits?: StepLimits) => rpmOf(run(idle, initialState(idle), ({ cycle }) => cycle === 30, limits).state);
     const fine = after({ angle: 0.25 / 8, time: 5e-5 / 8 });
     expect(Math.abs(after() / fine - 1)).toBeLessThan(1e-5);
-    expect(fine).toBeCloseTo(955.607, 3); // 試作の値（付録 A.1）
+    expect(fine).toBeCloseTo(955.598, 3); // 試作は 955.607（付録 A.1）。差は、ごく弱い流れの式（AD-18）による
   });
 
   it.each(SAMPLES)('%s の結末は、刻みを 1/4 にしても変わらない', (name) => {
@@ -221,6 +221,68 @@ describe('刻みの粗さ（ENG-05）', () => {
       return [halt, kinds(events).find((kind) => kind === 'reversed' || kind === 'stopped')];
     };
     expect(ending({ angle: 0.25 / 4, time: 5e-5 / 4 })).toEqual(ending());
+  });
+});
+
+describe('刻みの誤差（設計書 3.5 の 4、AD-17・AD-18）', () => {
+  it('0C-01: 急に減速しても収支が合い、止まる角度の先にある弁は開かない（PHY-07・STP-09）', () => {
+    const engine = engineOf(
+      changed('idle', (json) => {
+        json.crankshaft.inertia = 0.001;
+        Object.assign(json.cylinders[0], { stroke: 200, rod: 200, reciprocatingMass: 5 });
+        Object.assign(json.start, { rpm: 500, load: 1000 });
+        json.intake.open = 0.078431;
+      }),
+    );
+    const { next, events, balance } = move(engine, initialState(engine));
+    expect(isBalanced(balance)).toBe(true);
+    expect(Math.abs(next.angle - 0.0784292732)).toBeLessThan(2e-8); // 直す前のコードで、刻みを 1/64 にした値
+    expect(kinds(events)).toEqual(['stopped']);
+
+    // ガスが関わらないエンジンでも同じ。上死点の近くでは、速さが狂ってもガスの値はほとんど変わらない
+    const [chamber] = engine.chambers;
+    const still: Engine = {
+      ...engine,
+      gas: { ...engine.gas, wallTransfer: 0 },
+      chambers: [{ ...chamber, shapeAt: (angle) => ({ ...chamber.shapeAt(angle), volumeSlope: 0 }) }],
+    };
+    const rough = move(still, initialState(still));
+    const fine = move(still, initialState(still), { angle: 0.25 / 64, time: 5e-5 / 64 });
+    const { error, scale } = rough.balance.mechanical;
+    expect(Math.abs(error) / scale).toBeLessThan(5e-7);
+    expect(Math.abs(rough.next.angle - fine.next.angle)).toBeLessThan(5e-8);
+  });
+
+  it.each([
+    ['早すぎる点火の、逆転の後', sample('early-spark')],
+    ['点火を切り、絞りを開けたアイドル', changed('idle', (json) => Object.assign(json.start, { spark: false, throttle: 1 }))],
+    ['大きな気筒と軽いはずみ車', changed('idle', (json) => {
+      Object.assign(json.crankshaft, { inertia: 0.019, friction: 0.1 });
+      Object.assign(json.cylinders[0], { bore: 200, stroke: 23, rod: 46, reciprocatingMass: 0.058 });
+      Object.assign(json.intake, { area: 9000, throttleArea: 9000 });
+      json.exhaust.area = 9000;
+      Object.assign(json.start, { rpm: 300, throttle: 1, spark: false });
+    })],
+  ])('%s: 弁が開いてゆっくり動くときも、質量・圧力・速さが、細かい刻みの答えと合う（PHY-02）', (_, json) => {
+    const engine = engineOf(json);
+    const FINE: StepLimits = { angle: 0.25 / 16, time: 5e-5 / 16 };
+    let state = initialState(engine);
+    let compared = 0;
+    for (let count = 0; compared < 60 && count < ENOUGH; count += 1) {
+      const result = advance(engine, state);
+      if (result.type !== 'moved') break;
+      const { next } = result;
+      // 遅すぎて、細かい刻みでは上限の回数に届くところは比べない
+      const fine = Math.abs(rpmOf(state)) < 150 && next.omega !== 0 ? advance(engine, state, FINE) : null;
+      if (fine?.type === 'moved') {
+        const [mine, other] = [next.chambers[0], fine.next.chambers[0]];
+        const far = Math.max(Math.abs(mine.mass / other.mass - 1), Math.abs(mine.energy / other.energy - 1), Math.abs(next.omega / fine.next.omega - 1));
+        if (far > 1e-4) throw new Error(`${totalAngle(state)}° から: 比で ${far} ずれた`);
+        compared += 1;
+      }
+      state = next;
+    }
+    expect(compared).toBeGreaterThan(5);
   });
 });
 

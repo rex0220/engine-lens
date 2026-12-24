@@ -68,6 +68,11 @@ const ROD_PER_STROKE = { min: 1, max: 5 };
 /** ピストンの面積に対する、弁と絞りの面積の割合 */
 const VALVE_SHARE = { min: 0.01, max: 0.3 };
 const THROTTLE_SHARE = { min: 0.0001, max: 0.3 };
+/** 十進でちょうど境目の値が、2 進の丸め誤差で外れないように広げる割合 */
+const ROUNDING = 1e-12;
+/** ほかの値 `base` の min〜max 倍に入っているか。 */
+const isWithin = (value: number, base: number, { min, max }: { readonly min: number; readonly max: number }): boolean =>
+  value >= base * min * (1 - ROUNDING) && value <= base * max * (1 + ROUNDING);
 
 const FUELS: readonly FuelName[] = ['gasoline', 'diesel', 'hydrogen'];
 const STARTS: readonly StartDefinition['from'][] = ['running', 'kick'];
@@ -99,7 +104,10 @@ export function parseEngine(input: unknown): ParseResult {
     return failed(errors);
   }
 
-  const pathOf = (where: string, key: string): string => (where === '' ? key : `${where}.${key}`);
+  const pathOf = (where: string, key: string): string => {
+    if (!/^\w+$/.test(key)) return `${where}[${JSON.stringify(key)}]`; // `intake.area` という名前と、intake の中の area を区別する
+    return where === '' ? key : `${where}.${key}`;
+  };
   const checkFields = (fields: Fields, where: string, keys: readonly string[]): void => {
     for (const key of keys) if (!Object.hasOwn(fields, key)) report(pathOf(where, key), '項目がありません。');
     for (const key of Object.keys(fields)) if (!keys.includes(key)) report(pathOf(where, key), '知らない項目です。');
@@ -158,6 +166,7 @@ export function parseEngine(input: unknown): ParseResult {
     report('cylinders', `気筒は 1〜${MAX_CYLINDERS} 個にしてください。`);
   }
   const ids = new Set<string>();
+  const wrongAreas = new Set<string>(); // 知らせは、面積の項目ごとに 1 つ
   for (const [index, value] of list.slice(0, MAX_CYLINDERS).entries()) {
     const where = `cylinders[${index}]`;
     if (!isFields(value)) {
@@ -172,7 +181,7 @@ export function parseEngine(input: unknown): ParseResult {
     const { stroke, rod, delay, bore } = numbers;
     if (index === 0 && delay !== undefined && delay !== 0) report(`${where}.delay`, '1 番の気筒の遅れは 0 にしてください。');
     // 部品をまたぐ範囲。比べる値が、どちらも正しいときだけ調べる
-    if (stroke !== undefined && rod !== undefined && (rod < stroke * ROD_PER_STROKE.min || rod > stroke * ROD_PER_STROKE.max)) {
+    if (stroke !== undefined && rod !== undefined && !isWithin(rod, stroke, ROD_PER_STROKE)) {
       report(`${where}.rod`, `行程（${stroke} mm）の ${ROD_PER_STROKE.min}〜${ROD_PER_STROKE.max} 倍にしてください。`);
     }
     cylinders.push({ ...numbers, ...(id === undefined ? {} : { id }) });
@@ -183,8 +192,8 @@ export function parseEngine(input: unknown): ParseResult {
       ['intake.throttleArea', intake.throttleArea, THROTTLE_SHARE],
       ['exhaust.area', exhaust.area, VALVE_SHARE],
     ] as const) {
-      if (area === undefined || (area >= piston * share.min && area <= piston * share.max)) continue;
-      if (errors.some(({ where: known }) => known === key)) continue; // 知らせは、項目ごとに 1 つ
+      if (area === undefined || wrongAreas.has(key) || isWithin(area, piston, share)) continue;
+      wrongAreas.add(key);
       report(key, `${where} のピストンの面積（${piston.toFixed(1)} mm²）の ${share.min * 100}〜${share.max * 100}% にしてください。`);
     }
   }

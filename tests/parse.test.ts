@@ -111,6 +111,28 @@ describe('定義 JSON の検査（DEF-01〜DEF-03・DEF-07）', () => {
     }
   });
 
+  it('十進でちょうど境目の値は正しい。2 進の丸め誤差では外れない（0D-02）', () => {
+    const sized = (stroke: number, rod: number) => broken((json) => Object.assign(json.cylinders[0], { stroke, rod }));
+    expect(20.04 * 5).toBeLessThan(100.2); // この組は、そのまま比べると外れる
+    expect(sized(20.04, 100.2)).toEqual([]);
+    for (let k = 2000; k <= 20000; k += 7) {
+      const [stroke, rod] = [k / 100, (k * 5) / 100];
+      if (sized(stroke, rod).length > 0 || sized(stroke, stroke).length > 0) throw new Error(`行程 ${stroke}`);
+    }
+    expect(sized(20.04, 100.2001)).toEqual(['error cylinders[0].rod']);
+    expect(sized(20.04, 20.0399)).toEqual(['error cylinders[0].rod']);
+  });
+
+  it('知らない項目の名前が、ほかの項目の場所と同じ文字でも、別々に知らせる（0D-03）', () => {
+    const both = broken((json) => {
+      json['intake.area'] = 3;
+      json.intake.area = 1;
+    });
+    expect(both.sort()).toEqual(['error ["intake.area"]', 'error intake.area']);
+    expect(broken((json) => (json.cylinders[0]['内径'] = 70))).toEqual(['error cylinders[0]["内径"]']);
+    expect(broken((json) => (json.intake.lift = 8))).toEqual(['error intake.lift']);
+  });
+
   it('比べる相手に誤りがあれば、またぐ範囲は調べない。1 つの値だけで分かる誤りは、別に知らせる', () => {
     expect(broken(put('cylinders[0].stroke', '65'))).toEqual(['error cylinders[0].stroke']);
     expect(broken(put('cylinders[0].bore', 1000))).toEqual(['error cylinders[0].bore']);

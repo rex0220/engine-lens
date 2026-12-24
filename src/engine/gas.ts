@@ -75,13 +75,19 @@ export interface Gas {
 export const pressureOf = ({ gamma }: GasProperties, energy: number, volume: number): number => ((gamma - 1) * energy) / volume;
 export const temperatureOf = ({ heatAtVolume }: GasProperties, { mass, energy }: Gas): number => energy / (mass * heatAtVolume);
 
+/** 圧力の差の割合がこれより小さい流れは、差に比例させる（AD-18） */
+const GENTLE = 1e-3;
+/** 流量の式のうち、圧力の比（低い側 ÷ 高い側）で決まる部分。 */
+const flowFactor = (gamma: number, ratio: number): number =>
+  Math.sqrt(((2 * gamma) / (gamma - 1)) * (ratio ** (2 / gamma) - ratio ** ((gamma + 1) / gamma)));
+
 /** 圧力の高い側から低い側へ流れる量（kg/s）。音速に達したら頭打ちになる。 */
 export function massFlow({ gamma, constant }: GasProperties, area: number, fromPressure: number, fromTemperature: number, toPressure: number): number {
   if (area <= 0 || fromPressure <= toPressure) return 0;
   const critical = (2 / (gamma + 1)) ** (gamma / (gamma - 1));
   const ratio = Math.max(toPressure / fromPressure, critical);
-  const speed = Math.sqrt(((2 * gamma) / (gamma - 1)) * (ratio ** (2 / gamma) - ratio ** ((gamma + 1) / gamma)));
-  return ((area * fromPressure) / Math.sqrt(constant * fromTemperature)) * speed;
+  const factor = ratio > 1 - GENTLE ? flowFactor(gamma, 1 - GENTLE) * ((1 - ratio) / GENTLE) : flowFactor(gamma, ratio);
+  return ((area * fromPressure) / Math.sqrt(constant * fromTemperature)) * factor;
 }
 
 /** ガスを取り巻く条件。作動室の形は知らず、容積と面積だけを受け取る（AD-10）。 */

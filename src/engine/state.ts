@@ -75,19 +75,23 @@ export function initialState(engine: Engine): State {
   });
 }
 
-/** 操作の値を変えた状態（STP-07）。どの値も変わらなければ、同じ状態をそのまま返す。範囲を外れた値は例外にする。 */
+/** 操作の値を変えた状態（STP-07）。どの値も変わらなければ、同じ状態をそのまま返す。型か範囲の違う値は例外にする。 */
 export function withControls(state: State, changes: Partial<Controls>): State {
-  const next: Controls = {
-    throttle: (changes.throttle ?? state.controls.throttle) + 0, // -0 を 0 にそろえる
-    load: (changes.load ?? state.controls.load) + 0,
-    advance: (changes.advance ?? state.controls.advance) + 0,
-    spark: changes.spark ?? state.controls.spark,
-  };
-  for (const key of ['throttle', 'load', 'advance'] as const) {
-    const { accepts, expected } = CONTROL_RANGES[key];
-    if (!accepts(next[key])) throw new RangeError(`${key} は、${expected}にしてください`);
-  }
   const { throttle, load, advance, spark } = state.controls;
+  // 型の検査を通らない所から呼ばれても、状態を壊さない
+  const { throttle: newThrottle = throttle, load: newLoad = load, advance: newAdvance = advance, spark: newSpark = spark } = changes;
+  const numberOf = (key: keyof typeof CONTROL_RANGES, value: unknown): number => {
+    const { accepts, expected } = CONTROL_RANGES[key];
+    if (typeof value !== 'number' || !accepts(value)) throw new RangeError(`${key} は、${expected}の数にしてください`);
+    return value + 0; // -0 を 0 にそろえる
+  };
+  if (typeof newSpark !== 'boolean') throw new RangeError('spark は、true か false にしてください');
+  const next: Controls = {
+    throttle: numberOf('throttle', newThrottle),
+    load: numberOf('load', newLoad),
+    advance: numberOf('advance', newAdvance),
+    spark: newSpark,
+  };
   if (next.throttle === throttle && next.load === load && next.advance === advance && next.spark === spark) return state;
   return freezeState({ ...state, controls: next });
 }

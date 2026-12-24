@@ -105,6 +105,14 @@ describe('弁の流れ（PHY-02）', () => {
     expect(massFlow(WORKING_GAS, area, 1e5, 300, 0.999e5) / (area * Math.sqrt((2 * 1e5 * 100) / (R * 300)))).toBeCloseTo(1, 2);
   });
 
+  it('圧力の差が 0.1% より小さければ、流量は差に比例し、境目でつながる（AD-18）', () => {
+    const flow = (difference: number) => massFlow(WORKING_GAS, 1e-4, 1e5, 300, 1e5 * (1 - difference));
+    const edge = flow(1e-3);
+    for (const part of [0.5, 0.1, 1e-3, 1e-6]) expect(flow(1e-3 * part) / (edge * part)).toBeCloseTo(1, 6);
+    expect(flow(1e-3 * (1 + 1e-9)) / edge).toBeCloseTo(1, 6);
+    expect(flow(4e-3) / edge).toBeCloseTo(2, 2); // 境目より大きければ、差の平方根に比例する
+  });
+
   it('入るだけなら ΔU = cp·T0·Δm、出るだけなら T/T初 = (m/m初)^(γ−1)', () => {
     const low = filled(3e4, 350);
     const filledUp = integrate(gasOnly({ intakeArea: 2e-5 }), low, 2e-3, 400);
@@ -290,6 +298,18 @@ describe('回転の式（PHY-04・PHY-05）', () => {
     expect(still.torque.net).toBe(0);
     const pushed = inspect(engine, withState(state, { angle: 400, omega: 0 }, { energy: 200 }));
     expect([pushed.stopped, pushed.torque.net > 0, pushed.torque.resistance]).toEqual([false, true, -1.2]);
+  });
+
+  it.each([300, -300])('読み出し: 速さ %d rad/s のトルクの内訳は、回転を妨げる向きの抵抗を含む（0C-02）', (omega) => {
+    const state = withState(initialState(engine), { angle: 75, omega });
+    const { torque, stopped } = inspect(engine, state);
+    const resistance = omega > 0 ? -3 : 3; // 1.2 + 0.006 × 300
+    expect(stopped).toBe(false);
+    expect(torque.resistance).toBeCloseTo(resistance, 12);
+    expect(torque.gas).toBeCloseTo(gasTorque(engine, state), 12);
+    expect(torque.net).toBeCloseTo(gasTorque(engine, state) + resistance, 12);
+    const { slope, curve } = pistonAt(0.0325, 0.12, 75);
+    expect(torque.reciprocating).toBeCloseTo(-0.25 * slope * curve * 90_000, 9); // 速さの 2 乗なので、向きによらない
   });
 
   it.each([[0, 'intake'], [179.9, 'intake'], [180, 'compression'], [360, 'expansion'], [540, 'exhaust'], [719.9, 'exhaust']])('%d° は %s', (angle, stroke) => {

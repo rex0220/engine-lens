@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { type Engine, type Halt, initialState, parseEngine, type Session, type State } from '../src/engine';
 import type { Moment, RateOf } from '../src/engine/motion';
 import { rungeKutta } from '../src/engine/motion';
-import { advance, type EngineEvent, type StepLimits } from '../src/engine/section';
+import { advance, type Balance, type EngineEvent, type StepLimits } from '../src/engine/section';
 import { freezeState } from '../src/engine/state';
 
 // oxlint-disable-next-line typescript/no-explicit-any -- テストで、JSON をわざと壊すため
@@ -40,6 +40,10 @@ export function move(engine: Engine, state: State, limits?: StepLimits) {
   if (result.type !== 'moved') throw new Error(`進めません: ${JSON.stringify(result)}`);
   return result;
 }
+
+/** 収支の 2 つの残りが、PHY-07 の限りに収まるか。 */
+export const isBalanced = ({ mechanical, chamber }: Balance): boolean =>
+  [mechanical, chamber].every(({ error, scale }) => Math.abs(error) <= Math.max(1e-6 * scale, 1e-18));
 
 export const totalAngle = ({ cycle, angle }: State): number => cycle * 720 + angle;
 export const rpmOf = ({ omega }: State): number => (omega * 30) / Math.PI;

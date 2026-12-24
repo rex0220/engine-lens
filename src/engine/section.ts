@@ -1,7 +1,7 @@
 import type { Engine, ValveEvent } from './definition/compile';
 import type { Controls } from './definition/types';
-import { AMBIENT, burnDuration, temperatureOf, valveAreaAt } from './gas';
-import { type Burning, type Direction, type Moment, type RateOf, rateOf, rungeKutta } from './motion';
+import { AMBIENT, burnDuration } from './gas';
+import { type Burning, type Direction, type Moment, type RateOf, rateOf, stepPair } from './motion';
 import { type ChamberState, freezeState, gasTorque, isStopped, kineticEnergy, type State } from './state';
 import { CYCLE, foldAngle, RADIANS_PER_DEGREE, RADIANS_PER_SECOND_PER_RPM, snapAngle } from './units';
 
@@ -57,16 +57,14 @@ export type Advance =
   | { readonly type: 'stopped' }
   | { readonly type: 'failed'; readonly reason: FailureReason };
 
-/** 1 刻みの上限。角度（度）と時間（秒） */
+/** 1 刻みの上限。角度（度）と時間（秒）。刻みは 2 つずつ組で進める */
 export interface StepLimits {
   readonly angle: number;
   readonly time: number;
 }
 const STANDARD_LIMITS: StepLimits = Object.freeze({ angle: 0.25, time: 5e-5 });
-/** 弁が開いているときの刻みの上限。部屋のガスが入れ替わる時間に対する割合 */
-const FLOW_SHARE = 0.5;
-/** 速さ 0 の近くで縮める刻みの下限（秒） */
-const MIN_STEP = 1e-9;
+/** 縮める組の長さの下限（秒） */
+const MIN_LENGTH = 1e-9;
 const MAX_STEPS = 50_000;
 const MAX_OMEGA = 20_000 * RADIANS_PER_SECOND_PER_RPM;
 /** 停留点に着いたとみなす、探し方の打ち切り（度） */
@@ -98,30 +96,34 @@ function stopsFrom({ valveStops }: Engine, { advance }: Controls, from: number, 
   return stops.sort((a, b) => direction * (a.angle - b.angle));
 }
 
-/** 刻みの終わりの値。`time` は、刻みに使った時間（秒）。 */
+/** 1 組の刻みの終わりの値。 */
 interface Reached {
   readonly moment: Moment;
+  /** 使った時間（秒） */
   readonly time: number;
+  /** 速さ 0 や停留点に合わせて切り詰める前の、組の長さ（秒） */
+  readonly length: number;
 }
 
 /**
- * 停留点へ向けて、h 秒まで進める（設計書 3.5 の 4〜6）。
+ * 停留点へ向けて、刻み 1 組で h 秒まで進める（設計書 3.5 の 4〜6）。
  * 途中で速さが 0 になればその瞬間で、停留点に届けばちょうどその角度で終わる。
  */
 function stepToward(rate: RateOf, from: Moment, target: number, direction: Direction, h: number): Reached {
   const isBack = ({ omega }: Moment): boolean => direction * omega <= 0;
   const isOver = ({ angle }: Moment): boolean => direction * (angle - target) >= 0;
-  const after = (time: number): Moment => rungeKutta(rate, from, time).next;
+  const after = (time: number): Moment => stepPair(rate, from, time).next;
 
   let time = h;
-  let { next: end, calm } = rungeKutta(rate, from, time);
-  while (!calm && time > MIN_STEP) {
-    time = Math.max(time / 2, MIN_STEP);
-    ({ next: end, calm } = rungeKutta(rate, from, time));
+  let { next: end, calm, accurate } = stepPair(rate, from, time);
+  while (!(calm && accurate) && time > MIN_LENGTH) {
+    time = Math.max(time / 2, MIN_LENGTH);
+    ({ next: end, calm, accurate } = stepPair(rate, from, time));
   }
+  const length = time;
 
   if (isBack(end)) {
-    // 速さ 0 の瞬間を、二分法で探す。下限の刻みでも落ち着かないときは、その終わりを速さ 0 とする
+    // 速さ 0 の瞬間を、二分法で探す。下限の長さでも落ち着かないときは、その終わりを速さ 0 とする
     if (calm) {
       let low = 0;
       for (;;) {
@@ -137,7 +139,7 @@ function stepToward(rate: RateOf, from: Moment, target: number, direction: Direc
     end = { ...end, omega: 0 };
   }
   // 届いたかどうかは、この終わりの角度だけで決める。どれほど近くても、届いていなければ着いたことにしない
-  if (!isOver(end) || end.angle === target) return { moment: end, time };
+  if (!isOver(end) || end.angle === target) return { moment: end, time, length };
 
   // 着く瞬間を、ニュートン法で探す。範囲を外れたら二分法に戻す
   let low = 0;
@@ -152,19 +154,13 @@ function stepToward(rate: RateOf, from: Moment, target: number, direction: Direc
     if (isOver(end)) high = time;
     else low = time;
   }
-  return { moment: { ...end, angle: target, omega: isBack(end) ? 0 : end.omega }, time };
+  return { moment: { ...end, angle: target, omega: isBack(end) ? 0 : end.omega }, time, length };
 }
 
-/** 次の刻みの長さ（設計書 3.5 の 3）。 */
-function stepLength({ gas, chambers: [chamber] }: Engine, moment: Moment, burning: Burning | null, limits: StepLimits): number {
-  let h = Math.min(limits.time, (limits.angle * RADIANS_PER_DEGREE) / Math.max(Math.abs(moment.omega), 1e-9));
-  const open = valveAreaAt(chamber.intake, moment.angle) + valveAreaAt(chamber.exhaust, moment.angle);
-  if (open > 0) {
-    // 弁の開きが大きく部屋が小さいほど、中身は速く入れ替わる
-    const sound = Math.sqrt(gas.gamma * gas.constant * Math.max(temperatureOf(gas, moment), AMBIENT.temperature));
-    h = Math.min(h, (FLOW_SHARE * chamber.shapeAt(moment.angle).volume) / (open * sound));
-  }
-  return burning === null ? h : Math.min(h, burning.duration - burning.age);
+/** 次の 1 組の長さ（設計書 3.5 の 3）。 */
+function pairLength({ omega }: Moment, burning: Burning | null, limits: StepLimits): number {
+  const length = 2 * Math.min(limits.time, (limits.angle * RADIANS_PER_DEGREE) / Math.max(Math.abs(omega), 1e-9));
+  return burning === null ? length : Math.min(length, burning.duration - burning.age);
 }
 
 const isSound = ({ angle, omega, mass, energy, fuel }: Moment): boolean =>
@@ -226,12 +222,14 @@ export function advance(engine: Engine, state: State, limits: StepLimits = STAND
   };
 
   let steps = 0;
+  let longest = Infinity; // 前の組で縮めた長さから、2 倍ずつ戻す
   for (const stop of stopsFrom(engine, controls, start.angle, direction)) {
     while (now.angle !== stop.angle) {
-      steps += 1;
+      steps += 2;
       if (steps > MAX_STEPS) return failed('step-limit');
       const rate = rateOf(engine, controls, direction, burning);
-      const reached = stepToward(rate, now, stop.angle, direction, stepLength(engine, now, burning, limits));
+      const reached = stepToward(rate, now, stop.angle, direction, Math.min(longest, pairLength(now, burning, limits)));
+      longest = 2 * Math.max(reached.length, MIN_LENGTH);
       now = reached.moment;
       time += reached.time;
       if (!isSound(now)) return failed('out-of-range');

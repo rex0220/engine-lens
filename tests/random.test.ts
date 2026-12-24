@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createSession, type Engine, initialState } from '../src/engine';
+import { createSession, type Engine, initialState, withControls } from '../src/engine';
 import { advance } from '../src/engine/section';
-import { changed, engineOf, type Json, randomNumbers, rpmOf, sample, untilHalt, withState } from './helpers';
+import { changed, engineOf, isBalanced, type Json, randomNumbers, rpmOf, sample, untilHalt, withState } from './helpers';
 
 /** lo〜hi の数。端の値を多めにし、正の範囲は桁でならす。 */
 const picker = (random: () => number) => (lo: number, hi: number): number => {
@@ -34,8 +34,8 @@ function randomDefinition(random: () => number): Json {
   });
 }
 
-describe('範囲の中のでたらめな定義と操作（ENG-07・DEF-07）', () => {
-  it.each([1, 2, 3, 4])('種 %d: 範囲を超えず、NaN・無限大・負の質量が出ない', (seed) => {
+describe('範囲の中のでたらめな定義と操作（ENG-07・DEF-07・PHY-07）', () => {
+  it.each([1, 2, 3, 4])('種 %d: 範囲を超えず、NaN・無限大・負の質量が出ない。収支も合う', (seed) => {
     const random = randomNumbers(seed);
     const pick = picker(random);
     const ends: Record<string, number> = {};
@@ -49,6 +49,8 @@ describe('範囲の中のでたらめな定義と操作（ENG-07・DEF-07）', (
           session.control(change ?? {});
         }
         const before = session.latest;
+        const result = advance(session.engine, session.current.state);
+        if (result.type === 'moved' && !isBalanced(result.balance)) throw new Error(JSON.stringify([json, session.current, result.balance]));
         const halt = session.step();
         if (halt !== null) {
           end = halt;
@@ -88,10 +90,11 @@ describe('計算できないとき（ENG-07、設計書 3.4）', () => {
 
   it('刻みの上限に届いたら、その理由を返し、操作を変えれば続けられる', () => {
     // ごくゆっくり回っているところ。刻みの長さは 0.05 ms までなので、15° に 50,000 刻みでは足りない
-    const heavy: Engine = { ...engine, inertia: 1e6, friction: 1e-9, frictionPerSpeed: 0 };
-    const crawling = withState(initialState(heavy), { angle: 540, omega: 0.05, controls: { throttle: 0, load: 0, advance: 10, spark: false } });
-    expect(advance(heavy, crawling)).toEqual({ type: 'failed', reason: 'step-limit' });
-    const light = { ...heavy, inertia: 0.05 };
-    expect(advance(light, withState(crawling, { controls: { ...crawling.controls, load: 1 } })).type).toBe('moved');
+    const smooth: Engine = { ...engine, inertia: 0.05, friction: 1e-9, frictionPerSpeed: 0 };
+    const crawling = withState(initialState(smooth), { angle: 540, omega: 0.05, controls: { throttle: 0, load: 0, advance: 10, spark: false } });
+    const before = JSON.stringify(crawling);
+    expect(advance(smooth, crawling)).toEqual({ type: 'failed', reason: 'step-limit' });
+    expect(JSON.stringify(crawling)).toBe(before);
+    expect(advance(smooth, withControls(crawling, { load: 1 })).type).toBe('moved'); // エンジンは変えない（0D-05）
   });
 });
