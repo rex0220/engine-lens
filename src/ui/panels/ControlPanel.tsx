@@ -18,7 +18,7 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
   /** まとめて進めている間は、「止める」と Reset のほかを押せない（5.5） */
   const isLocked = motion === 'skip';
   const knob = { player, act, disabled: isLocked };
-  const historyText = t.historyText(fixed(record.position, 0), fixed(latest, 0));
+  const historyText = t.historyText(fixed(record.position, 0), fixed(latest, 0), oldest === 0 ? null : fixed(oldest, 0));
 
   return (
     <section aria-label={t.title} className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 rounded-md border border-line bg-panel px-2.5 py-1.5">

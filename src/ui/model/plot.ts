@@ -38,9 +38,15 @@ export function strandsOf<K>(sections: readonly Section[], key: (section: Sectio
   return strands;
 }
 
-/** 区間の、`elapsed` 秒まで。`now` はその瞬間の値。`elapsed` が null なら、区間の全部。 */
-export const partOf = (section: Section, elapsed: number | null, now: Sample): Section =>
-  elapsed === null ? section : { ...section, samples: [...section.samples.filter((sample) => sample.elapsed < elapsed), now] };
+/**
+ * 区間の、`elapsed` 秒まで。`now` はその瞬間の値。`elapsed` が null なら、区間の全部。
+ * その後の操作で、時間が進まないままトルクが変わっていれば、変わった後の値までつなぐ（1D-01）。
+ */
+export function partOf(section: Section, elapsed: number | null, now: Sample): Section {
+  if (elapsed === null && section.samples.at(-1)?.torque === now.torque) return section;
+  const past = elapsed === null ? section.samples : section.samples.filter((sample) => sample.elapsed < elapsed);
+  return { ...section, samples: [...past, now] };
+}
 
 /** 値から、画面の上の場所（ピクセル） */
 type Place = (sample: Sample) => number;

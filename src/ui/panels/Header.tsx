@@ -17,8 +17,8 @@ export function Header({ text, language, onLanguage, sample, onSample }: HeaderP
   return (
     <header className="flex flex-wrap items-center gap-x-3 gap-y-1 max-md:gap-x-2">
       <h1 className="text-lg leading-7 font-bold whitespace-nowrap max-md:text-base">{text.title}</h1>
-      {/* 6rem を割るほど狭いとき（文字を大きくしたとき）は、実験の名前をつぶさずに折り返す */}
-      <label className="flex min-w-0 grow basis-24 items-center gap-1.5 text-sm text-muted">
+      {/* いちばん長い名前が入らなければ、次の行に送る。名前を切らないため（1D-06） */}
+      <label className="flex min-w-0 items-center gap-1.5 text-sm text-muted">
         {/* 狭い窓では、題名と言語と 1 行に収めるため、読み上げだけに残す */}
         <span className="max-md:sr-only">{text.sample}</span>
         <select

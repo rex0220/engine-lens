@@ -74,6 +74,14 @@ describe('見本・組み替え・解説・文・画面のモデルの境界（5
     expect(violations(file, readFileSync(file, 'utf8'), allowed)).toEqual([]);
   });
 
+  it('どのフォルダーも、DOM の型を外して型を検査する。`location` などを、名前の一覧に頼らずに見つける（1D-05）', () => {
+    const { compilerOptions, include } = JSON.parse(readFileSync(folder('../tsconfig.json'), 'utf8')) as { compilerOptions: { lib: string[]; types: string[] }; include: string[] };
+    expect([compilerOptions.lib, compilerOptions.types]).toEqual([['ES2022'], []]);
+    expect(include.map((name) => folder(`../${name}`)).sort()).toEqual([ENGINE, ...ALLOWED.map(([root]) => root)].sort());
+    // 型を足し直す書き方も使わない
+    for (const root of [ENGINE, ...ALLOWED.map(([root]) => root)]) for (const file of filesIn(root)) expect(readFileSync(file, 'utf8')).not.toMatch(/\/\/\/\s*<reference|\bdeclare\b/);
+  });
+
   it('ファイルを見つけていて、違反を見つけられる', () => {
     for (const [root] of ALLOWED) expect(filesIn(root).length).toBeGreaterThan(0);
     const file = join(MODEL, 'x.ts');

@@ -1,5 +1,5 @@
 import { type Controls, type Stroke, strokeAt } from '../../engine';
-import { cycleOf, endsOf } from '../../explain';
+import { cycleOf, endsOf, type Ignition, ignitionOf } from '../../explain';
 import { CONTROL_KEYS, differing, type SettingKey, type Settings, settingsOf } from '../../share/experiment';
 import type { Player } from './player';
 import { type Average, averageOf, createRecent } from './recent';
@@ -16,7 +16,7 @@ export interface Zero {
   readonly angle: number;
   readonly isBackward: boolean;
   /** 点火の前か後か。正転の圧縮だけに付ける（5.9） */
-  readonly ignition: 'off' | 'before' | 'after' | null;
+  readonly ignition: Ignition | null;
 }
 
 /** 動かした結果。 */
@@ -50,18 +50,18 @@ function zeroAt(player: Player, position: number): Zero {
   const { state: from } = player.recordAt(position - 1);
   const { state: next, events } = player.recordAt(position);
   const [start, end] = endsOf({ from, next });
-  const isBackward = end < start;
-  const stroke = strokeAt((start + end) / 2);
-  const ignitionOf = (): Zero['ignition'] => {
-    if (stroke !== 'compression' || isBackward) return null;
-    if (next.chambers[0].fired) return 'after';
-    return next.controls.spark ? 'before' : 'off';
+  return {
+    kind: events.some(({ kind }) => kind === 'reversed') ? 'reversed' : 'stopped',
+    cycle: cycleOf({ from, next }),
+    stroke: strokeAt((start + end) / 2),
+    angle: end,
+    isBackward: end < start,
+    ignition: ignitionOf({ from, next }),
   };
-  return { kind: events.some(({ kind }) => kind === 'reversed') ? 'reversed' : 'stopped', cycle: cycleOf({ from, next }), stroke, angle: end, isBackward, ignition: ignitionOf() };
 }
 
 export interface Comparer {
-  /** いまの結果。`Run` の間は、図が見せ終えた記録まで */
+  /** いまの結果。`Run` の間は、図が一度でも見せ終えた記録まで */
   readonly outcome: Outcome;
 }
 
@@ -70,17 +70,15 @@ export function createComparer(player: Player): Comparer {
   const recent = createRecent(player);
   return {
     get outcome() {
-      const { engine, record, latest, oldest, motion, finished, firstZero, firstControl } = player;
-      const position = motion === 'run' && record.position === latest ? finished : latest;
+      const { engine, oldest, seen: position, firstZero, firstControl } = player;
       const { state } = player.recordAt(position);
       const { near } = recent.at(position);
       const settings = settingsOf(engine.definition);
-      const { controls: first } = player.recordAt(oldest).state;
       const most = (values: readonly number[]): number | null => (values.length === 0 ? null : Math.max(...values));
       return {
         settings,
         controls: state.controls,
-        isControlled: (firstControl !== null && firstControl <= position) || CONTROL_KEYS.some((key) => first[key] !== settings[key]),
+        isControlled: firstControl !== null && firstControl <= position,
         zero: firstZero === null || firstZero > position ? null : zeroAt(player, firstZero),
         isCut: oldest > 0,
         cycle: near.at(-1)?.cycle ?? state.cycle,

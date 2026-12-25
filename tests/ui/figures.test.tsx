@@ -155,6 +155,40 @@ describe('波形（UI-05）', () => {
     expect(value).toBeCloseTo(Number.parseFloat(meter('回転数').replace(',', '')), 0);
   });
 
+  it('負荷を変えた直後も、いまの点は、目盛りの中の、線の先にある。`Step Back` すると元に戻る（1D-01）', () => {
+    const inside = (): void => {
+      const [, y] = here(WAVE);
+      const ticks = [...figure(WAVE).querySelectorAll('text')].filter((text) => /^[-\u2212]?[\d,.]+$/.test(text.textContent)).map((text) => Number(text.getAttribute('y')) - 4.2);
+      expect(y).toBeGreaterThanOrEqual(Math.min(...ticks) - 0.11);
+      expect(y).toBeLessThanOrEqual(Math.max(...ticks) + 0.11);
+      expectClose(here(WAVE), near(WAVE).at(-1)!.at(-1)!);
+    };
+    show();
+    press('波形');
+    press('Step ▶');
+    settle();
+    inside();
+    const before = [here(WAVE), meter('正味トルク')];
+    slide('負荷', 50);
+    pass(30);
+    settle();
+    expect(meter('正味トルク')).toBe('-53.0 N·m');
+    inside();
+    // 同じ角度で、縦に下がる
+    const [above, below] = near(WAVE).at(-1)!.slice(-2) as [readonly [number, number], readonly [number, number]];
+    expect(above[0]).toBe(below[0]);
+    expect(below[1] - above[1]).toBeGreaterThan(100);
+    slide('負荷', 10);
+    pass(30);
+    settle();
+    inside();
+    press('◀ Step Back');
+    press('◀ Step Back');
+    settle();
+    expect([here(WAVE), meter('正味トルク')]).toEqual(before);
+    inside();
+  });
+
   it('逆転すると、線は左へ戻る', () => {
     show();
     choose('light-flywheel-1');

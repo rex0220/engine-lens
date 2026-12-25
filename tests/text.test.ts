@@ -136,8 +136,9 @@ describe('解説の文（UI-04・UI-07、GEN-04）', () => {
   it('細かい書き方', () => {
     const tell = (topic: Topic, language: Language = 'ja'): string => linesOf({ headline: HEADLINES[0]!, topics: [topic], events: [] }, language)[1]!;
     // 書ける、いちばん小さいエネルギーより小さい
-    expect(tell({ kind: 'energy', degrees: 12.8, change: -0.0049, after: 0.005 })).toBe('この 12.8° で、はずみ車は 0.01 J 未満 払い、勢いは 0.01 J になりました。');
-    expect(tell({ kind: 'energy', degrees: 15, change: 2.996, after: 3 })).toBe('この 15° で、はずみ車は 3.00 J 受け取り、勢いは 3.0 J になりました。');
+    expect(tell({ kind: 'energy', degrees: 12.8, change: -0.0049, after: 0.005 })).toBe('この 12.8° で、動く部品の全体の勢いは 0.01 J 未満 減り、0.01 J になりました。');
+    expect(tell({ kind: 'energy', degrees: 15, change: 2.996, after: 3 })).toBe('この 15° で、動く部品の全体の勢いは 3.00 J 増え、3.0 J になりました。');
+    expect(tell({ kind: 'energy', degrees: 15, change: -3.8, after: 2452.1 }, 'en')).toBe('Over these 15°, the energy of all the moving parts fell by 3.8 J, to 2,452.1 J.');
     // 書いた桁で変わらない圧力
     expect(tell({ kind: 'pressure', from: 34_000, to: 26_000, way: 'draw-in', isBurning: false })).toBe('ガスを吸い込み、圧力はほぼ 0.03 MPa のままでした。');
     expect(tell({ kind: 'pressure', from: 1.23e6, to: 1.3e6, way: 'expand', isBurning: true })).toBe('燃えているガスが膨らんで押し、圧力は 1.23 から 1.30 MPa に上がりました。');

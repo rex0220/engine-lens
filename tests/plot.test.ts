@@ -71,7 +71,10 @@ describe('線（UI-05）', () => {
     samples.slice(1).forEach(({ angle }, i) => expect(angle).toBeGreaterThan(samples[i]!.angle));
     // 区間の初めなら、その 1 点だけ
     expect(partOf(section, 0, sampleOf(engine, section.cycle, section.from, 0)).samples).toHaveLength(1);
-    expect(partOf(section, null, now)).toBe(section);
+    expect(partOf(section, null, section.samples.at(-1)!)).toBe(section);
+    // 終わりで負荷を増やすと、同じ角度のまま、変えた後のトルクまでつなぐ（1D-01）
+    const loaded = { ...section.samples.at(-1)!, torque: -50 };
+    expect(partOf(section, null, loaded).samples).toEqual([...section.samples, loaded]);
   });
 
   it('線と、線から高さ `base` までの塗り', () => {

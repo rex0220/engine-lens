@@ -70,10 +70,12 @@ function Marks({ engine: { definition }, controls: { advance, spark }, area: { l
   );
 }
 
-/** 目盛りと、値を画面の場所に直す決まり。`lone` は、まだ区間が無いときの、1 点だけの状態 */
-function planOf(engine: Engine, span: Span, wave: Wave, lone: State | null, { width, height }: Size, plain: boolean, text: Text) {
+/** 目盛りと、値を画面の場所に直す決まり。`still` は、記録で止まっているときの状態。動いている間は null */
+function planOf(engine: Engine, span: Span, wave: Wave, still: State | null, { width, height }: Size, plain: boolean, text: Text) {
   const { convert } = UNITS[wave];
-  const samples = lone === null ? [...span.far, ...span.near].flatMap((section) => section.samples) : [sampleOf(engine, lone.cycle, lone, 0)];
+  const samples = [...span.far, ...span.near].flatMap((section) => section.samples);
+  // 操作だけで、トルクが変わっていることがある（1D-01）。まだ区間が無いときは、この 1 点だけになる
+  if (still !== null) samples.push(sampleOf(engine, still.cycle, still, 0));
   const values = samples.map((sample) => convert(sample[wave]));
   if (wave === 'torque') values.push(0);
   const [top, bottom] = [plain ? 7 : 3 * LANE + 14, height - (plain ? 17 : 31)];
@@ -106,10 +108,10 @@ interface WaveChartProps {
 export function WaveChart({ engine, shown: { state, elapsed }, span, wave, size, isSmall, text }: WaveChartProps) {
   const last = span.near.at(-1);
   const now = sampleOf(engine, last?.cycle ?? state.cycle, state, elapsed ?? 0);
-  const lone = last === undefined ? state : null;
+  const still = elapsed === null ? state : null;
   const plain = isPlain(size, isSmall);
-  // いま見せている区間のほかは、区間が替わるまで変わらない
-  const { area, ticks, x, y, draw, past, far } = useMemo(() => planOf(engine, span, wave, lone, size, plain, text), [engine, span, wave, lone, size, plain, text]);
+  // いま見せている区間のほかは、区間が替わるか、操作するまで変わらない
+  const { area, ticks, x, y, draw, past, far } = useMemo(() => planOf(engine, span, wave, still, size, plain, text), [engine, span, wave, still, size, plain, text]);
   const lines = last === undefined ? past : [...past, draw(partOf(last, elapsed, now).samples)];
   const here = { x: x(now.angle), y: y(UNITS[wave].convert(now[wave])) };
   return (

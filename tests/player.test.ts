@@ -55,6 +55,13 @@ describe('Step・Step Back・次の行程（UI-02、AD-19）', () => {
     expect(player.record.state).toEqual(direct('idle-1', 1)[1]!.state);
   });
 
+  it('ちょうど 0.4 秒進めたら、次の描画を待たずに、その場で見せ終える', () => {
+    const player = playerOf('idle-1');
+    player.step();
+    player.advance(0.4, always);
+    expect(isSettled(player)).toBe(true);
+  });
+
   it('Step Back は、来た道を 0.4 秒で戻る。初めの記録では、何もしない', () => {
     const player = playerOf('idle-1');
     player.step();
@@ -522,6 +529,47 @@ describe('操作が重なったとき（5.5 の表）', () => {
     expect(player.draft?.value).toBe(0.5);
     pass(player, 0.02);
     expect(player.record.state.controls.throttle).toBe(0.5);
+  });
+
+  it.each([[0.3, 1], [0.1, 3], [0.05, 6], [1 / 60, 18], [1 / 120, 36], [0.3 / 7, 7]])('%d 秒の描画 %d 回で、ちょうど 0.3 秒たてば、同じつまみをもう一度動かしても、前の値は記録になる（1D-02）', (frame, count) => {
+    const player = playerOf('idle-1');
+    player.adjust('load', 5, false);
+    for (let i = 0; i < count; i += 1) player.advance(frame, always);
+    expect([player.draft, player.record.state.controls.load]).toEqual([null, 5]);
+    player.adjust('load', 6, false);
+    pass(player, 0.4);
+    expect([player.latest, player.record.state.controls.load]).toEqual([2, 6]);
+    player.stepBack();
+    expect(player.record.state.controls.load).toBe(5);
+    // 0.3 秒に足りなければ、1 つの操作になる
+    const early = playerOf('idle-1');
+    early.adjust('load', 5, false);
+    early.advance(KEY_SECONDS - 1e-6, always);
+    early.adjust('load', 6, false);
+    pass(early, 0.4);
+    expect(early.latest).toBe(1);
+  });
+
+  it('つまみの待ち時間と、`Run` の区間が、丸めのぶんだけ前後して終わっても、つまみの値が先に記録になる（1D-02）', () => {
+    for (const shift of [-1e-15, 0, 1e-15]) {
+      const player = playerOf('idle-1');
+      player.run();
+      player.advance(1e-6, always);
+      const { state: from } = player.recordAt(0);
+      const whole = trace(player.engine, from)!.elapsed * 50;
+      // 区間の終わる 0.3 秒前まで、または初めから。区間は 0.3 秒より短いので、待ち時間が区間 2 つ目以降の終わりと重なるまで進める
+      const ends = [whole];
+      for (let state = trace(player.engine, from)!.next; ends.at(-1)! < 1; ) {
+        const next = trace(player.engine, state)!;
+        ends.push(ends.at(-1)! + next.elapsed * 50);
+        state = next.next;
+      }
+      const at = ends.findIndex((end) => end > 0.4);
+      player.advance(ends[at]! - KEY_SECONDS - 1e-6 + shift, always);
+      player.adjust('load', 5, false);
+      player.advance(KEY_SECONDS, always);
+      expect([player.record.cause.type, player.record.position], String(shift)).toEqual(['control', at + 2]);
+    }
   });
 
   it('描画の間隔をでたらめに変えても、同じ時刻に同じ操作をすれば、記録の列は同じ', () => {

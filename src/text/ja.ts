@@ -80,7 +80,8 @@ export const ja = {
     landmarks: { stopped: '止まった', reversed: '逆転', spark: '点火' },
     beforeNotes: { stopped: '止まった区間の直前へ戻ります。', reversed: '逆転した区間の直前へ戻ります。', spark: '点火した区間の直前へ戻ります。' },
     history: '履歴',
-    historyText: (at: string, latest: string) => `${at} / ${latest}`,
+    /** `oldest` は、古い記録が捨てられた後の、戻れるいちばん古い番号 */
+    historyText: (at: string, latest: string, oldest: string | null) => `${at} / ${latest}${oldest === null ? '' : `（${oldest} から）`}`,
     throttle: '絞り',
     load: '負荷',
     advance: '進角',
@@ -110,6 +111,7 @@ export const ja = {
     ignition: {
       off: '点火は切ってあります。',
       before: '点火の前です。',
+      missed: (angle: string) => `この圧縮では、点火していません。いまの点火の角度（${angle}）は、もう通り過ぎています。`,
       after: (angle: string | null, highest: string) => `${angle === null ? '' : `${angle} での`}点火の後です。圧力は ${highest} まで上がりました。`,
     },
     worst: (words: StrokeWords, ago: string, among: string, before: string, lost: string | null) =>
@@ -157,8 +159,8 @@ export const ja = {
       net: (net: string, isBackward: boolean) => `正味トルクは ${net}${isBackward ? '（負が逆向き）' : ' '}です。`,
     },
     energy: {
-      gained: (angle: string, amount: string, after: string) => `この ${angle} で、はずみ車は ${amount} 受け取り、勢いは ${after} になりました。`,
-      paid: (angle: string, amount: string, after: string) => `この ${angle} で、はずみ車は ${amount} 払い、勢いは ${after} になりました。`,
+      gained: (angle: string, amount: string, after: string) => `この ${angle} で、動く部品の全体の勢いは ${amount} 増え、${after} になりました。`,
+      paid: (angle: string, amount: string, after: string) => `この ${angle} で、動く部品の全体の勢いは ${amount} 減り、${after} になりました。`,
     },
     standing: (speed: string, energy: string) => `回転数は ${speed}、勢い（運動エネルギー）は ${energy} です。`,
     guide: '「Step ▶」を押すと、クランクが 15° 進みます。',
@@ -252,7 +254,7 @@ export const ja = {
     temperature: '温度',
     torque: '正味トルク',
     flywheel: 'はずみ車の残り',
-    flywheelNote: 'いまの勢い（運動エネルギー）が、このサイクルの初めの何 % か',
+    flywheelNote: 'いまの勢い（ピストンなども含む、動く部品の全体の運動エネルギー）が、このサイクルの初めの何 % か',
   },
   tabs: { title: '値の欄', names: { values: '値', rebuild: '組み替え', compare: '前と後', vibration: '振動' } },
   values: {
@@ -289,7 +291,7 @@ export const ja = {
       noneKept: '残っている記録では、なっていない',
       at: (cycle: string, words: StrokeWords, angle: string, isReversed: boolean, ignition: string | null) =>
         `${cycle}の${strokeName(words)}の ${angle} で${isReversed ? '逆転' : '停止'}${ignition === null ? '' : `（${ignition}）`}`,
-      ignition: { off: '点火は切ってある', before: '点火の前', after: '点火の後' },
+      ignition: { off: '点火は切ってある', before: '点火の前', missed: '点火の角度を過ぎていて、点火せず', after: '点火の後' },
     },
     speed: '平均の回転数',
     pressure: '最高圧力',

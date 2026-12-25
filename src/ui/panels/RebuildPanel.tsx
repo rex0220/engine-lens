@@ -1,6 +1,6 @@
 import { type FormEvent, useId } from 'react';
 import { BUILD_KEYS, type BuildKey, type BuildSettings, type NumberKey, settingsOf } from '../../share/experiment';
-import { rangeOf, readNumber, type Text, unitOf, writeNumber } from '../../text';
+import { LONGEST_NUMBER, rangeOf, readNumber, type Text, unitOf, writeNumber } from '../../text';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import { Button } from './Button';
@@ -30,6 +30,7 @@ function NumberField({ name, value, onWrite, text: { rebuild: t, settings: s } }
         type="text"
         inputMode="decimal"
         autoComplete="off"
+        maxLength={LONGEST_NUMBER}
         value={value}
         aria-invalid={isWrong}
         aria-describedby={`${id}-range`}

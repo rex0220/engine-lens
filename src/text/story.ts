@@ -98,7 +98,8 @@ function tellTopic(topic: Topic, text: Text): string {
     case 'partial':
       return topic.isOnly ? `${t.only}${gap}${t.partial}` : t.partial;
     case 'ignition':
-      return topic.phase === 'after' ? t.ignition.after(topic.angle === null ? null : f.degrees(topic.angle), f.pressure(topic.highest)) : t.ignition[topic.phase];
+      if (topic.phase === 'after') return t.ignition.after(topic.angle === null ? null : f.degrees(topic.angle), f.pressure(topic.highest));
+      return topic.phase === 'missed' ? t.ignition.missed(f.degrees(topic.angle)) : t.ignition[topic.phase];
     case 'worst': {
       const { account, ago, among } = topic;
       return t.worst(strokeWords(account), f.fixed(ago, 0), f.fixed(among, 0), energy(account.before), account.after === 0 ? null : energy(account.before - account.after));

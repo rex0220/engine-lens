@@ -96,7 +96,7 @@ describe('言語の切り替え（UI-04・UI-10）', () => {
     expect(story()).toContain('圧縮行程の初めに 4.3 J あった勢いは、');
     press('English');
     expect(heading('What is happening')).toBe('Cycle 1, reversed during compression (315° → 327.8°)');
-    expect(story('What is happening')).toContain('The crank had 4.3 J at the start of the compression stroke.');
+    expect(story('What is happening')).toContain('The moving parts had 4.3 J at the start of the compression stroke.');
     select(/^Experiment/, 'early-spark-1');
     expect(screen.getByRole('option', { name: 'Spark too early', selected: true })).toBeDefined();
   });

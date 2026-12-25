@@ -22,7 +22,7 @@ const areAllowed = ({ throttle, load, advance: advanced, spark }: Controls): boo
 
 /**
  * 外から来た値を検査して、状態にする。だめなら null（SHR-02、設計書 5.3）。
- * エンジンが作る状態は、すべて通る。通ったものからは、壊れずに計算を続けられ、画面の値も有限になる。
+ * エンジンが作る状態は、サイクルと時刻が上限を超えたもののほかは、すべて通る。通ったものからは、壊れずに計算を続けられ、画面の値も有限になる。
  */
 export function restoreState(engine: Engine, value: State): State | null {
   const { cycle, angle, omega, time, cycleEnergy, chambers: [content], controls } = value;
@@ -86,7 +86,7 @@ function eventsBetween(engine: Engine, before: State, state: State): readonly En
     next.cycle === state.cycle &&
     a.fired === b.fired &&
     (a.burn === null) === (b.burn === null) &&
-    (next.omega === 0) === (state.omega === 0) &&
+    Math.sign(next.omega) === Math.sign(state.omega) && // 止まる直前では、逆向きの速さも、許す差に収まる（1C-01）
     isStopped(engine, next) === isStopped(engine, state) &&
     haveSameControls(next, state);
   if (!isSameKind || !anglesAgree(engine, before.controls, next.angle, state.angle)) return null;

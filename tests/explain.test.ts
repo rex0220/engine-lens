@@ -427,6 +427,45 @@ describe('話題の選び方（UI-04）', () => {
     expect(kinds(storyOf(still))).toEqual(['held', 'changed']);
   });
 
+  it('点火の前か後か。点火の角度を過ぎてから進角や点火を変えたら、過ぎていると書く（1C-06）', () => {
+    const turned = (...changes: readonly Parameters<Player['control']>[0][]): Player => {
+      const player = started('light-flywheel-1');
+      while (player.record.state.angle < 315) player.step();
+      for (const each of changes) player.control(each);
+      return untilZero(player);
+    };
+    expect(words(turned())).toContain('点火の前です。');
+    expect(topic(storyOf(turned({ advance: 60 })), 'ignition')).toEqual({ kind: 'ignition', phase: 'missed', angle: 300 });
+    expect(words(turned({ advance: 60 }))).toContain('この圧縮では、点火していません。いまの点火の角度（300°）は、もう通り過ぎています。');
+    // いまの角度（315°）ちょうどに替えても、点火しない。1° 先なら点火する
+    expect(topic(storyOf(turned({ advance: 45 })), 'ignition')).toMatchObject({ phase: 'missed', angle: 315 });
+    expect(topic(storyOf(turned({ advance: 44 })), 'ignition')).toMatchObject({ phase: 'after', angle: 316 });
+    // 着いた角度（327.8°）より先なら、まだ前
+    expect(topic(storyOf(turned({ advance: 32 })), 'ignition')).toEqual({ kind: 'ignition', phase: 'before' });
+    expect(topic(storyOf(turned({ advance: 60 }, { spark: false })), 'ignition')).toEqual({ kind: 'ignition', phase: 'off' });
+  });
+
+  it('勢いの増減は、動く部品の全体のこと。はずみ車だけなら、逆に増えている区間がある（1C-02）', () => {
+    const player = started('balancer-1');
+    const { inertia } = player.engine.definition.crankshaft;
+    let opposite = 0;
+    for (let i = 0; i < 96; i += 1) {
+      const { state: from } = player.record;
+      player.step();
+      const { state: to } = player.record;
+      const change = energy(player.engine, to) - energy(player.engine, from);
+      const flywheel = (inertia * (to.omega ** 2 - from.omega ** 2)) / 2;
+      if (Math.sign(change) !== Math.sign(flywheel)) opposite += 1;
+      const found = storyOf(player).topics.find((each) => each.kind === 'energy');
+      if (found !== undefined) expect(found.change).toBeCloseTo(change, 9);
+      for (const language of ['ja', 'en'] as const) {
+        const { headline, topics } = tellStory(storyOf(player), TEXTS[language]);
+        expect([headline, ...topics].join()).not.toMatch(/はずみ車|flywheel/);
+      }
+    }
+    expect(opposite).toBeGreaterThan(20);
+  });
+
   it('計算できないときは、理由を先に書く', () => {
     const player = started('idle-1', 25);
     const { engine, record } = player;

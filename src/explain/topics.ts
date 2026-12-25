@@ -46,8 +46,9 @@ export type Topic =
   | { readonly kind: 'account'; readonly account: StrokeAccount; readonly extent: Extent; readonly isPrevious: boolean }
   /** 行程の初めの記録が無い。`isOnly` は、直前の 1 区間しか無い */
   | { readonly kind: 'partial'; readonly isOnly: boolean }
-  /** 圧縮の途中で速さが 0 になったとき、点火の前か後か。後なら、その角度と、そこからの最高圧力 */
+  /** 圧縮の途中で速さが 0 になったとき、点火の前か後か。後なら、その角度と、そこからの最高圧力。点火の角度を過ぎていたら、その角度 */
   | { readonly kind: 'ignition'; readonly phase: 'off' | 'before' }
+  | { readonly kind: 'ignition'; readonly phase: 'missed'; readonly angle: number }
   | { readonly kind: 'ignition'; readonly phase: 'after'; readonly angle: number | null; readonly highest: number }
   /** 直近の `among` 個の行程で、いちばん勢いを失ったのは、`ago` 個前 */
   | { readonly kind: 'worst'; readonly account: StrokeAccount; readonly ago: number; readonly among: number }

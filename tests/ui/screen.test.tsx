@@ -5,6 +5,7 @@ import { TEXTS } from '../../src/text';
 import { createPlayer } from '../../src/ui/model/player';
 import { createRecent } from '../../src/ui/model/recent';
 import { createTeller } from '../../src/ui/model/teller';
+import { ControlPanel } from '../../src/ui/panels/ControlPanel';
 import { StoryPanel } from '../../src/ui/panels/StoryPanel';
 import { button, choose, figure, history, meter, part, pass, press, settle, show, slide, slider } from './page';
 import { frame, isBooked, setCalm, setCost } from './setup';
@@ -143,6 +144,25 @@ describe('動かす（UI-02・UI-05）', () => {
     const player = { ...createPlayer(sampleEngine('idle-1')), halt };
     render(<StoryPanel player={player} teller={createTeller(player, createRecent(player))} text={TEXTS.ja} />);
     expect(screen.getByRole('status').textContent).toBe(TEXTS.ja.story.failed[halt]);
+  });
+
+  it('古い記録が捨てられた後だけ、戻れるいちばん古い番号も出す（STP-06、1D-04）', () => {
+    const player = createPlayer(sampleEngine('idle-1'), { limit: 20 });
+    const shown = (language: 'ja' | 'en'): readonly string[] => {
+      const { unmount } = render(<ControlPanel player={player} act={() => {}} text={TEXTS[language]} />);
+      const range = slider(TEXTS[language].controls.history);
+      const seen = [range.getAttribute('aria-valuetext')!, range.nextElementSibling!.textContent, range.min];
+      unmount();
+      return seen;
+    };
+    for (let i = 0; i < 19; i += 1) player.step();
+    expect(shown('ja')).toEqual(['19 / 19', '19 / 19', '0']);
+    player.step();
+    expect(shown('ja')).toEqual(['20 / 20（1 から）', '20 / 20（1 から）', '1']);
+    player.seek(5);
+    expect(shown('en')).toEqual(['5 / 20 (from 1)', '5 / 20 (from 1)', '1']);
+    player.control({ load: 1 });
+    expect(shown('ja')[0]).toBe('6 / 6（1 から）');
   });
 
   it('「直前へ」は、過去にあるものだけを押せる（UI-06）', () => {

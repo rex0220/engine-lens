@@ -113,6 +113,7 @@ describe('組み替え（UI-08、5.11）', () => {
     expect(names.map((name) => document.getElementById(field(name).getAttribute('aria-describedby')!)!.textContent)).toEqual(['0.001〜10', '4〜25', '0.01〜5', '0〜100', '0〜100', '100〜6,000']);
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: '始め方' }).value).toBe('running');
     expect(button(APPLY).disabled).toBe(true);
+    expect(names.map((name) => field(name).maxLength)).toEqual(names.map(() => 12)); // 長い数で、並びをくずさない（1C-04）
     write('はずみ車の慣性', '0.2');
     write('バランサー軸', '50');
     select('始め方', 'kick');

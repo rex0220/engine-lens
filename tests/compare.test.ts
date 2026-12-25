@@ -136,8 +136,14 @@ describe('動かした結果（UI-08、5.11）', () => {
     const player = playerOf('idle-1', { limit: 20 });
     player.step();
     player.control({ load: 1 });
+    // 元に戻してから捨てられると、残った記録の操作の値は、定義の初めの値と同じになる（1C-03）
+    player.control({ load: 0 });
     for (let count = 0; count < 40; count += 1) player.step();
-    expect([player.firstControl, outcomeOf(player).isControlled]).toEqual([null, true]);
+    expect(player.oldest).toBeGreaterThan(3);
+    expect(player.recordAt(player.oldest).state.controls).toEqual(playerOf('idle-1').record.state.controls);
+    expect(outcomeOf(player)).toMatchObject({ isControlled: true, isCut: true, controls: { load: 0 } });
+    player.reset();
+    expect(outcomeOf(player).isControlled).toBe(false);
 
     const again = playerOf('idle-1');
     again.step();
@@ -145,6 +151,13 @@ describe('動かした結果（UI-08、5.11）', () => {
     expect([again.firstControl, outcomeOf(again).isControlled]).toEqual([2, true]);
     again.control({ load: 0 });
     expect(outcomeOf(again).isControlled).toBe(true);
+    // 前の操作より後で操作しても、初めの操作は残る。前へ戻って操作すれば、その番号に替わる
+    again.step();
+    again.control({ load: 2 });
+    expect(again.firstControl).toBe(2);
+    again.seek(0);
+    again.control({ load: 3 });
+    expect([again.firstControl, again.latest]).toEqual([1, 1]);
     again.reset();
     expect([again.firstControl, outcomeOf(again).isControlled]).toEqual([null, false]);
   });
@@ -169,6 +182,15 @@ describe('動かした結果（UI-08、5.11）', () => {
     const step = playerOf('light-flywheel-1');
     while (step.firstZero === null) step.step();
     expect([step.shown.elapsed === null, createComparer(step).outcome.zero === null]).toEqual([false, false]);
+    // `Run` を止めた後の `Step` でも同じ
+    const paused = playerOf('light-flywheel-1');
+    while (paused.record.state.angle < 300) paused.step();
+    paused.run();
+    paused.advance(1 / 60, always);
+    paused.pause();
+    settle(paused);
+    while (paused.firstZero === null) paused.step();
+    expect([paused.shown.elapsed === null, createComparer(paused).outcome.zero === null]).toEqual([false, false]);
   });
 
   it('`Run` の間に操作しても、見せている途中の区間と、その後の操作は、まだ入れない', () => {
@@ -192,6 +214,35 @@ describe('動かした結果（UI-08、5.11）', () => {
     player.advance(0.3, always);
     expect(player.shown.position).toBeLessThan(player.latest);
     expect(outcomeOf(player)).toMatchObject({ cycle, average });
+  });
+
+  it('逆転までを初めから `Run` で見直しても、もう見せた逆転は、一度も消えない（1D-03）', () => {
+    const player = skipped('light-flywheel-1', 10);
+    const { latest } = player;
+    const comparer = createComparer(player);
+    const { zero, average } = comparer.outcome;
+    expect(zero).not.toBeNull();
+    player.seek(0);
+    player.run();
+    let isLast = false;
+    for (let count = 0; player.motion === 'run' && player.latest === latest; count += 1) {
+      if (count > 5000) throw new Error('終わりません');
+      expect(comparer.outcome).toMatchObject({ zero, average });
+      isLast ||= player.record.position === latest && player.shown.elapsed !== null; // 逆転する区間を見直している
+      player.advance(1 / 60, always);
+    }
+    expect(isLast).toBe(true);
+    // その先は、計算したばかりなので、見せ終えるまで入れない
+    expect([player.latest, player.seen]).toEqual([latest + 1, latest]);
+  });
+
+  it('点火の角度を過ぎてから進角を変えた逆転は、点火の前と分ける（1C-06）', () => {
+    const player = playerOf('light-flywheel-1');
+    while (player.record.state.angle < 315) player.step();
+    player.control({ advance: 60 });
+    player.step();
+    settle(player);
+    expect(outcomeOf(player).zero).toMatchObject({ kind: 'reversed', ignition: 'missed' });
   });
 });
 

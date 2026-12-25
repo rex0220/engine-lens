@@ -20,6 +20,8 @@ const PAUSE_SECONDS = 0.15;
 const LONGEST_SECONDS = 3;
 /** つまみをキーで動かしてから、記録にするまでの秒数 */
 export const KEY_SECONDS = 0.3;
+/** これより短い差は、同時とみなす秒数。秒の足し引きの丸めで、順を替えないため（1D-02） */
+const SAME_MOMENT = 1e-9;
 
 /**
  * still は止まっている。run は `Run`。follow は、記録に図が追いつく途中。skip は、まとめて進めている途中。
@@ -45,8 +47,10 @@ export interface Player {
   readonly motion: Motion;
   /** 図と計測に出す瞬間。変わったときだけ、別の値になる */
   readonly shown: Shown;
-  /** 図が見せ終えた、いちばん新しい記録の番号 */
+  /** 図が見せ終えた記録の番号 */
   readonly finished: number;
+  /** 図が一度でも見せ終えた、いちばん新しい記録の番号。`Run` で計算したばかりの区間を見せている間だけ、`latest` より前になる（5.11） */
+  readonly seen: number;
   readonly slowness: Slowness;
   /** まとめて進めている間の、進んだサイクルの数（切り捨て）と、進めるサイクルの数 */
   readonly progress: { readonly done: number; readonly whole: number } | null;
@@ -57,8 +61,9 @@ export interface Player {
   readonly isBusy: boolean;
   /** 選んだできごとが、いまの位置より過去にあるか */
   hasBefore(kind: Landmark): boolean;
-  /** 残っている記録のうち、初めて速さが 0 になったものと、初めて操作したものの番号。無ければ null */
+  /** 残っている記録のうち、初めて速さが 0 になったものの番号。無ければ null */
   readonly firstZero: number | null;
+  /** 初めて操作した記録の番号。その記録が捨てられた後も残る。操作していなければ null */
   readonly firstControl: number | null;
 
   run(): void;
@@ -106,6 +111,9 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
   /** これから図に見せる区間。先頭を `spent` 秒見せた */
   let legs: Leg[] = [];
   let spent = 0;
+  /** 見せている区間は、`Run` で計算したばかりで、まだ見せ終えたことが無いか */
+  let isFresh = false;
+  let firstControl: number | null = null;
   /** まとめて進めている間の、進んだ角度と、進める角度（度） */
   let skipping = { done: 0, whole: 0 };
   /** `wait` は、記録にするまでの秒数。つかんでいる間は null */
@@ -116,6 +124,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     return { state, events, position, elapsed: null };
   };
   let shown = still();
+  const finished = (): number => (shown.elapsed === null ? shown.position : Math.max(shown.position - 1, session.oldest));
 
   /** 図に見せる瞬間を求め直す。 */
   const look = (): void => {
@@ -140,6 +149,8 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     halt = null;
     landmarks.forgetLater();
     session.control(changes);
+    // 前の操作より過去へ戻って操作したら、その操作の記録は無くなっている
+    firstControl = Math.min(firstControl ?? Infinity, session.current.position);
     if (motion !== 'run') look();
   };
   /** つまみの値を記録にする。 */
@@ -177,14 +188,16 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
   /** `Run` の次の区間へ移る。操作の記録には、見せるものが無い。 */
   const continueRun = (): void => {
     const from = session.current.state;
+    const { latest } = session;
     halt = session.step();
+    isFresh = session.latest > latest;
     if (halt !== null) motion = 'still';
     else if (session.current.cause.type === 'section') legs = legsFrom(from, session.current.position, running);
   };
   /** 区間を見せる。`seconds` 秒のうち、使わなかった秒数を返す。 */
   const play = (seconds: number, hasTime: () => boolean): number => {
     let rest = seconds;
-    while (rest > 0 && (motion === 'run' || motion === 'follow')) {
+    while (rest > SAME_MOMENT && (motion === 'run' || motion === 'follow')) {
       const [leg] = legs;
       if (leg === undefined) {
         if (motion === 'follow') settle();
@@ -237,7 +250,10 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       return shown;
     },
     get finished() {
-      return shown.elapsed === null ? shown.position : Math.max(shown.position - 1, session.oldest);
+      return finished();
+    },
+    get seen() {
+      return motion === 'run' && isFresh && shown.elapsed !== null ? finished() : session.latest;
     },
     get slowness() {
       return slowness;
@@ -260,7 +276,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       return zeros.length === 0 ? null : Math.min(...zeros);
     },
     get firstControl() {
-      return landmarks.first('control');
+      return firstControl;
     },
 
     run() {
@@ -339,6 +355,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     reset() {
       draft = null;
       halt = null;
+      firstControl = null;
       session.reset();
       landmarks.forgetLater();
       settle();
@@ -361,7 +378,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       let rest = seconds;
       if (motion === 'skip') skipOn(hasTime);
       // つまみの待ち時間が先に終われば、そこで記録にしてから、続きを見せる
-      while (draft !== null && draft.wait !== null && draft.wait <= rest) {
+      while (draft !== null && draft.wait !== null && draft.wait <= rest + SAME_MOMENT) {
         const { wait } = draft;
         play(wait, hasTime);
         rest -= wait;

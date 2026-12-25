@@ -89,10 +89,29 @@ describe('組み替える値の書き方と読み方（5.11）', () => {
     const random = randomNumbers(5);
     for (const key of NUMBERS) {
       const { min, max } = BUILD_RANGES[key];
-      for (const value of [min, max, ...Array.from({ length: 200 }, () => Number((min + (max - min) * random()).toPrecision(5)))]) {
-        expect(readNumber(key, writeNumber(key, value)), `${key} ${value}`).toBe(value);
+      const values = Array.from({ length: 200 }, () => min + (max - min) * random());
+      const tiny = min === 0 ? [1e-7, 1e-9, 1.5e-12, 5e-324] : [];
+      for (const value of [min, max, ...values, ...values.map((each) => Number(each.toPrecision(5))), ...tiny]) {
+        const written = writeNumber(key, value);
+        expect(written).toMatch(/^\d+(\.\d+)?$/); // 指数の形にしない（1C-04）
+        expect(readNumber(key, written), `${key} ${value}`).toBe(value);
       }
     }
+  });
+
+  it('違う値は、違う文字になる。範囲をわずかに越える数は断る（1C-04）', () => {
+    const { ja } = TEXTS;
+    expect(readNumber('shaft', '0.0000001')).toBe(1e-9);
+    expect([writeNumber('shaft', 1e-9), writeSetting(ja, 'shaft', 1e-9), writeSetting(ja, 'shaft', 0)]).toEqual(['0.0000001', '0.0000001%', '0%']);
+    expect([writeSetting(ja, 'inertia', 0.0500001), writeSetting(ja, 'inertia', 0.05)]).toEqual(['0.0500001 kg·m²', '0.05 kg·m²']);
+    expect([writeSetting(ja, 'rpm', 1234.5678), writeSetting(ja, 'advance', -12.5), writeSetting(ja, 'load', 1000)]).toEqual(['1,234.5678 rpm', '-12.5°', '1,000 N·m']);
+    expect([readNumber('ratio', '25.00000000001'), readNumber('ratio', '3.99999999999'), readNumber('ratio', '25')]).toEqual([null, null, 25]);
+  });
+
+  it('3 桁ごとでない区切りは断る。小数点のつもりの `,` を、10 倍に読まない（1C-05）', () => {
+    expect(['1,2', '1,200'].map((text) => readNumber('ratio', text))).toEqual([null, null]);
+    expect(['0,5', '0,05', '5,0', '0.5'].map((text) => readNumber('weight', text))).toEqual([null, null, null, 0.005]);
+    expect(['1,200', '１，２００', '1,200.5', '12,00', '1,2000', '0,500', ',500', '1,,200', '1200,', '1.200,5', '500.1,2'].map((text) => readNumber('rpm', text))).toEqual([1200, 1200, 1200.5, ...Array.from({ length: 8 }, () => null)]);
   });
 
   it('組み替えた定義は、`parseEngine()` を通る JSON と同じ値になる', () => {

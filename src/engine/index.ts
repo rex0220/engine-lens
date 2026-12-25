@@ -6,7 +6,7 @@ export { FORMAT, parseEngine, type ParseResult, RANGES, type Span, VERSION } fro
 export type { Engine } from './definition/compile';
 export { AMBIENT, valveAreaAt } from './gas';
 export { type ChamberState, initialState, type State, withControls } from './state';
-export { advance, type Advance, type Balance, type EngineEvent, type EventKind, type FailureReason, type Point, type Residual } from './section';
+export { advance, type Advance, type Balance, type EngineEvent, type EventKind, type FailureReason, type Point, type Residual, sparkAngle } from './section';
 export { inspect, type Reading, type Stroke, strokeAt } from './inspect';
 export { trace, type Trace } from './trace';
 export { CYCLE } from './units';

@@ -2,47 +2,65 @@ import { BUILD_RANGES, type NumberKey, type SettingKey, type Settings } from '..
 import type { Text } from './index';
 
 // 画面で変えられる値の書き方と読み方（docs/architecture.md 5.11）。割合は % で書き、ほかは定義の JSON と同じ単位で書く。
+// 書いた文字を読み戻すと、いつも同じ値になる。違う値が、同じ文字になることも無い（1C-04）。
 
 type NumericKey = NumberKey | 'throttle' | 'load' | 'advance';
-/** 数のすぐ後に付ける単位と、定義の値の何倍で書くか */
-const UNITS: Readonly<Record<NumericKey, { readonly unit: string; readonly times: number }>> = {
-  inertia: { unit: ' kg·m²', times: 1 },
-  ratio: { unit: '', times: 1 },
-  mass: { unit: ' kg', times: 1 },
-  weight: { unit: '%', times: 100 },
-  shaft: { unit: '%', times: 100 },
-  rpm: { unit: ' rpm', times: 1 },
-  throttle: { unit: '%', times: 100 },
-  load: { unit: ' N·m', times: 1 },
-  advance: { unit: '°', times: 1 },
+/** 数のすぐ後に付ける単位と、定義の値の小数点を右へ動かす桁の数 */
+const UNITS: Readonly<Record<NumericKey, { readonly unit: string; readonly shift: 0 | 2 }>> = {
+  inertia: { unit: ' kg·m²', shift: 0 },
+  ratio: { unit: '', shift: 0 },
+  mass: { unit: ' kg', shift: 0 },
+  weight: { unit: '%', shift: 2 },
+  shaft: { unit: '%', shift: 2 },
+  rpm: { unit: ' rpm', shift: 0 },
+  throttle: { unit: '%', shift: 2 },
+  load: { unit: ' N·m', shift: 0 },
+  advance: { unit: '°', shift: 0 },
 };
-/** 100 倍や 100 分の 1 にしたときの、2 進の丸めを消す */
-const rounded = (value: number): number => Number(value.toPrecision(12));
+
+/**
+ * 数を、丸めず、指数の形にもせずに書く。小数点は、文字のまま動かす。2 進の数を 100 倍すると、端の桁が変わるため。
+ * 桁は、読み戻すと同じ値になる、いちばん短いもの。
+ */
+function plain(key: NumericKey, value: number): string {
+  if (value === 0) return '0';
+  const [mantissa = '', exponent] = Math.abs(value).toExponential().split('e');
+  const digits = mantissa.replace('.', '');
+  const point = Number(exponent) + 1 + UNITS[key].shift; // 小数点の左の桁の数
+  const whole = point > 0 ? digits.slice(0, point).padEnd(point, '0') : '0';
+  const rest = point > 0 ? digits.slice(point) : digits.padStart(digits.length - point, '0');
+  return `${value < 0 ? '-' : ''}${whole}${rest === '' ? '' : `.${rest}`}`;
+}
+/** 整数の部分に、3 桁ごとの区切りを付ける */
+const comma = (written: string): string => written.replace(/^-?\d+/, (whole) => whole.replace(/\B(?=(?:\d{3})+$)/g, ','));
 
 export const unitOf = (key: NumberKey): string => UNITS[key].unit.trim();
 /** 書き込む欄の、初めの文字 */
-export const writeNumber = (key: NumberKey, value: number): string => String(rounded(value * UNITS[key].times));
+export const writeNumber = (key: NumberKey, value: number): string => plain(key, value);
 /** 書ける範囲。単位は付けない */
 export const rangeOf = (key: NumberKey): readonly [min: string, max: string] => {
   const { min, max } = BUILD_RANGES[key];
-  return [comma(min * UNITS[key].times), comma(max * UNITS[key].times)];
+  return [comma(plain(key, min)), comma(plain(key, max))];
 };
-/** 欄に書いた数を、定義の値にする。数でないか、範囲の外なら null。全角の数字と、3 桁ごとの区切りも読む */
+/** 欄に書いてよい文字の数 */
+export const LONGEST_NUMBER = 12;
+/** 3 桁ごとの区切りは、正しいところにあるときだけ読む。`0,5` の `,` は、小数点のつもりかもしれない（1C-05） */
+const NUMBER = /^(?:(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d*)?|\.\d+)$/;
+/** 欄に書いた数を、定義の値にする。数でないか、範囲の外なら null。全角の数字も読む */
 export function readNumber(key: NumberKey, written: string): number | null {
-  const text = written.normalize('NFKC').replaceAll(',', '').trim();
-  if (!/^(?:\d+\.?\d*|\.\d+)$/.test(text)) return null;
-  const value = rounded(Number(text) / UNITS[key].times);
+  const text = written.normalize('NFKC').trim();
+  if (!NUMBER.test(text)) return null;
+  const value = Number(`${text.replaceAll(',', '')}e-${UNITS[key].shift}`);
   return BUILD_RANGES[key].accepts(value) ? value : null;
 }
 
-const comma = (value: number): string => rounded(value).toLocaleString('en-US', { maximumFractionDigits: 6 });
 const isNumeric = (key: SettingKey): key is NumericKey => Object.hasOwn(UNITS, key);
 
 /** 値 1 つを書く。`isShort` なら、空けて書く単位（rpm など）を省く。同じ値を 2 つ並べるときに使う */
 export function writeSetting({ settings: t }: Text, key: SettingKey, value: Settings[SettingKey], isShort = false): string {
   if (isNumeric(key)) {
-    const { unit, times } = UNITS[key];
-    return `${comma(Number(value) * times)}${isShort && unit.startsWith(' ') ? '' : unit}`;
+    const { unit } = UNITS[key];
+    return `${comma(plain(key, Number(value)))}${isShort && unit.startsWith(' ') ? '' : unit}`;
   }
   if (key === 'from') return t.from[value as Settings['from']];
   return value === true ? t.spark.on : t.spark.off;

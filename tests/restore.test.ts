@@ -129,6 +129,15 @@ describe('渡された状態の検査（SHR-02、設計書 5.3）', () => {
     }
     expect(restoreState(idle, withState(start, { angle: 123.456, omega: 0 }))).not.toBeNull();
   });
+
+  it('サイクルと時刻が上限の状態からも進めるが、進んだ先は、もう通らない（1C-07）', () => {
+    for (const changes of [{ time: 1e6 }, { cycle: 1e9, angle: 705 }]) {
+      const { next } = move(idle, restoreState(idle, withState(start, changes))!);
+      expect([next.time > 1e6, next.cycle > 1e9].filter(Boolean), JSON.stringify(changes)).toHaveLength(1);
+      expect(restoreState(idle, next)).toBeNull();
+      expect(restoreState(idle, withState(next, { time: 0, cycle: 0 }))).not.toBeNull();
+    }
+  });
 });
 
 describe('検査を通る状態からは、壊れずに計算を続けられる（ENG-07、1R-01）', () => {
@@ -277,6 +286,25 @@ describe('直前の記録とのつながり（AD-22）', () => {
     ]) {
       expect(links(kick, before, other)).toBe(false);
     }
+  });
+
+  it('回る向きは、許す差に収まる速さでも、違えば使わない（1C-01）', () => {
+    // 15° にやっと届く負荷を探す。着いたときの速さは、許す差（100 rad/s の 1e-6 倍）より小さい
+    const loaded = (load: number) => withState(start, { angle: 0, omega: 100, cycleEnergy: 250, controls: { ...start.controls, load } });
+    const isOver = (load: number): boolean => move(idle, loaded(load)).next.omega > 0;
+    let [over, short] = [900, 1000];
+    for (let i = 0; i < 80; i += 1) {
+      const middle = (over + short) / 2;
+      if (isOver(middle)) over = middle;
+      else short = middle;
+    }
+    const from = loaded(over);
+    const arrived = move(idle, from).next;
+    const turned = withState(arrived, { omega: -1e-7 });
+    expect(arrived.angle).toBe(15);
+    expect(arrived.omega).toBeGreaterThan(0);
+    expect(arrived.omega - turned.omega).toBeLessThan(1e-4);
+    expect([links(idle, from, arrived), restoreState(idle, turned) !== null, links(idle, from, turned)]).toEqual([true, true, false]);
   });
 
   it('速さが 0 かどうかと、止まっているかどうかは、わずかな差でも、違えば使わない', () => {

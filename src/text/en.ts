@@ -23,7 +23,7 @@ function account({ extent, isPrevious, start, end, before, after, gas, resistanc
   const name = `the ${isPrevious ? 'previous ' : ''}${strokeName(words)}`;
   const spent = `${gas.type === 'gain' ? `${GAINS[gas.way]} added` : `${COSTS[gas.way]} used`}${gas.isNet ? ' a net' : ''} ${gas.amount}, and friction and load used ${resistance}.`;
   if (before === null) return `Starting from zero speed${isPrevious ? ` in ${name}` : ''}, ${spent} ${after === null ? 'The speed is zero again.' : `The energy is now ${after}.`}`;
-  if (after === null) return `The crank had ${before} at ${extent === 'part' ? start : `the start of ${name}`}. ${capital(spent)} Nothing is left.`;
+  if (after === null) return `The moving parts had ${before} at ${extent === 'part' ? start : `the start of ${name}`}. ${capital(spent)} Nothing is left.`;
   const scope = { whole: `During ${name}`, 'so-far': `So far in ${name}`, part: `From ${start} to ${end}` }[extent];
   return `${scope}, ${spent} The energy went from ${before} to ${after}.`;
 }
@@ -46,7 +46,7 @@ export const en: Text = {
     'light-flywheel-1': 'Light flywheel',
     'kick-start-1': 'Kick start',
     'early-spark-1': 'Spark too early',
-    'balancer-1': 'With and without a balancer',
+    'balancer-1': 'Balancer shaft',
   },
   strokes: { intake: 'Intake', compression: 'Compression', expansion: 'Expansion', exhaust: 'Exhaust' },
   burning: 'Burning',
@@ -73,7 +73,7 @@ export const en: Text = {
       spark: 'Returns to just before the section where the spark fired.',
     },
     history: 'History',
-    historyText: (at, latest) => `${at} / ${latest}`,
+    historyText: (at, latest, oldest) => `${at} / ${latest}${oldest === null ? '' : ` (from ${oldest})`}`,
     throttle: 'Throttle',
     load: 'Load',
     advance: 'Spark advance',
@@ -102,6 +102,7 @@ export const en: Text = {
     ignition: {
       off: 'The spark is switched off.',
       before: 'The spark had not fired yet.',
+      missed: (angle) => `The spark did not fire in this compression. The crank had already passed the current spark angle, ${angle}.`,
       after: (angle, highest) => `The spark had already fired${angle === null ? '' : ` at ${angle}`}. The pressure rose to ${highest}.`,
     },
     worst: (words, ago, among, before, lost) =>
@@ -149,8 +150,8 @@ export const en: Text = {
       net: (net, isBackward) => `The net torque is ${net}${isBackward ? ' (negative is backward)' : ''}.`,
     },
     energy: {
-      gained: (angle, amount, after) => `Over these ${angle}, the flywheel gained ${amount}, and the energy is now ${after}.`,
-      paid: (angle, amount, after) => `Over these ${angle}, the flywheel gave up ${amount}, and the energy is now ${after}.`,
+      gained: (angle, amount, after) => `Over these ${angle}, the energy of all the moving parts rose by ${amount}, to ${after}.`,
+      paid: (angle, amount, after) => `Over these ${angle}, the energy of all the moving parts fell by ${amount}, to ${after}.`,
     },
     standing: (speed, energy) => `The speed is ${speed}, and the energy (kinetic energy) is ${energy}.`,
     guide: 'Press “Step ▶” to turn the crank by 15°.',
@@ -238,7 +239,7 @@ export const en: Text = {
     temperature: 'Temperature',
     torque: 'Net torque',
     flywheel: 'Energy left',
-    flywheelNote: 'The kinetic energy now, as a percentage of its value at the start of this cycle',
+    flywheelNote: 'The kinetic energy of all the moving parts, including the piston, as a percentage of its value at the start of this cycle',
   },
   tabs: { title: 'Values', names: { values: 'Values', rebuild: 'Rebuild', compare: 'Before/after', vibration: 'Vibration' } },
   values: {
@@ -273,7 +274,7 @@ export const en: Text = {
       none: 'No',
       noneKept: 'Not in the records still kept',
       at: (cycle, words, angle, isReversed, ignition) => `${cycle}, ${isReversed ? 'reversed' : 'stopped'} at ${angle} in the ${strokeName(words)}${ignition === null ? '' : ` (${ignition})`}`,
-      ignition: { off: 'spark switched off', before: 'before the spark', after: 'after the spark' },
+      ignition: { off: 'spark switched off', before: 'before the spark', missed: 'no spark, its angle had passed', after: 'after the spark' },
     },
     speed: 'Average speed',
     pressure: 'Highest pressure',
@@ -288,7 +289,7 @@ export const en: Text = {
     rows: { first: 'First order', second: 'Second order', vertical: 'vertical', horizontal: 'horizontal', name: (order, direction) => `${order}, ${direction}` },
     basis: (degrees, speed) => `Values for turning steadily at ${speed}, the average over the last ${degrees}. First order shakes once per turn, second order twice.`,
     unknown: 'Not known yet. Once the crank moves, this is found from the average speed.',
-    nothing: 'zero anyway',
+    nothing: 'N/A (was 0)',
     now: { vertical: 'Force now (up is positive)', horizontal: 'Force now (right is positive)', size: 'Size of the force now' },
     note: 'The arrow in the cutaway shows the force now. Its length is relative to the strongest force in the last 2 cycles. The torque reaction, which twists the mount, is not calculated.',
   },

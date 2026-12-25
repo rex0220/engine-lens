@@ -1,4 +1,4 @@
-import { type Controls, CYCLE, type Engine, type EngineEvent, type EventKind, type Halt, type HistoryRecord, inspect, type State, strokeAt } from '../engine';
+import { type Controls, CYCLE, type Engine, type EngineEvent, type EventKind, type Halt, type HistoryRecord, inspect, sparkAngle, type State, strokeAt } from '../engine';
 import { accountsOf, cycleOf, endsOf, isWhole, type Passed, type StrokeAccount } from './strokes';
 import type { Change, Headline, Milestone, Passing, Relation, Story, Topic } from './topics';
 import { wayOf } from './way';
@@ -42,7 +42,6 @@ const isMilestone = (event: EngineEvent): event is Of<Milestone> => MILESTONES.h
 const isPassing = (event: EngineEvent): event is Of<Passing> => !isMilestone(event) && event.kind !== 'burn-end';
 const isCenter = ({ kind }: EngineEvent): boolean => kind === 'top-dead-center' || kind === 'bottom-dead-center';
 
-const isBackward = ({ start, end }: Pick<StrokeAccount, 'start' | 'end'>): boolean => end < start;
 const isStroke = ({ start, end }: Pick<StrokeAccount, 'start' | 'end'>): boolean => start !== end && end % 180 === 0;
 
 /** 行程の収支と、初めの記録が欠けていれば、その断り。 */
@@ -51,15 +50,28 @@ function accountTopics(account: StrokeAccount, isPrevious = false): readonly Top
   return [{ kind: 'account', account, extent: isStroke(account) || account.after === 0 ? 'whole' : 'so-far', isPrevious }];
 }
 
-/** 点火の前か後か。正転の圧縮で速さが 0 になったときだけ、止まったわけに関わる。 */
+/** 速さが 0 になったところが、点火の前か後か。`missed` は、点火しないまま、いまの点火の角度を過ぎている */
+export type Ignition = 'off' | 'before' | 'missed' | 'after';
+/** 点火の前か後か（5.9）。止まったわけに関わる、正転の圧縮だけ。ほかの行程では null */
+export function ignitionOf(section: Pick<Passage, 'from' | 'next'>): Ignition | null {
+  const { controls, chambers: [{ fired }] } = section.next;
+  const [start, end] = endsOf(section);
+  if (end < start || strokeAt((start + end) / 2) !== 'compression') return null;
+  if (fired) return 'after';
+  if (!controls.spark) return 'off';
+  // 進角を途中で大きくすると、点火の角度を通り過ぎていることがある。ちょうどその角度から出る区間も、点火しない（1C-06）
+  return end >= sparkAngle(controls) ? 'missed' : 'before';
+}
 function ignitionTopics(account: StrokeAccount, sections: readonly Passage[]): readonly Topic[] {
-  const { next } = sections.at(-1) as Passage;
-  if (account.stroke !== 'compression' || isBackward(account)) return [];
-  if (!next.chambers[0].fired) return [{ kind: 'ignition', phase: next.controls.spark ? 'before' : 'off' }];
+  const section = sections.at(-1) as Passage;
+  const phase = ignitionOf(section);
+  if (phase === null) return [];
+  if (phase === 'missed') return [{ kind: 'ignition', phase, angle: sparkAngle(section.next.controls) }];
+  if (phase !== 'after') return [{ kind: 'ignition', phase }];
   const parts = sections.slice(-account.count);
   return [{
     kind: 'ignition',
-    phase: 'after',
+    phase,
     angle: parts.flatMap(({ events }) => events).find(({ kind }) => kind === 'spark')?.angle ?? null,
     // 正転の圧縮では、点火の前より後のほうが高い。行程の全体から選んでも、点火してからの最高圧力になる
     highest: Math.max(...parts.map(({ highestPressure }) => highestPressure)),
