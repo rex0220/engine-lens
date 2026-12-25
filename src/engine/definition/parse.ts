@@ -1,5 +1,6 @@
 import { compileEngine, type Engine } from './compile';
 import type {
+  BalancerDefinition,
   Controls,
   CrankshaftDefinition,
   CylinderDefinition,
@@ -35,6 +36,10 @@ const CRANKSHAFT: Readonly<Record<keyof CrankshaftDefinition, Range>> = {
   inertia: between(0.001, 10),
   friction: between(0.1, 100),
   frictionPerSpeed: between(0.0001, 0.1),
+};
+const BALANCER: Readonly<Record<keyof BalancerDefinition, Range>> = {
+  counterweight: between(0, 1),
+  shaft: between(0, 1),
 };
 const CYLINDER: Readonly<Record<Exclude<keyof CylinderDefinition, 'id'>, Range>> = {
   bore: between(20, 200),
@@ -144,9 +149,10 @@ export function parseEngine(input: unknown): ParseResult {
   };
 
   const top: Fields = input;
-  checkFields(top, '', ['format', 'version', 'name', 'crankshaft', 'cylinders', 'intake', 'exhaust', 'fuel', 'start']);
+  checkFields(top, '', ['format', 'version', 'name', 'crankshaft', 'balancer', 'cylinders', 'intake', 'exhaust', 'fuel', 'start']);
   const name = read(top, '', 'name', isText(100), '1〜100 文字の文字列');
   const crankshaft = readNumbers(section('crankshaft', keysOf(CRANKSHAFT)), 'crankshaft', CRANKSHAFT);
+  const balancer = readNumbers(section('balancer', keysOf(BALANCER)), 'balancer', BALANCER);
   const intake = readNumbers(section('intake', keysOf(INTAKE)), 'intake', INTAKE);
   const exhaust = readNumbers(section('exhaust', keysOf(EXHAUST)), 'exhaust', EXHAUST);
   const fuel = read(top, '', 'fuel', (v): v is FuelName => FUELS.some((known) => known === v), `${FUELS.map((known) => `"${known}"`).join('・')} のどれか`);
@@ -200,7 +206,7 @@ export function parseEngine(input: unknown): ParseResult {
   if (errors.length > 0) return failed(errors);
 
   // 誤りが無ければ、すべての項目がそろっている
-  const definition = { name, crankshaft, cylinders, intake, exhaust, fuel, start } as EngineDefinition;
+  const definition = { name, crankshaft, balancer, cylinders, intake, exhaust, fuel, start } as EngineDefinition;
   const unsupported: Diagnostic[] = [];
   if (definition.cylinders.length > 1) {
     unsupported.push({ kind: 'unsupported', where: 'cylinders', message: '気筒が 2 つ以上のエンジンは、まだ動かせません。' });

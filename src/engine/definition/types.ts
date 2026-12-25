@@ -9,6 +9,14 @@ export interface CrankshaftDefinition {
   readonly frictionPerSpeed: number;
 }
 
+/** 往復する部品の揺れを消すおもり。「往復する部品の質量 × クランクの半径」を 1 とする割合（AD-21）。 */
+export interface BalancerDefinition {
+  /** クランクの、ピンの反対側に付ける釣り合いおもり */
+  readonly counterweight: number;
+  /** クランクと逆の向きに、同じ速さで回るバランサー軸のおもり */
+  readonly shaft: number;
+}
+
 export interface CylinderDefinition {
   readonly id: string;
   readonly bore: number;
@@ -57,6 +65,7 @@ export interface StartDefinition extends Controls {
 export interface EngineDefinition {
   readonly name: string;
   readonly crankshaft: CrankshaftDefinition;
+  readonly balancer: BalancerDefinition;
   /** 先頭が 1 番 */
   readonly cylinders: readonly CylinderDefinition[];
   readonly intake: IntakeDefinition;

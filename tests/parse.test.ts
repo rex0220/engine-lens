@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { initialState, parseEngine } from '../src/engine';
-import { changed, engineOf, isDeepFrozen, type Json, problems, sample, SAMPLES } from './helpers';
+import { changed, engineOf, isDeepFrozen, type Json, problems, sample, SAMPLE_IDS } from './helpers';
 
-const broken = (change: (json: Json) => void): string[] => problems(changed('idle', change));
+const broken = (change: (json: Json) => void): string[] => problems(changed('idle-1', change));
 /** "a.b[0].c" の場所の値を書き換える。 */
 const put = (path: string, value: unknown) => (json: Json): void => {
   const keys = path.split(/[.[\]]+/).filter((key) => key !== '');
@@ -11,7 +11,7 @@ const put = (path: string, value: unknown) => (json: Json): void => {
 };
 
 describe('定義 JSON の検査（DEF-01〜DEF-03・DEF-07）', () => {
-  it.each(SAMPLES)('見本 %s を読める', (name) => {
+  it.each(SAMPLE_IDS)('見本 %s を読める', (name) => {
     expect(problems(sample(name))).toEqual([]);
   });
 
@@ -50,8 +50,8 @@ describe('定義 JSON の検査（DEF-01〜DEF-03・DEF-07）', () => {
         const inner = value[key];
         return typeof inner === 'object' ? [...(Array.isArray(value) ? [] : [path]), ...paths(inner, path)] : [path];
       });
-    const all = paths(sample('idle'), '');
-    expect(all).toHaveLength(32);
+    const all = paths(sample('idle-1'), '');
+    expect(all).toHaveLength(35);
     for (const path of all) {
       const found = broken((json) => {
         const keys = path.split(/[.[\]]+/).filter((key) => key !== '');
@@ -67,6 +67,8 @@ describe('定義 JSON の検査（DEF-01〜DEF-03・DEF-07）', () => {
     ['crankshaft.inertia', 0.001, 10],
     ['crankshaft.friction', 0.1, 100],
     ['crankshaft.frictionPerSpeed', 0.0001, 0.1],
+    ['balancer.counterweight', 0, 1],
+    ['balancer.shaft', 0, 1],
     ['cylinders[0].compressionRatio', 4, 25],
     ['cylinders[0].reciprocatingMass', 0.01, 5],
     ['intake.open', -60, 40],
@@ -192,7 +194,7 @@ describe('気筒の一覧と「未対応」（DEF-04・DEF-08）', () => {
 
 describe('検査を通った定義（DEF-05・DEF-06・ENG-06）', () => {
   it('中まで凍結してあり、元の JSON を書き換えても変わらない', () => {
-    const json = sample('idle');
+    const json = sample('idle-1');
     const engine = engineOf(json);
     expect(isDeepFrozen(engine)).toBe(true);
     const before = JSON.stringify(engine);
@@ -204,7 +206,7 @@ describe('検査を通った定義（DEF-05・DEF-06・ENG-06）', () => {
   });
 
   it('mm・mm² を m・m² にする。容積は、手で計算した値と合う', () => {
-    const { chambers: [chamber], inertia, friction } = engineOf(sample('idle'));
+    const { chambers: [chamber], inertia, friction } = engineOf(sample('idle-1'));
     expect([inertia, friction]).toEqual([0.05, 1.2]);
     // 内径 70 mm・行程 65 mm の行程容積は 250.1493 cc。圧縮比 10 なので、すき間はその 1/9
     expect(chamber.shapeAt(180).volume - chamber.shapeAt(0).volume).toBeCloseTo(250.1493e-6, 10);
@@ -214,7 +216,7 @@ describe('検査を通った定義（DEF-05・DEF-06・ENG-06）', () => {
 
   it('弁の角度を 1e-6° の格子にそろえる（AD-14）', () => {
     const { chambers: [{ intake, exhaust }], valveStops } = engineOf(
-      changed('idle', (json) => {
+      changed('idle-1', (json) => {
         Object.assign(json.intake, { open: 0.0000004, close: 220.0000004 });
         Object.assign(json.exhaust, { open: 499.9999996, close: 719.9999996 });
       }),
@@ -224,12 +226,12 @@ describe('検査を通った定義（DEF-05・DEF-06・ENG-06）', () => {
   });
 
   it('「回っているところから」と「キック」', () => {
-    const running = initialState(engineOf(sample('idle')));
+    const running = initialState(engineOf(sample('idle-1')));
     expect(running).toMatchObject({ cycle: 0, angle: 0, time: 0, controls: { throttle: 0.124, load: 0, advance: 10, spark: true } });
     expect(running.omega).toBeCloseTo((1000 * 2 * Math.PI) / 60, 10);
     expect(running.chambers[0]).toMatchObject({ fuel: 0, fired: false, burn: null });
 
-    const kicked = initialState(engineOf(sample('kick-start')));
+    const kicked = initialState(engineOf(sample('kick-start-1')));
     expect(kicked).toMatchObject({ cycle: 0, angle: 180, controls: { throttle: 1 } });
     const { mass, fuel } = kicked.chambers[0];
     expect(fuel / mass).toBeCloseTo(1 / 15.7, 12);
@@ -238,7 +240,7 @@ describe('検査を通った定義（DEF-05・DEF-06・ENG-06）', () => {
   });
 
   it('-0 は 0 にそろえる', () => {
-    const result = parseEngine(JSON.parse(JSON.stringify(sample('idle')).replace('"load":0', '"load":-0')));
+    const result = parseEngine(JSON.parse(JSON.stringify(sample('idle-1')).replace('"load":0', '"load":-0')));
     expect(result.ok && Object.is(result.engine.definition.start.load, 0)).toBe(true);
   });
 });

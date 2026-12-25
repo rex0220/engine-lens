@@ -1,11 +1,15 @@
 {
   "format": "engine-lens-engine",
   "version": 1,
-  "name": "アイドル（単気筒 250 cc）",
+  "name": "早すぎる点火（単気筒 250 cc）",
   "crankshaft": {
     "inertia": 0.05,
     "friction": 1.2,
     "frictionPerSpeed": 0.006
+  },
+  "balancer": {
+    "counterweight": 0.5,
+    "shaft": 0
   },
   "cylinders": [
     {
@@ -31,11 +35,11 @@
   },
   "fuel": "gasoline",
   "start": {
-    "from": "running",
-    "rpm": 1000,
-    "throttle": 0.124,
+    "from": "kick",
+    "rpm": 700,
+    "throttle": 1,
     "load": 0,
-    "advance": 10,
+    "advance": 40,
     "spark": true
   }
 }

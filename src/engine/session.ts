@@ -1,11 +1,14 @@
 import type { Engine } from './definition/compile';
 import type { Controls } from './definition/types';
+import { isSameState, linkBetween } from './restore';
 import { advance, type EngineEvent, type FailureReason } from './section';
-import { initialState, type State, withControls } from './state';
+import { changesBetween, initialState, type State, withControls } from './state';
 
 /** その記録ができた理由。`changes` は、実際に変わった操作の値。 */
 export type Cause =
   | { readonly type: 'initial' }
+  /** 渡された状態から始めた（共有 URL など） */
+  | { readonly type: 'opened' }
   | { readonly type: 'section' }
   | { readonly type: 'control'; readonly changes: Partial<Controls> };
 
@@ -30,6 +33,8 @@ export interface Session {
   /** 残っている記録の範囲 */
   readonly oldest: number;
   readonly latest: number;
+  /** 渡された `before` を、使わなかったか。`state` とつながらないか、上限が 1 のとき */
+  readonly droppedBefore: boolean;
   /** 残っている記録を読む。位置は動かさない。範囲の外なら例外 */
   record(position: number): HistoryRecord;
   /** 次の記録へ移る。最新位置では 1 区間計算する。進めなければ何も変えず、理由を返す */
@@ -42,26 +47,49 @@ export interface Session {
   seek(position: number): void;
   /** 操作を変える。過去位置なら、後の記録を捨てる。値が変わらなければ、何も変えずに false を返す */
   control(changes: Partial<Controls>): boolean;
-  /** 初期状態だけの履歴に戻す */
+  /** 定義の初めの状態だけの履歴に戻す。渡された状態から始めたときも同じ（STP-10） */
   reset(): void;
+}
+
+/** 履歴を始める状態。どちらも `restoreState()` を通したものを渡す（SHR-04）。 */
+export interface Opening {
+  readonly state: State;
+  /** 直前の記録の状態 */
+  readonly before?: State | undefined;
+}
+export interface SessionOptions {
+  readonly limit?: number;
+  readonly opening?: Opening;
 }
 
 export const DEFAULT_HISTORY_LIMIT = 100_000;
 
 const NO_EVENTS: readonly EngineEvent[] = Object.freeze([]);
 const INITIAL: Cause = Object.freeze({ type: 'initial' });
+const OPENED: Cause = Object.freeze({ type: 'opened' });
 const SECTION: Cause = Object.freeze({ type: 'section' });
 
-export function createSession(engine: Engine, options: { readonly limit?: number } = {}): Session {
-  const limit = options.limit ?? DEFAULT_HISTORY_LIMIT;
+/** 渡された状態から始める記録。`before` とつながれば 2 件、つながらなければ 1 件。 */
+function openRecords(engine: Engine, { state, before }: Opening, limit: number): HistoryRecord[] {
+  const first = (from: State): HistoryRecord =>
+    Object.freeze({ position: 0, cause: isSameState(from, initialState(engine)) ? INITIAL : OPENED, state: from, events: NO_EVENTS });
+  const link = before === undefined || limit < 2 ? null : linkBetween(engine, before, state);
+  if (before === undefined || link === null) return [first(state)];
+  return [first(before), Object.freeze({ position: 1, cause: link.cause, state, events: Object.freeze(link.events) })];
+}
+
+/** 履歴を作る。`opening` を渡さなければ、定義の初めの状態から始める。 */
+export function createSession(engine: Engine, options: SessionOptions = {}): Session {
+  const { limit = DEFAULT_HISTORY_LIMIT, opening } = options;
   if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('履歴の上限は、1 以上の整数にしてください');
 
   const start = (): HistoryRecord => Object.freeze({ position: 0, cause: INITIAL, state: initialState(engine), events: NO_EVENTS });
   // slots の head 番目からが、残っている記録。古い記録を 1 件捨てるたびに配列を詰めると遅いので、まとめて詰める
-  let slots: (HistoryRecord | undefined)[] = [start()];
+  let slots: (HistoryRecord | undefined)[] = opening === undefined ? [start()] : openRecords(engine, opening, limit);
   let head = 0;
   let oldest = 0;
-  let position = 0;
+  let position = slots.length - 1;
+  const droppedBefore = opening?.before !== undefined && slots.length === 1;
 
   const latest = (): number => oldest + slots.length - head - 1;
   const record = (at: number): HistoryRecord => {
@@ -99,6 +127,7 @@ export function createSession(engine: Engine, options: { readonly limit?: number
 
   return {
     engine,
+    droppedBefore,
     get current() {
       return record(position);
     },
@@ -130,8 +159,7 @@ export function createSession(engine: Engine, options: { readonly limit?: number
       const { state } = record(position);
       const next = withControls(state, changes);
       if (next === state) return false;
-      const changed = Object.entries(next.controls).filter(([key, value]) => value !== state.controls[key as keyof Controls]);
-      append(Object.freeze({ type: 'control', changes: Object.freeze(Object.fromEntries(changed)) }), next, NO_EVENTS);
+      append(Object.freeze({ type: 'control', changes: changesBetween(state.controls, next.controls) }), next, NO_EVENTS);
       return true;
     },
     reset() {

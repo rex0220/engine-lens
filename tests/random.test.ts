@@ -1,38 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSession, type Engine, initialState, withControls } from '../src/engine';
 import { advance } from '../src/engine/section';
-import { changed, engineOf, isBalanced, type Json, randomNumbers, rpmOf, sample, untilHalt, withState } from './helpers';
-
-/** lo〜hi の数。端の値を多めにし、正の範囲は桁でならす。 */
-const picker = (random: () => number) => (lo: number, hi: number): number => {
-  const u = random();
-  if (u < 0.15) return lo;
-  if (u > 0.85) return hi;
-  return lo > 0 ? lo * (hi / lo) ** random() : lo + (hi - lo) * random();
-};
-
-/** 範囲の中の、でたらめな定義。 */
-function randomDefinition(random: () => number): Json {
-  const pick = picker(random);
-  const bore = pick(20, 200);
-  const stroke = pick(20, 200);
-  const piston = (Math.PI * bore ** 2) / 4;
-  const share = (lo: number, hi: number) => piston * pick(lo, hi) * (1 + 1e-9 * (random() - 0.5));
-  const within = (area: number, lo: number, hi: number) => Math.min(Math.max(area, piston * lo), piston * hi);
-  return changed('idle', (json) => {
-    Object.assign(json.crankshaft, { inertia: pick(0.001, 10), friction: pick(0.1, 100), frictionPerSpeed: pick(0.0001, 0.1) });
-    Object.assign(json.cylinders[0], { bore, stroke, rod: stroke * pick(1, 5), compressionRatio: pick(4, 25), reciprocatingMass: pick(0.01, 5) });
-    Object.assign(json.intake, { open: pick(-60, 40), close: pick(150, 280), area: within(share(0.01, 0.3), 0.01, 0.3), throttleArea: within(share(0.0001, 0.3), 0.0001, 0.3) });
-    Object.assign(json.exhaust, { open: pick(440, 570), close: pick(680, 780), area: within(share(0.01, 0.3), 0.01, 0.3) });
-    Object.assign(json.start, {
-      from: random() < 0.5 ? 'running' : 'kick',
-      rpm: pick(100, 6000),
-      throttle: random() < 0.1 ? 0 : pick(0.01, 1),
-      load: random() < 0.3 ? 0 : pick(0.1, 1000),
-      advance: pick(-20, 60),
-    });
-  });
-}
+import { engineOf, isBalanced, picker, randomDefinition, randomNumbers, rpmOf, sample, untilHalt, withState } from './helpers';
 
 describe('範囲の中のでたらめな定義と操作（ENG-07・DEF-07・PHY-07）', () => {
   it.each([1, 2, 3, 4])('種 %d: 範囲を超えず、NaN・無限大・負の質量が出ない。収支も合う', (seed) => {
@@ -72,7 +41,7 @@ describe('範囲の中のでたらめな定義と操作（ENG-07・DEF-07・PHY-
 });
 
 describe('計算できないとき（ENG-07、設計書 3.4）', () => {
-  const engine = engineOf(sample('kick-start'));
+  const engine = engineOf(sample('kick-start-1'));
 
   it('範囲を超えたら、状態も履歴も変えずに理由を返す', () => {
     // 発熱をけた違いに大きくして、20,000 rpm を超えさせる

@@ -1,4 +1,4 @@
-import { pistonAt } from '../crank';
+import { type Piston, pistonAt } from '../crank';
 import { type FuelProperties, GASOLINE, type GasProperties, type Valve, WORKING_GAS } from '../gas';
 import { foldAngle, snapAngle } from '../units';
 import type { CylinderDefinition, EngineDefinition, ValveDefinition } from './types';
@@ -24,6 +24,18 @@ export interface Chamber {
   readonly exhaust: Valve;
 }
 
+/** 台を揺らす部品（PHY-08）。回転の計算には使わない（AD-21）。 */
+export interface Reciprocating {
+  /** 往復する部品の質量（kg） */
+  readonly mass: number;
+  /** クランクの半径（m） */
+  readonly radius: number;
+  readonly pistonAt: (angle: number) => Piston;
+  /** 釣り合いおもりと、バランサー軸の割合 */
+  readonly counterweight: number;
+  readonly shaft: number;
+}
+
 export type ValveEvent = 'intake-open' | 'intake-close' | 'exhaust-open' | 'exhaust-close';
 /** 弁の開閉の角度（0 以上 720 未満）と、正転・逆転で通ったときのできごと。 */
 export interface ValveStop {
@@ -44,6 +56,7 @@ export interface Engine {
   /** Phase 0・1 では、いつも 1 つ */
   readonly chambers: readonly [Chamber];
   readonly valveStops: readonly ValveStop[];
+  readonly reciprocating: Reciprocating;
 }
 
 const MM = 1e-3;
@@ -53,9 +66,11 @@ const MM2 = 1e-6;
 const compileValve = ({ open, close, area }: ValveDefinition): Valve =>
   Object.freeze({ open: snapAngle(open), close: snapAngle(close), area: area * MM2 });
 
+const radiusOf = ({ stroke }: CylinderDefinition): number => (stroke * MM) / 2;
+
 function cylinderShape(cylinder: CylinderDefinition): (angle: number) => Shape {
   const bore = cylinder.bore * MM;
-  const radius = (cylinder.stroke * MM) / 2;
+  const radius = radiusOf(cylinder);
   const rod = cylinder.rod * MM;
   const area = (Math.PI * bore ** 2) / 4;
   const clearance = (area * 2 * radius) / (cylinder.compressionRatio - 1);
@@ -86,6 +101,7 @@ export function compileEngine(definition: EngineDefinition): Engine {
   if (cylinder === undefined) throw new Error('気筒がありません');
   const intake = compileValve(definition.intake);
   const exhaust = compileValve(definition.exhaust);
+  const radius = radiusOf(cylinder);
   return deepFreeze({
     definition,
     ...definition.crankshaft,
@@ -98,5 +114,11 @@ export function compileEngine(definition: EngineDefinition): Engine {
       { angle: foldAngle(exhaust.open), forward: 'exhaust-open', backward: 'exhaust-close' },
       { angle: foldAngle(exhaust.close), forward: 'exhaust-close', backward: 'exhaust-open' },
     ],
+    reciprocating: {
+      mass: cylinder.reciprocatingMass,
+      radius,
+      pistonAt: (angle) => pistonAt(radius, cylinder.rod * MM, angle),
+      ...definition.balancer,
+    },
   } satisfies Engine);
 }

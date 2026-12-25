@@ -45,7 +45,7 @@ describe('ピストンの位置（PHY-01）', () => {
 });
 
 describe('閉じた作動室（PHY-01）', () => {
-  const engine = engineOf(sample('idle'));
+  const engine = engineOf(sample('idle-1'));
   const insulated: Engine = { ...engine, gas: { ...engine.gas, wallTransfer: 0 } };
   const { shapeAt } = engine.chambers[0];
 
@@ -147,7 +147,7 @@ describe('弁の流れ（PHY-02）', () => {
 
   it('絞りを開くほど、落ち着く回転数が上がる。閉じると止まる', () => {
     const settled = (throttle: number) => {
-      const engine = engineOf(changed('idle', (json) => (json.start.throttle = throttle)));
+      const engine = engineOf(changed('idle-1', (json) => (json.start.throttle = throttle)));
       return run(engine, initialState(engine), ({ cycle, omega }) => cycle >= 60 || omega <= 0).state.omega;
     };
     const speeds = [0.1, 0.124, 0.2, 1].map(settled);
@@ -177,7 +177,7 @@ describe('燃焼（PHY-03）', () => {
     expect(burnDuration(GASOLINE, 0)).toBeCloseTo(burnDuration(GASOLINE, (50 * Math.PI) / 30), 12); // 遅すぎるときの下限
   });
 
-  const engine = engineOf(sample('kick-start'));
+  const engine = engineOf(sample('kick-start-1'));
   const controls = initialState(engine).controls;
   /** 点火したところまで進めた状態（345° で点火なら 345° の目盛り）。 */
   const lit = () => run(engine, withState(initialState(engine), { controls: { ...controls, advance: 15 } }), ({ angle }) => angle === 345).state;
@@ -200,7 +200,7 @@ describe('燃焼（PHY-03）', () => {
   });
 
   it('閉じた作動室では、逆転しても燃えた燃料は元に戻らない', () => {
-    const early = engineOf(sample('early-spark'));
+    const early = engineOf(sample('early-spark-1'));
     let state = run(early, initialState(early), ({ chambers: [{ burn }] }) => burn !== null).state;
     let turned = false;
     for (let count = 0; state.angle > 225 && count < 100; count += 1) {
@@ -230,7 +230,7 @@ describe('燃焼（PHY-03）', () => {
 });
 
 describe('回転の式（PHY-04・PHY-05）', () => {
-  const engine = engineOf(sample('idle'));
+  const engine = engineOf(sample('idle-1'));
   const [chamber] = engine.chambers;
   /** ガスがクランクを押さないエンジン */
   const idleGas: Engine = { ...engine, chambers: [{ ...chamber, shapeAt: (angle) => ({ ...chamber.shapeAt(angle), volumeSlope: 0 }) }] };

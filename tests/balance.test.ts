@@ -50,7 +50,7 @@ describe('釣り合いの近く（PHY-05〜07、付録 A.7）', () => {
     return found;
   };
   const kicked = (random: () => number, start: Json) =>
-    changed('kick-start', (json) => {
+    changed('kick-start-1', (json) => {
       Object.assign(json.crankshaft, { inertia: 10 ** (random() * 3.3 - 3), friction: 10 ** (random() * 3 - 1) });
       Object.assign(json.start, { rpm: 200 + 500 * random(), ...start });
     });

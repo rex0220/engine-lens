@@ -1,20 +1,19 @@
-import { readFileSync } from 'node:fs';
 import { type Engine, type Halt, initialState, parseEngine, type Session, type State } from '../src/engine';
 import type { Moment, RateOf } from '../src/engine/motion';
 import { rungeKutta } from '../src/engine/motion';
 import { advance, type Balance, type EngineEvent, type StepLimits } from '../src/engine/section';
 import { freezeState } from '../src/engine/state';
+import { type SampleId, SAMPLES } from '../src/samples';
 
 // oxlint-disable-next-line typescript/no-explicit-any -- テストで、JSON をわざと壊すため
 export type Json = any;
 
-export const SAMPLES = ['idle', 'light-flywheel', 'kick-start', 'early-spark'] as const;
-/** 見本の定義 JSON を読む。呼ぶたびに新しい値なので、書き換えてよい。 */
-export const sample = (name: (typeof SAMPLES)[number]): Json =>
-  JSON.parse(readFileSync(new URL(`../src/samples/${name}.json`, import.meta.url), 'utf8'));
+export const SAMPLE_IDS = Object.keys(SAMPLES) as readonly SampleId[];
+/** 見本の定義 JSON。呼ぶたびに新しい値なので、書き換えてよい。 */
+export const sample = (id: SampleId): Json => structuredClone(SAMPLES[id]);
 
 /** 見本を書き換えた JSON。 */
-export const changed = (name: (typeof SAMPLES)[number], change: (json: Json) => void): Json => {
+export const changed = (name: SampleId, change: (json: Json) => void): Json => {
   const json = sample(name);
   change(json);
   return json;
@@ -108,4 +107,34 @@ export function randomNumbers(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+/** lo〜hi の数。端の値を多めにし、正の範囲は桁でならす。 */
+export const picker = (random: () => number) => (lo: number, hi: number): number => {
+  const u = random();
+  if (u < 0.15) return lo;
+  if (u > 0.85) return hi;
+  return lo > 0 ? lo * (hi / lo) ** random() : lo + (hi - lo) * random();
+};
+
+/** 範囲の中の、でたらめな定義。 */
+export function randomDefinition(random: () => number): Json {
+  const pick = picker(random);
+  const bore = pick(20, 200);
+  const stroke = pick(20, 200);
+  const piston = (Math.PI * bore ** 2) / 4;
+  const share = (lo: number, hi: number) => piston * pick(lo, hi) * (1 + 1e-9 * (random() - 0.5));
+  const within = (area: number, lo: number, hi: number) => Math.min(Math.max(area, piston * lo), piston * hi);
+  return changed('idle-1', (json) => {
+    Object.assign(json.crankshaft, { inertia: pick(0.001, 10), friction: pick(0.1, 100), frictionPerSpeed: pick(0.0001, 0.1) });
+    Object.assign(json.cylinders[0], { bore, stroke, rod: stroke * pick(1, 5), compressionRatio: pick(4, 25), reciprocatingMass: pick(0.01, 5) });
+    Object.assign(json.intake, { open: pick(-60, 40), close: pick(150, 280), area: within(share(0.01, 0.3), 0.01, 0.3), throttleArea: within(share(0.0001, 0.3), 0.0001, 0.3) });
+    Object.assign(json.exhaust, { open: pick(440, 570), close: pick(680, 780), area: within(share(0.01, 0.3), 0.01, 0.3) });
+    Object.assign(json.start, {
+      from: random() < 0.5 ? 'running' : 'kick',
+      rpm: pick(100, 6000),
+      throttle: random() < 0.1 ? 0 : pick(0.01, 1),
+      load: random() < 0.3 ? 0 : pick(0.1, 1000),
+      advance: pick(-20, 60),
+    });
+  });
 }

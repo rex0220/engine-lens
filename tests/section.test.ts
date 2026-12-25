@@ -3,12 +3,12 @@ import { type Engine, initialState, type State } from '../src/engine';
 import { stepPair } from '../src/engine/motion';
 import { advance, type StepLimits } from '../src/engine/section';
 import { gasTorque, isStopped, kineticEnergy } from '../src/engine/state';
-import { changed, engineOf, ENOUGH, isBalanced, isDeepFrozen, type Json, move, rpmOf, run, sample, SAMPLES, totalAngle, untilZero, withState, ZERO } from './helpers';
+import { changed, engineOf, ENOUGH, isBalanced, isDeepFrozen, type Json, move, rpmOf, run, sample, SAMPLE_IDS, totalAngle, untilZero, withState, ZERO } from './helpers';
 
 const kinds = (events: readonly { kind: string }[]): string[] => events.map(({ kind }) => kind);
-const idle = engineOf(sample('idle'));
+const idle = engineOf(sample('idle-1'));
 /** キック・絞り全開の定義を、少し変えたもの。 */
-const kick = (rpm: number, start: Json = {}): Engine => engineOf(changed('kick-start', (json) => Object.assign(json.start, { rpm, ...start })));
+const kick = (rpm: number, start: Json = {}): Engine => engineOf(changed('kick-start-1', (json) => Object.assign(json.start, { rpm, ...start })));
 
 const LIMITS = (micro: number): StepLimits => ({ angle: 0.25, time: micro * 1e-6 });
 
@@ -26,7 +26,7 @@ describe('1 区間（STP-01・ENG-04）', () => {
   });
 
   it('途中で速さが 0 になれば、その瞬間で終わる。逆へ回り出した後は、また目盛りに乗る', () => {
-    const engine = engineOf(sample('light-flywheel'));
+    const engine = engineOf(sample('light-flywheel-1'));
     const zero = untilZero(engine);
     expect(zero.angle % 15).not.toBe(0);
     expect(zero.angle).toBeCloseTo(328, 0);
@@ -49,7 +49,7 @@ describe('1 区間（STP-01・ENG-04）', () => {
   });
 
   it('状態を書き換えず、返すものは中まで凍結してある（ENG-03）', () => {
-    const state = initialState(engineOf(sample('early-spark')));
+    const state = initialState(engineOf(sample('early-spark-1')));
     const before = JSON.stringify(state);
     const result = advance(kick(700), state);
     expect(JSON.stringify(state)).toBe(before);
@@ -57,7 +57,7 @@ describe('1 区間（STP-01・ENG-04）', () => {
   });
 
   it('同じ操作を 2 回行うと、ビットまで同じ（ENG-02）', () => {
-    const twice = [0, 1].map(() => run(engineOf(sample('early-spark')), initialState(engineOf(sample('early-spark'))), () => false));
+    const twice = [0, 1].map(() => run(engineOf(sample('early-spark-1')), initialState(engineOf(sample('early-spark-1'))), () => false));
     expect(JSON.stringify(twice[0])).toBe(JSON.stringify(twice[1]));
   });
 });
@@ -91,7 +91,7 @@ describe('できごと（STP-09）', () => {
 
   it('弁の角度が目盛りやほかの弁と重なっても、正転でも逆転でも 1 回ずつ', () => {
     const engine = engineOf(
-      changed('kick-start', (json) => {
+      changed('kick-start-1', (json) => {
         Object.assign(json.intake, { open: 0.0000004, close: 225 });
         json.exhaust.close = 719.9999996;
       }),
@@ -115,7 +115,7 @@ describe('できごと（STP-09）', () => {
   it('進角を途中で変えても、1 回の圧縮に 1 回だけ点火する（PHY-03、0B-02）', () => {
     /** changes は、角度ごとの新しい進角 */
     const sparks = (first: number, changes: Record<number, number>): number[] => {
-      const engine = engineOf(changed('idle', (json) => (json.start.advance = first)));
+      const engine = engineOf(changed('idle-1', (json) => (json.start.advance = first)));
       let state = initialState(engine);
       const found: number[] = [];
       for (let count = 0; state.cycle < 2 && count < 100; count += 1) {
@@ -136,7 +136,7 @@ describe('できごと（STP-09）', () => {
 
 describe('止まる・逆転する（PHY-06）', () => {
   it('逆転の後も同じ式で続け、行き来して止まる', () => {
-    const engine = engineOf(changed('idle', (json) => (json.crankshaft.inertia = 0.006)));
+    const engine = engineOf(changed('idle-1', (json) => (json.crankshaft.inertia = 0.006)));
     const { state, events, halt } = run(engine, initialState(engine), () => false);
     expect(halt).toBe('stopped');
     expect(isStopped(engine, state)).toBe(true);
@@ -147,7 +147,7 @@ describe('止まる・逆転する（PHY-06）', () => {
   });
 
   it('止まった後に負荷を減らすと、動き出す（0B-01）', () => {
-    const engine = engineOf(changed('idle', (json) => (json.start.load = 50)));
+    const engine = engineOf(changed('idle-1', (json) => (json.start.load = 50)));
     const { state } = run(engine, initialState(engine), () => false);
     expect(state.angle).toBeCloseTo(292.448, 3);
     expect(advance(engine, state)).toEqual({ type: 'stopped' });
@@ -218,7 +218,7 @@ describe('刻みの粗さ（ENG-05）', () => {
     expect(fine).toBeCloseTo(955.598, 3); // 試作は 955.607（付録 A.1）。差は、ごく弱い流れの式（AD-18）による
   });
 
-  it.each(SAMPLES)('%s の結末は、刻みを 1/4 にしても変わらない', (name) => {
+  it.each(SAMPLE_IDS)('%s の結末は、刻みを 1/4 にしても変わらない', (name) => {
     const engine = engineOf(sample(name));
     const ending = (limits?: StepLimits) => {
       const { events, halt } = run(engine, initialState(engine), ({ cycle }) => cycle >= 30, limits);
@@ -241,7 +241,7 @@ describe('刻みの誤差（設計書 3.5 の 4、AD-17・AD-18）', () => {
 
   it('0C-01: 急に減速しても収支が合い、止まる角度の先にある弁は開かない（PHY-07・STP-09）', () => {
     const engine = engineOf(
-      changed('idle', (json) => {
+      changed('idle-1', (json) => {
         json.crankshaft.inertia = 0.001;
         Object.assign(json.cylinders[0], { stroke: 200, rod: 200, reciprocatingMass: 5 });
         Object.assign(json.start, { rpm: 500, load: 1000 });
@@ -271,7 +271,7 @@ describe('刻みの誤差（設計書 3.5 の 4、AD-17・AD-18）', () => {
     // 止まる角度は、刻みを 1/256 にすると 2.058359040926°
     const eventsWith = (open: number) => {
       const engine = engineOf(
-        changed('idle', (json) => {
+        changed('idle-1', (json) => {
           json.crankshaft.inertia = 0.001;
           Object.assign(json.cylinders[0], { stroke: 200, rod: 200, reciprocatingMass: 5 });
           Object.assign(json.start, { rpm: 1000, load: 151 });
@@ -288,7 +288,7 @@ describe('刻みの誤差（設計書 3.5 の 4、AD-17・AD-18）', () => {
 
   it('0S-01: 速さ 0 から動き出し、長くかかって止まる角度も、細かい刻みの答えと合う（STP-09）', () => {
     const engine = engineOf(
-      changed('idle', (json) => {
+      changed('idle-1', (json) => {
         Object.assign(json.crankshaft, { inertia: 0.005, friction: 0.339, frictionPerSpeed: 0.0554 });
         Object.assign(json.cylinders[0], { bore: 154.3, stroke: 29.2, rod: 58.4, compressionRatio: 16.4, reciprocatingMass: 0.518 });
         Object.assign(json.intake, { area: 935, throttleArea: 1.87 });
@@ -305,9 +305,9 @@ describe('刻みの誤差（設計書 3.5 の 4、AD-17・AD-18）', () => {
   });
 
   it.each([
-    ['早すぎる点火の、逆転の後', sample('early-spark')],
-    ['点火を切り、絞りを開けたアイドル', changed('idle', (json) => Object.assign(json.start, { spark: false, throttle: 1 }))],
-    ['大きな気筒と軽いはずみ車', changed('idle', (json) => {
+    ['早すぎる点火の、逆転の後', sample('early-spark-1')],
+    ['点火を切り、絞りを開けたアイドル', changed('idle-1', (json) => Object.assign(json.start, { spark: false, throttle: 1 }))],
+    ['大きな気筒と軽いはずみ車', changed('idle-1', (json) => {
       Object.assign(json.crankshaft, { inertia: 0.019, friction: 0.1 });
       Object.assign(json.cylinders[0], { bore: 200, stroke: 23, rod: 46, reciprocatingMass: 0.058 });
       Object.assign(json.intake, { area: 9000, throttleArea: 9000 });
@@ -348,9 +348,9 @@ describe('刻みの誤差（設計書 3.5 の 4、AD-17・AD-18）', () => {
 describe('エネルギーの収支（PHY-07）', () => {
   const off = (json: Json) => (json.start.spark = false);
   it.each([
-    ...SAMPLES.map((name) => [name, sample(name)] as const),
-    ['点火を切ったアイドル', changed('idle', off)] as const,
-    ['点火を切ったキック', changed('kick-start', off)] as const,
+    ...SAMPLE_IDS.map((name) => [name, sample(name)] as const),
+    ['点火を切ったアイドル', changed('idle-1', off)] as const,
+    ['点火を切ったキック', changed('kick-start-1', off)] as const,
   ])('%s の、すべての区間で合う', (_, json) => {
     const engine = engineOf(json);
     let state = initialState(engine);

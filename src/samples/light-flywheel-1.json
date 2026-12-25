@@ -7,6 +7,10 @@
     "friction": 1.2,
     "frictionPerSpeed": 0.006
   },
+  "balancer": {
+    "counterweight": 0.5,
+    "shaft": 0
+  },
   "cylinders": [
     {
       "id": "1",

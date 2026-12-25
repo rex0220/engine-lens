@@ -75,6 +75,11 @@ export function initialState(engine: Engine): State {
   });
 }
 
+/** 2 つの操作の値で、違うもの。値は `to` のほう。 */
+export function changesBetween(from: Controls, to: Controls): Partial<Controls> {
+  return Object.freeze(Object.fromEntries(Object.entries(to).filter(([key, value]) => value !== from[key as keyof Controls])));
+}
+
 /** 操作の値を変えた状態（STP-07）。どの値も変わらなければ、同じ状態をそのまま返す。型か範囲の違う値は例外にする。 */
 export function withControls(state: State, changes: Partial<Controls>): State {
   const { throttle, load, advance, spark } = state.controls;

@@ -3,7 +3,7 @@ import { type Controls, createSession, DEFAULT_HISTORY_LIMIT, type Engine, type 
 import { advance } from '../src/engine/section';
 import { changed, engineOf, isDeepFrozen, randomNumbers, sample, untilHalt } from './helpers';
 
-const idle = engineOf(sample('idle'));
+const idle = engineOf(sample('idle-1'));
 const snapshot = (session: Session): string => JSON.stringify([session.current, session.oldest, session.latest]);
 
 /** 単純な配列で書いた履歴。上限を超えたら、先頭を捨てる。 */
@@ -56,11 +56,11 @@ class PlainHistory {
 
 describe('履歴（STP-03〜STP-06）', () => {
   it.each([
-    [1, 1, 'idle'],
-    [2, 2, 'early-spark'],
-    [3, 7, 'light-flywheel'],
-    [4, 30, 'early-spark'],
-    [5, 1000, 'light-flywheel'],
+    [1, 1, 'idle-1'],
+    [2, 2, 'early-spark-1'],
+    [3, 7, 'light-flywheel-1'],
+    [4, 30, 'early-spark-1'],
+    [5, 1000, 'light-flywheel-1'],
   ] as const)('種 %d・上限 %d・%s: でたらめな操作で、単純な配列の実装と同じ', (seed, limit, name) => {
     const engine = engineOf(sample(name));
     const random = randomNumbers(seed);
@@ -149,7 +149,7 @@ describe('次の行程（STP-02）', () => {
   });
 
   it('途中で速さが 0 になるか、止まっていれば終わる', () => {
-    const session = createSession(engineOf(sample('light-flywheel')));
+    const session = createSession(engineOf(sample('light-flywheel-1')));
     session.nextStroke();
     expect(session.nextStroke()).toBeNull();
     expect(session.current.state.omega).toBe(0);
@@ -231,7 +231,7 @@ describe('操作（STP-05・STP-07・STP-08）', () => {
   });
 
   it('止まる → 負荷を減らす → 動き出す → 止まった記録まで戻る → Step で記録をたどる', () => {
-    const session = createSession(engineOf(changed('idle', (json) => (json.start.load = 50))));
+    const session = createSession(engineOf(changed('idle-1', (json) => (json.start.load = 50))));
     expect(untilHalt(session)).toBe('stopped');
     const stopped = session.current;
     const before = snapshot(session);
@@ -252,7 +252,7 @@ describe('操作（STP-05・STP-07・STP-08）', () => {
   });
 
   it('止まっていても、戻ることと、始めからやり直すことはできる', () => {
-    const session = createSession(engineOf(sample('light-flywheel')));
+    const session = createSession(engineOf(sample('light-flywheel-1')));
     const first = JSON.stringify(session.current);
     expect(untilHalt(session)).toBe('stopped');
     expect(session.stepBack()).toBe(true);

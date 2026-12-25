@@ -66,9 +66,13 @@ const STANDARD_LIMITS: StepLimits = Object.freeze({ angle: 0.25, time: 5e-5 });
 /** 縮める組の長さの下限（秒） */
 const MIN_LENGTH = 1e-9;
 const MAX_STEPS = 50_000;
-const MAX_OMEGA = 20_000 * RADIANS_PER_SECOND_PER_RPM;
+/** 計算を続ける、いちばん速い回転（rad/s） */
+export const MAX_OMEGA = 20_000 * RADIANS_PER_SECOND_PER_RPM;
 /** 停留点に着いたとみなす、探し方の打ち切り（度） */
 const LANDING = 1e-11;
+
+/** 点火の角度（度） */
+export const sparkAngle = ({ advance }: Controls): number => snapAngle(360 - advance);
 
 type StopEvent = 'top-dead-center' | 'bottom-dead-center' | ValveEvent | 'spark-angle';
 /** ちょうど着く角度と、そこで起きること。同じ角度のものは同時に起きるので、並びに意味は無い（AD-14） */
@@ -78,7 +82,7 @@ interface Stop {
 }
 
 /** 進む向きの、次の目盛りまでにある停留点。始点は含めず、終点は含める。 */
-function stopsFrom({ valveStops }: Engine, { advance }: Controls, from: number, direction: Direction): readonly Stop[] {
+function stopsFrom({ valveStops }: Engine, controls: Controls, from: number, direction: Direction): readonly Stop[] {
   const end = direction > 0 ? (Math.floor(from / NOTCH) + 1) * NOTCH : (Math.ceil(from / NOTCH) - 1) * NOTCH;
   const last: Stop = { angle: end, events: [] };
   if (end % 360 === 0) last.events.push('top-dead-center');
@@ -92,7 +96,7 @@ function stopsFrom({ valveStops }: Engine, { advance }: Controls, from: number, 
     else same.events.push(event);
   };
   for (const { angle, forward, backward } of valveStops) add(angle, direction > 0 ? forward : backward);
-  if (direction > 0) add(snapAngle(360 - advance), 'spark-angle');
+  if (direction > 0) add(sparkAngle(controls), 'spark-angle');
   return stops.sort((a, b) => direction * (a.angle - b.angle));
 }
 
@@ -192,8 +196,20 @@ function balanceOf(engine: Engine, start: Moment, end: Moment): Balance {
 const STOPPED: Advance = Object.freeze({ type: 'stopped' });
 const failed = (reason: FailureReason): Advance => Object.freeze({ type: 'failed', reason });
 
-/** 次の 15° の目盛りか、途中で速さが 0 になる瞬間まで進める（STP-01、設計書 3.5）。 */
-export function advance(engine: Engine, state: State, limits: StepLimits = STANDARD_LIMITS): Advance {
+/** 区間の途中で、採用が決まった 1 点（AD-20）。 */
+export interface Point {
+  /** 区間の初めからの時間（秒）。刻みの長さの和 */
+  readonly elapsed: number;
+  readonly state: State;
+}
+/** 点を受け取る関数。`isNotable` は、できごとの点か、終わりの点。 */
+export type Visit = (point: Point, isNotable: boolean) => void;
+
+/**
+ * 次の 15° の目盛りか、途中で速さが 0 になる瞬間まで進める（STP-01、設計書 3.5）。
+ * `visit` を渡すと、刻み 1 組の終わりを順に知らせる（設計書 5.3）。渡しても、結果は変わらない。
+ */
+export function advance(engine: Engine, state: State, limits: StepLimits = STANDARD_LIMITS, visit?: Visit): Advance {
   if (isStopped(engine, state)) return STOPPED;
   const { controls } = state;
   const [content] = state.chambers;
@@ -222,16 +238,39 @@ export function advance(engine: Engine, state: State, limits: StepLimits = STAND
     events.push(Object.freeze({ kind, angle: foldAngle(now.angle) }));
   };
 
+  /** いまの値を、状態の形にする。正転で 720° に着いたら、次のサイクルの 0° とする */
+  const stateNow = (): State => {
+    const wraps = now.angle === CYCLE;
+    const chamber: ChamberState = { mass: now.mass, energy: now.energy, fuel: now.fuel, fired, burn: burning === null ? null : { ...burning } };
+    return freezeState({
+      cycle: wraps ? cycle + 1 : cycle,
+      angle: wraps ? 0 : now.angle + 0,
+      omega: now.omega + 0,
+      time,
+      cycleEnergy,
+      chambers: [chamber],
+      controls,
+    });
+  };
+
   let steps = 0;
   let longest = Infinity;
+  let elapsed = 0;
+  let told = 0; // 前の点までに起きたできごとの数
   for (const stop of stopsFrom(engine, controls, start.angle, direction)) {
     while (now.angle !== stop.angle) {
+      // 前の組の終わりを、そこでのできごとを済ませてから知らせる
+      if (visit !== undefined && steps > 0) {
+        visit({ elapsed, state: stateNow() }, events.length > told);
+        told = events.length;
+      }
       steps += 2;
       if (steps > MAX_STEPS) return failed('step-limit');
       const rate = rateOf(engine, controls, direction, burning);
       const reached = stepToward(rate, now, stop.angle, direction, Math.min(longest, pairLength(now, burning, limits)));
       now = reached.moment;
       time += reached.time;
+      elapsed += reached.time;
       longest = reached.longest;
       if (!isSound(now)) return failed('out-of-range');
       if (burning !== null) {
@@ -258,17 +297,8 @@ export function advance(engine: Engine, state: State, limits: StepLimits = STAND
     if (now.omega === 0) break;
   }
 
-  const wraps = now.angle === CYCLE;
-  const chamber: ChamberState = { mass: now.mass, energy: now.energy, fuel: now.fuel, fired, burn: burning === null ? null : { ...burning } };
-  const next = freezeState({
-    cycle: wraps ? cycle + 1 : cycle,
-    angle: wraps ? 0 : now.angle + 0,
-    omega: now.omega + 0,
-    time,
-    cycleEnergy,
-    chambers: [chamber],
-    controls,
-  });
+  const next = stateNow();
+  visit?.({ elapsed, state: next }, true);
   if (now.omega === 0) happen(!isStopped(engine, next) && direction * gasTorque(engine, next) < 0 ? 'reversed' : 'stopped');
   return Object.freeze({ type: 'moved', next, events: Object.freeze(events), balance: balanceOf(engine, start, now) });
 }
