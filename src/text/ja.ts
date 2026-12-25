@@ -1,5 +1,6 @@
 import type { Halt, Stroke } from '../engine';
 import type { SampleId } from '../samples';
+import type { Quantity } from './format';
 
 // 画面の文（docs/architecture.md 5.9）。英語の辞書は、これと同じ形で足す（5.15 の 4）。
 // 数値は、書き方をそろえるため、文字にしてから渡す。
@@ -52,7 +53,21 @@ export const ja = {
       'out-of-range': '回転数か状態の値が、この計算で扱える範囲を超えたので、ここで止めました。',
     } satisfies Record<Halt, string>,
   },
-  figures: { cutaway: '断面図', wave: '波形', pv: 'PV 線図' },
+  figures: {
+    title: '大きく見る図',
+    names: { section: '断面図', wave: '波形', pv: 'PV 線図' },
+    /** 小さい図の題に、いま見えているものを添える */
+    named: (figure: string, detail: string) => `${figure}: ${detail}`,
+  },
+  wave: {
+    quantity: '波形の縦軸',
+    quantities: { torque: '正味トルク', pressure: '圧力', temperature: '温度', speed: '回転数' } satisfies Partial<Record<Quantity, string>>,
+    withUnit: (name: string, unit: string) => `${name}（${unit}）`,
+    marks: { intake: '吸気弁', exhaust: '排気弁', spark: '点火' },
+    note: '濃い線は直近の 720°、薄い線はその前の 720°。',
+    torqueNote: '緑は正転の向きに、赤は逆の向きに回すトルクです。',
+  },
+  pv: { atmosphere: '大気圧', note: '濃い線は直近の 720°、薄い線はその前の 720°。' },
   cutaway: {
     describe: (gas: string) => `断面図: ${gas}`,
     intake: '吸気',
@@ -74,5 +89,22 @@ export const ja = {
     flywheel: 'はずみ車の残り',
     flywheelNote: 'いまの勢い（運動エネルギー）が、このサイクルの初めの何 % か',
   },
-  values: '値',
+  tabs: { title: '値の欄', names: { values: '値', rebuild: '組み替え', compare: '前と後', vibration: '振動' } },
+  values: {
+    // \u200b は、狭い窓で折り返してよいところ
+    accounts: '行程ごとの\u200b勢い（J）',
+    columns: ['初め', 'ガス', '摩擦と\u200b負荷', '終わり'],
+    noAccounts: 'まだ進めていません。',
+    between: (start: string, end: string) => `${start} → ${end}`,
+    gasTorque: 'ガスのトルク',
+    resistance: '摩擦と負荷',
+    net: '正味トルク',
+    reciprocating: '往復する部品',
+    reciprocatingNote: 'ピストンなどを加速・減速するぶん。正味トルクには含めません。',
+    volume: '容積',
+    gasMass: 'ガスの質量',
+    fuelMass: '燃料の質量',
+    time: '時間',
+    timeNote: '始めてからの、計算の中の時間',
+  },
 };

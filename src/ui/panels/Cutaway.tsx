@@ -1,11 +1,9 @@
 import { memo } from 'react';
-import { type Engine, inspect, type Stroke } from '../../engine';
+import { type Engine, inspect, type State, type Stroke } from '../../engine';
 import type { Text } from '../../text';
-import { type PlayerHandle, useShown } from '../hooks/use-player';
-import { type Size, useSize } from '../hooks/use-size';
+import type { Size } from '../hooks/use-size';
 import { type Body, bodyOf, type Pose, poseOf, polar, type Vector } from '../model/cutaway';
 import type { Shown } from '../model/reel';
-import { Panel } from './Panel';
 
 /** 描く範囲の幅の下限（mm）。狭いところでは、縦のほうを余らせる */
 const LEAST_WIDTH = 280;
@@ -17,7 +15,8 @@ const SPREAD = 65;
 const ARROW = { radius: 66, from: 100, to: 150 } as const;
 const SHAFT: Vector = [-92, 0];
 
-const GAS: Readonly<Record<Stroke, string>> = {
+/** 行程の色 */
+export const GAS: Readonly<Record<Stroke, string>> = {
   intake: 'var(--color-intake)',
   compression: 'var(--color-compression)',
   expansion: 'var(--color-expansion)',
@@ -97,27 +96,30 @@ function TurnArrow({ omega }: { readonly omega: number }) {
 interface CutawayProps {
   readonly engine: Engine;
   readonly shown: Shown;
-  /** 置く場所の大きさ。まだ分からなければ null */
-  readonly size: Size | null;
+  readonly size: Size;
+  /** 小さい図か。文字を出さない */
+  readonly isSmall: boolean;
   readonly text: Text;
 }
 
+/** いまのガスの名前。行程か、燃えていれば「燃焼中」 */
+export const gasName = (engine: Engine, state: State, text: Text): string => (state.chambers[0].burn === null ? text.strokes[inspect(engine, state).stroke] : text.burning);
+
 /** 断面図（UI-03）。 */
-export function Cutaway({ engine, shown: { state, events }, size, text }: CutawayProps) {
+export function Cutaway({ engine, shown: { state, events }, size, isSmall, text }: CutawayProps) {
   const t = text.cutaway;
   const body = bodyOf(engine);
   const pose = poseOf(engine, state);
   const { stroke, stopped } = inspect(engine, state);
   const { fired, burn } = state.chambers[0];
   const color = burn === null ? GAS[stroke] : 'var(--color-burning)';
-  const gas = burn === null ? text.strokes[stroke] : text.burning;
+  const gas = gasName(engine, state, text);
   const { head } = body;
 
   const height = body.bottom - body.top;
-  const { width: across, height: down } = size !== null && size.width > 0 && size.height > 0 ? size : { width: LEAST_WIDTH, height };
-  const width = Math.max(LEAST_WIDTH, (height * across) / down);
+  const width = Math.max(LEAST_WIDTH, (height * size.width) / size.height);
   /** 図の 1 mm が、画面の何ピクセルか */
-  const scale = Math.min(across / width, down / height);
+  const scale = Math.min(size.width / width, size.height / height);
   const font = Math.min(Math.max(11 * scale, 12), 16) / scale;
   const turning = stopped ? t.stopped : state.omega === 0 ? t.still : state.omega < 0 ? t.reversed : null;
 
@@ -137,48 +139,32 @@ export function Cutaway({ engine, shown: { state, events }, size, text }: Cutawa
       {fired && events.some(({ kind }) => kind === 'spark') ? (
         <path data-part="spark" transform={`translate(0 ${head + 2})`} d="M0 -11L2.6 -3.6L10.5 -3.4L4.2 1.4L6.5 9L0 4.4L-6.5 9L-4.2 1.4L-10.5 -3.4L-2.6 -3.6z" className="fill-spark stroke-burning" strokeWidth={1.5} />
       ) : null}
-      <g fontSize={font} className="fill-ink">
-        <path d={`M30 ${head + Math.min((pose.crown - head) / 2, 20)}L58 ${head + 24}h6`} className="fill-none stroke-ink" strokeWidth={1} />
-        <text data-part="gas-name" x={68} y={head + 24 + font * 0.35} fontWeight={700}>
-          {gas}
-        </text>
-        <g className="fill-muted">
-          <text x={-70} y={head - 13} textAnchor="end">
-            {t.intake}
+      {isSmall ? null : (
+        <g fontSize={font} className="fill-ink">
+          <path d={`M30 ${head + Math.min((pose.crown - head) / 2, 20)}L58 ${head + 24}h6`} className="fill-none stroke-ink" strokeWidth={1} />
+          <text data-part="gas-name" x={68} y={head + 24 + font * 0.35} fontWeight={700}>
+            {gas}
           </text>
-          <text x={70} y={head - 13}>
-            {t.exhaust}
-          </text>
-          {body.shaftWeight > 0 ? (
-            <text x={SHAFT[0] + 20} y={SHAFT[1] - 36} textAnchor="end">
-              {t.shaft}
+          <g className="fill-muted">
+            <text x={-70} y={head - 13} textAnchor="end">
+              {t.intake}
             </text>
-          ) : null}
+            <text x={70} y={head - 13}>
+              {t.exhaust}
+            </text>
+            {body.shaftWeight > 0 ? (
+              <text x={SHAFT[0] + 20} y={SHAFT[1] - 36} textAnchor="end">
+                {t.shaft}
+              </text>
+            ) : null}
+          </g>
+          {turning === null ? null : (
+            <text data-part="turning" x={62} y={ARROW.radius + font / 2} fontWeight={700} className="fill-changed">
+              {turning}
+            </text>
+          )}
         </g>
-        {turning === null ? null : (
-          <text data-part="turning" x={62} y={ARROW.radius + font / 2} fontWeight={700} className="fill-changed">
-            {turning}
-          </text>
-        )}
-      </g>
+      )}
     </svg>
-  );
-}
-
-/** 大きい図の欄。いまは断面図だけを出す（波形と PV 線図は、5.15 の 3 で作る）。 */
-export function CutawayPanel({ player, watch, text }: Pick<PlayerHandle, 'player' | 'watch'> & { readonly text: Text }) {
-  const shown = useShown({ player, watch });
-  const [size, measure] = useSize();
-  return (
-    <Panel title={text.figures.cutaway} area="figure">
-      <div className="flex h-full flex-col">
-        <div ref={measure} className="relative min-h-0 flex-1">
-          <div className="absolute inset-0">
-            <Cutaway engine={player.engine} shown={shown} size={size} text={text} />
-          </div>
-        </div>
-        <p className="text-xs text-muted">{text.cutaway.note}</p>
-      </div>
-    </Panel>
   );
 }

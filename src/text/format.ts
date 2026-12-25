@@ -2,6 +2,16 @@
 
 const KELVIN_AT_ZERO = 273.15;
 
+/** 図の軸に出す量の、単位と、SI 単位からの換算 */
+export const UNITS = {
+  torque: { unit: 'N·m', convert: (newtonMeters: number) => newtonMeters },
+  pressure: { unit: 'MPa', convert: (pascals: number) => pascals / 1e6 },
+  temperature: { unit: '℃', convert: (kelvins: number) => kelvins - KELVIN_AT_ZERO },
+  speed: { unit: 'rpm', convert: (rpm: number) => rpm },
+  volume: { unit: 'cm³', convert: (cubicMeters: number) => cubicMeters * 1e6 },
+} as const;
+export type Quantity = keyof typeof UNITS;
+
 /** 小数 n 桁。3 桁ごとに区切る。「-0.0」とは書かない。 */
 export function fixed(value: number, n: number): string {
   const text = value.toLocaleString('en-US', { minimumFractionDigits: n, maximumFractionDigits: n });
@@ -17,8 +27,14 @@ export function signed(value: number, n: number): string {
 /** 角度。目盛りの上なら小数を書かない（375°、327.8°） */
 export const degrees = (angle: number): string => `${fixed(angle, Number.isInteger(angle) ? 0 : 1)}°`;
 export const speed = (rpm: number): string => `${fixed(rpm, 0)} rpm`;
-export const pressure = (pascals: number): string => `${fixed(pascals / 1e6, 2)} MPa`;
-export const temperature = (kelvins: number): string => `${fixed(kelvins - KELVIN_AT_ZERO, 0)} ℃`;
+export const pressure = (pascals: number): string => `${fixed(UNITS.pressure.convert(pascals), 2)} MPa`;
+export const temperature = (kelvins: number): string => `${fixed(UNITS.temperature.convert(kelvins), 0)} ℃`;
+export const volume = (cubicMeters: number): string => `${fixed(UNITS.volume.convert(cubicMeters), 1)} cm³`;
+/** ガスと燃料の質量 */
+export const mass = (kilograms: number): string => `${fixed(kilograms * 1e6, 1)} mg`;
+export const time = (seconds: number): string => `${fixed(seconds, 3)} s`;
+/** 目盛りの数。桁は、目盛りの間隔 `step` に合わせる */
+export const tick = (value: number, step: number): string => fixed(value, Math.max(0, -Math.floor(Math.log10(step) + 1e-9)));
 /** 向きのあるトルク */
 export const torque = (newtonMeters: number): string => `${signed(newtonMeters, 1)} N·m`;
 /** 向きの無いトルク（負荷）。いらない小数は書かない */

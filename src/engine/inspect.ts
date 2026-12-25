@@ -6,6 +6,9 @@ import { RADIANS_PER_SECOND_PER_RPM } from './units';
 export type Stroke = 'intake' | 'compression' | 'expansion' | 'exhaust';
 const STROKES: readonly Stroke[] = ['intake', 'compression', 'expansion', 'exhaust'];
 
+/** 角度（度。0 以上 720 未満）の行程。ちょうど 180° は圧縮とする。 */
+export const strokeAt = (angle: number): Stroke => STROKES[Math.floor(angle / 180)] as Stroke;
+
 /** 状態から読み取った値。SI 単位で、回転数だけ rpm。 */
 export interface Reading {
   readonly stroke: Stroke;
@@ -37,7 +40,7 @@ export function inspect(engine: Engine, state: State): Reading {
   const direction = Math.sign(omega !== 0 ? omega : gas);
   const resistance = stopped ? -gas : -direction * (engine.friction + controls.load + engine.frictionPerSpeed * Math.abs(omega));
   return Object.freeze({
-    stroke: STROKES[Math.floor(angle / 180)] as Stroke,
+    stroke: strokeAt(angle),
     pressure: pressureOf(engine.gas, content.energy, volume),
     temperature: temperatureOf(engine.gas, content),
     volume,

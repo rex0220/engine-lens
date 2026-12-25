@@ -34,6 +34,33 @@
   gap: 0.25rem 0.625rem;
   grid-template-columns: repeat(auto-fit, minmax(max(5.4rem, 30%), 1fr));
 }
+/* 値の欄。数字の列は右にそろえ、入るだけの列に並べる */
+.readings {
+  display: grid;
+  gap: 0 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(11.5rem, 100%), 1fr));
+}
+.account {
+  border-collapse: collapse;
+}
+.account :is(th, td) {
+  border-bottom: 1px solid var(--color-raised);
+  padding: 0 0 0 0.25rem;
+  text-align: right;
+}
+.account th {
+  color: var(--color-muted);
+  font-weight: 400;
+  word-break: keep-all; /* 「終わり」などを途中で折らない */
+}
+.account :is(th, td):first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.account td {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
 
 /* 狭い窓。解説と大きい図をひとまとまりにして、窓の高さに収める。小さい図は出さない */
 @media (max-width: 47.99rem) {

@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { type SampleId, sampleEngine } from '../samples';
 import { ja as text } from '../text';
 import { usePlayer } from './hooks/use-player';
+import { FIRST_LOOK, type Look } from './model/look';
 import { ControlPanel } from './panels/ControlPanel';
-import { CutawayPanel } from './panels/CutawayPanel';
+import { FigurePanel, MiniFigures } from './panels/Figures';
 import { Header } from './panels/Header';
 import { MetersPanel } from './panels/MetersPanel';
-import { NotYet } from './panels/Panel';
 import { StoryPanel } from './panels/StoryPanel';
+import { ValuesPanel } from './panels/ValuesPanel';
 
 const FIRST: SampleId = 'idle-1';
 
@@ -15,7 +16,9 @@ const FIRST: SampleId = 'idle-1';
 export function App() {
   const [sample, setSample] = useState<SampleId>(FIRST);
   const handle = usePlayer(() => sampleEngine(FIRST));
-  const { player } = handle;
+  const { player, recent } = handle;
+  const [look, setLook] = useState(FIRST_LOOK);
+  const change = (changes: Partial<Look>): void => setLook((before) => ({ ...before, ...changes }));
   const choose = (id: SampleId): void => {
     setSample(id);
     handle.open(sampleEngine(id));
@@ -27,17 +30,14 @@ export function App() {
       <main className="screen">
         <div className="lead">
           <StoryPanel player={player} text={text} />
-          <CutawayPanel {...handle} text={text} />
+          <FigurePanel handle={handle} look={look} onLook={change} text={text} />
         </div>
         <p className="changes text-[0.8125rem] leading-6 text-muted">
           {text.changes}: <span className="text-faint">{text.notYet}</span>
         </p>
-        <div className="minis">
-          <NotYet title={text.figures.wave} note={text.notYet} />
-          <NotYet title={text.figures.pv} note={text.notYet} />
-        </div>
+        <MiniFigures handle={handle} look={look} text={text} />
         <MetersPanel player={player} text={text} />
-        <NotYet title={text.values} area="values" note={text.notYet} />
+        <ValuesPanel player={player} recent={recent} tab={look.tab} onTab={(tab) => change({ tab })} text={text} />
       </main>
     </div>
   );

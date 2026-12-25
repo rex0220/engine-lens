@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createSession, type HistoryRecord, inspect, type State } from '../src/engine';
+import { createSession, type HistoryRecord, inspect, type State, trace } from '../src/engine';
 import { type SampleId, sampleEngine } from '../src/samples';
 import { LANDMARKS } from '../src/ui/model/landmarks';
 import { createPlayer, KEY_SECONDS, type Player, type PlayerOptions, SLOWNESSES } from '../src/ui/model/player';
-import { totalAngle } from '../src/ui/model/reel';
+import { stateAt, totalAngle } from '../src/ui/model/reel';
 import { randomNumbers } from './helpers';
 
 const FRAME = 1 / 60;
@@ -37,7 +37,8 @@ function direct(id: SampleId, count: number): readonly HistoryRecord[] {
   return Array.from({ length: session.latest + 1 }, (_, i) => session.record(i));
 }
 /** 図が、いまの記録をそのまま見せているか */
-const isSettled = ({ motion, shown, record }: Player): boolean => motion === 'still' && shown.state === record.state && shown.events === record.events;
+const isSettled = ({ motion, shown, record }: Player): boolean =>
+  motion === 'still' && shown.state === record.state && shown.events === record.events && shown.position === record.position && shown.elapsed === null;
 
 describe('Step・Step Back・次の行程（UI-02、AD-19）', () => {
   it('Step は、記録をすぐ進め、図を 0.4 秒で追いつかせる', () => {
@@ -556,6 +557,60 @@ describe('操作が重なったとき（5.5 の表）', () => {
     expect(expected.records.length).toBeGreaterThan(200);
     const random = randomNumbers(11);
     for (const frame of [() => 10, () => FRAME, () => 0.001 + 0.2 * random() ** 3, () => 0.001 + 0.05 * random()]) expect(play(frame)).toEqual(expected);
+  });
+});
+
+describe('見せている瞬間（5.5）', () => {
+  /** 途中なら、`position` の記録までの区間の、初めから `elapsed` 秒のところ。止まっていれば、いまの記録 */
+  function check(player: Player): boolean {
+    const { state, events, position, elapsed } = player.shown;
+    if (elapsed === null) {
+      const record = player.recordAt(position);
+      expect([state === record.state, events === record.events]).toEqual([true, true]);
+      return false;
+    }
+    const traced = trace(player.engine, player.recordAt(position - 1).state)!;
+    expect(state).toEqual(stateAt(traced.points, elapsed));
+    expect(events).toEqual(traced.events);
+    return true;
+  }
+
+  it.each([
+    ['Step', (player: Player) => player.step(), [31]],
+    ['Step Back', (player: Player) => player.stepBack(), [30]],
+    ['次の行程', (player: Player) => player.nextStroke(), [31, 32, 33, 34, 35, 36]],
+    ['Run', (player: Player) => player.run(), [31, 32, 33]],
+  ] as const)('%s の途中では、どの記録までの区間の、何秒のところかが分かる', (_, go, positions) => {
+    const player = playerOf('idle-1');
+    for (let count = 0; count < 30; count += 1) player.step();
+    settle(player);
+    expect([player.shown.position, player.shown.elapsed]).toEqual([30, null]);
+    go(player);
+    const seen = new Set<number>();
+    for (let count = 0; count < 100 && seen.size <= positions.length && player.isBusy; count += 1) {
+      if (check(player)) seen.add(player.shown.position);
+      player.advance(FRAME, always);
+    }
+    expect([...seen].slice(0, positions.length)).toEqual(positions);
+    player.pause();
+    settle(player);
+    expect([check(player), isSettled(player)]).toEqual([false, true]);
+  });
+
+  it('操作の記録を挟んでも、番号がずれない', () => {
+    const player = playerOf('idle-1');
+    player.step();
+    for (const load of [1, 2]) player.control({ load });
+    player.step();
+    player.seek(0);
+    player.nextStroke();
+    const seen = new Set<number>();
+    while (player.isBusy) {
+      if (check(player)) seen.add(player.shown.position);
+      player.advance(FRAME, always);
+    }
+    expect([...seen].slice(0, 3)).toEqual([1, 4, 5]);
+    expect(isSettled(player)).toBe(true);
   });
 });
 

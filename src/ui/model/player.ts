@@ -1,6 +1,6 @@
-import { type Controls, createSession, type Engine, type Halt, type HistoryRecord, type State, trace } from '../../engine';
+import { type Controls, createSession, CYCLE, type Engine, type Halt, type HistoryRecord, type State, trace } from '../../engine';
 import { createLandmarks, type Landmark } from './landmarks';
-import { CYCLE, elapsedOf, type Leg, type Shown, shownIn, travelled } from './reel';
+import { elapsedOf, type Leg, type Shown, shownIn, travelled } from './reel';
 
 // 再生（docs/architecture.md 5.5）。過ぎた秒数を受け取って進める。時計も DOM も使わない。
 //
@@ -103,14 +103,19 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
   let skipping = { done: 0, whole: 0 };
   /** `wait` は、記録にするまでの秒数。つかんでいる間は null */
   let draft: (Draft & { readonly wait: number | null }) | null = null;
-  let shown: Shown = session.current;
+  /** いまの記録そのもの */
+  const still = (): Shown => {
+    const { state, events, position } = session.current;
+    return { state, events, position, elapsed: null };
+  };
+  let shown = still();
 
   /** 図に見せる瞬間を求め直す。 */
   const look = (): void => {
     if (motion === 'skip') return; // 終わるまで、始めたところを見せる
     const [leg] = legs;
     if (leg !== undefined && isAnimated) shown = shownIn(leg, spent);
-    else if (shown.state !== session.current.state || shown.events !== session.current.events) shown = { state: session.current.state, events: session.current.events };
+    else if (shown.elapsed !== null || shown.state !== session.current.state) shown = still();
   };
   /** 図の動きを打ち切り、いまの記録を見せる。 */
   const settle = (): void => {
@@ -146,13 +151,13 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     return true;
   };
 
-  /** `from` から始まる区間。計算できないか、見せる時間が無ければ、何も見せない。 */
-  const legsFrom = (from: State, secondsFor: (elapsed: number) => number, isBackward = false): Leg[] => {
+  /** `from` から、記録 `position` までの区間。計算できないか、見せる時間が無ければ、何も見せない。 */
+  const legsFrom = (from: State, position: number, secondsFor: (elapsed: number) => number, isBackward = false): Leg[] => {
     const traced = trace(engine, from);
     if (traced === null) return [];
     const { points, events, elapsed } = traced;
     const seconds = secondsFor(elapsed);
-    return seconds > 0 ? [{ points, events, seconds, isBackward }] : [];
+    return seconds > 0 ? [{ position, points, events, seconds, isBackward }] : [];
   };
   const running = (elapsed: number): number => Math.min(elapsed * slowness, LONGEST_SECONDS);
   const show = (next: Leg[]): void => {
@@ -167,7 +172,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     const from = session.current.state;
     halt = session.step();
     if (halt !== null) motion = 'still';
-    else if (session.current.cause.type === 'section') legs = legsFrom(from, running);
+    else if (session.current.cause.type === 'section') legs = legsFrom(from, session.current.position, running);
   };
   /** 区間を見せる。`seconds` 秒のうち、使わなかった秒数を返す。 */
   const play = (seconds: number, hasTime: () => boolean): number => {
@@ -263,27 +268,27 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       if (!begin()) return;
       const from = session.current.state;
       halt = session.step();
-      if (halt === null) show(session.current.cause.type === 'section' ? legsFrom(from, () => STEP_SECONDS) : []);
+      if (halt === null) show(session.current.cause.type === 'section' ? legsFrom(from, session.current.position, () => STEP_SECONDS) : []);
     },
     stepBack() {
       if (!begin()) return;
-      const { cause } = session.current;
-      if (session.stepBack()) show(cause.type === 'section' ? legsFrom(session.current.state, () => STEP_SECONDS, true) : []);
+      const { cause, position } = session.current;
+      if (session.stepBack()) show(cause.type === 'section' ? legsFrom(session.current.state, position, () => STEP_SECONDS, true) : []);
     },
     nextStroke() {
       if (!begin()) return;
       const first = session.current.position;
       halt = session.nextStroke();
-      const sections: { readonly from: State; readonly size: number }[] = [];
+      const sections: { readonly from: State; readonly position: number; readonly size: number }[] = [];
       // 履歴の上限で、始めたところの記録が消えていることがある
       const start = Math.max(first, session.oldest);
       for (let from = session.record(start), position = start + 1; position <= session.current.position; position += 1) {
         const next = session.record(position);
-        if (next.cause.type === 'section') sections.push({ from: from.state, size: travelled(from.state, next.state) });
+        if (next.cause.type === 'section') sections.push({ from: from.state, position, size: travelled(from.state, next.state) });
         from = next;
       }
       const whole = sections.reduce((sum, { size }) => sum + size, 0);
-      show(sections.flatMap(({ from, size }) => legsFrom(from, () => (STROKE_SECONDS * size) / whole)));
+      show(sections.flatMap(({ from, position, size }) => legsFrom(from, position, () => (STROKE_SECONDS * size) / whole)));
     },
     skip(cycles) {
       if (!begin()) return;

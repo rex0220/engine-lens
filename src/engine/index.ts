@@ -4,11 +4,12 @@
 export type * from './definition/types';
 export { FORMAT, parseEngine, type ParseResult, VERSION } from './definition/parse';
 export type { Engine } from './definition/compile';
-export { valveAreaAt } from './gas';
+export { AMBIENT, valveAreaAt } from './gas';
 export { type ChamberState, initialState, type State, withControls } from './state';
 export { advance, type Advance, type Balance, type EngineEvent, type EventKind, type FailureReason, type Point, type Residual } from './section';
-export { inspect, type Reading, type Stroke } from './inspect';
+export { inspect, type Reading, type Stroke, strokeAt } from './inspect';
 export { trace, type Trace } from './trace';
+export { CYCLE } from './units';
 export { shake, type Shake, shakeOrders, type ShakeOrders } from './vibration';
 export { restoreState } from './restore';
 export { type Cause, createSession, DEFAULT_HISTORY_LIMIT, type Halt, type HistoryRecord, type Opening, type Session, type SessionOptions } from './session';

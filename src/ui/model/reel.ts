@@ -1,9 +1,7 @@
-import type { ChamberState, EngineEvent, Point, State } from '../../engine';
+import { type ChamberState, CYCLE, type EngineEvent, type Point, type State } from '../../engine';
 
 // 図に見せている瞬間（docs/architecture.md 5.5）。記録と記録の間を、`trace()` の点から補う。
 
-/** 1 サイクルの長さ（度） */
-export const CYCLE = 720;
 const DEGREES_PER_RADIAN = 180 / Math.PI;
 
 /** 始めた 0 サイクル目の 0° から数えた角度（度） */
@@ -16,10 +14,16 @@ export interface Shown {
   readonly state: State;
   /** 見せている区間で起きたこと。記録の角度で止まっていれば、その記録までの区間のもの */
   readonly events: readonly EngineEvent[];
+  /** 見せている区間の、終わりの記録の番号。記録の角度で止まっていれば、その記録 */
+  readonly position: number;
+  /** 見せている区間の初めからの、計算の中の時間（秒）。記録の角度で止まっていれば null */
+  readonly elapsed: number | null;
 }
 
 /** 図に見せる 1 区間。 */
 export interface Leg {
+  /** 終わりの記録の番号 */
+  readonly position: number;
   /** 区間の途中の点。初めから終わりまで、時間の順 */
   readonly points: readonly Point[];
   readonly events: readonly EngineEvent[];
@@ -81,5 +85,6 @@ export function stateAt(points: readonly Point[], elapsed: number): State {
 /** 見せ始めてから `spent` 秒の瞬間。 */
 export function shownIn(leg: Leg, spent: number): Shown {
   const share = Math.min(spent / leg.seconds, 1);
-  return { state: stateAt(leg.points, (leg.isBackward ? 1 - share : share) * elapsedOf(leg)), events: leg.events };
+  const elapsed = (leg.isBackward ? 1 - share : share) * elapsedOf(leg);
+  return { state: stateAt(leg.points, elapsed), events: leg.events, position: leg.position, elapsed };
 }

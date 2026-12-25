@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import type { SampleId } from '../../src/samples';
 import { App } from '../../src/ui/App';
@@ -21,7 +21,7 @@ export function press(name: string): void {
 }
 export const slider = (name: string): HTMLInputElement => screen.getByRole<HTMLInputElement>('slider', { name });
 export const slide = (name: string, value: number): void => void fireEvent.change(slider(name), { target: { value: String(value) } });
-export const choose = (sample: SampleId): void => void fireEvent.change(screen.getByRole('combobox'), { target: { value: sample } });
+export const choose = (sample: SampleId): void => select(/^実験/, sample);
 /** 動きが終わるまで、描画を進める */
 export function settle(): void {
   for (let count = 0; isBooked(); count += 1) {
@@ -33,9 +33,13 @@ export const pass = (frames: number): void => {
   for (let count = 0; count < frames; count += 1) frame();
 };
 /** 計測の値。名前から引く */
-export const meter = (name: string): string => screen.getByText(name, { selector: 'dt' }).nextElementSibling!.textContent;
+export const meter = (name: string): string => within(screen.getByRole('region', { name: '計測' })).getByText(name, { selector: 'dt' }).nextElementSibling!.textContent;
 /** 履歴の「いま / 最新」 */
 export const history = (): string => slider('履歴').getAttribute('aria-valuetext')!;
-export const figure = (): SVGSVGElement => screen.getByRole('img') as unknown as SVGSVGElement;
-/** 断面図の部品 */
-export const part = (name: string): Element | null => figure().querySelector(`[data-part="${name}"]`);
+/** 図。大きくても小さくても、同じ名前で探せる */
+export const figure = (name: RegExp = /^断面図/): SVGSVGElement => screen.getByRole('img', { name }) as unknown as SVGSVGElement;
+/** 図の部品。断面図のほかは、図の名前を渡す */
+export const part = (name: string, of?: RegExp): Element | null => figure(of).querySelector(`[data-part="${name}"]`);
+/** 欄 */
+export const region = (name: string): HTMLElement => screen.getByRole('region', { name });
+export const select = (name: string | RegExp, value: string): void => void fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });

@@ -15,14 +15,15 @@ describe('画面の部品（UI-01・UI-02・UI-10）', () => {
     show();
     expect(screen.getAllByRole('button').map((each) => each.textContent)).toEqual([
       '▶ Run', '◀ Step Back', 'Step ▶', '次の行程', 'ほかの操作', '10 サイクル', '100 サイクル', 'Reset', '1/10', '1/50', '1/200', '止まった', '逆転', '点火',
+      '断面図', '波形', 'PV 線図', '値', '組み替え', '前と後', '振動',
     ]);
-    expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label'))).toEqual(['速さ', '直前へ']);
+    expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label'))).toEqual(['速さ', '直前へ', '大きく見る図', '値の欄']);
     expect(screen.getAllByRole('slider')).toEqual(['履歴', '絞り', '負荷', '進角'].map(slider));
     // 動いている間に読み上げが続かないように、知らせる場所は、進めないわけの 1 か所だけ
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '点火する' }).checked).toBe(true);
     expect(screen.getByRole('combobox', { name: /^実験/ })).toBeDefined();
-    expect(screen.getAllByRole('region').map((each) => each.getAttribute('aria-label'))).toEqual(['操作', '解説', '断面図', '波形', 'PV 線図', '計測', '値']);
+    expect(screen.getAllByRole('region').map((each) => each.getAttribute('aria-label'))).toEqual(['操作', '解説', '断面図', '波形', 'PV 線図', '計測', '値の欄']);
   });
 
   it('「ほかの操作」は、開いているかどうかが分かる', () => {

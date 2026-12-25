@@ -95,13 +95,13 @@ describe('区間の途中の瞬間（UI-05、5.5）', () => {
 
   it('見せる長さに合わせて進む。Step Back では、終わりから初めへ戻る', () => {
     const { points, events, next } = trace(idle, initialState(idle))!;
-    const leg: Leg = { points, events, seconds: 0.4, isBackward: false };
+    const leg: Leg = { position: 7, points, events, seconds: 0.4, isBackward: false };
     expect(elapsedOf(leg)).toBe(next.time);
-    expect(shownIn(leg, 0)).toEqual({ state: initialState(idle), events });
+    expect(shownIn(leg, 0)).toEqual({ state: initialState(idle), events, position: 7, elapsed: 0 });
     expect(shownIn(leg, 0.1).state.time).toBeCloseTo(next.time / 4, 12);
     expect(shownIn(leg, 9).state).toBe(points.at(-1)!.state);
     const back: Leg = { ...leg, isBackward: true };
-    expect(shownIn(back, 0).state).toBe(points.at(-1)!.state);
+    expect(shownIn(back, 0)).toEqual({ state: points.at(-1)!.state, events, position: 7, elapsed: next.time });
     expect(shownIn(back, 0.1).state.time).toBeCloseTo((next.time * 3) / 4, 12);
     expect(shownIn(back, 0.4).state).toBe(points[0]!.state);
   });
