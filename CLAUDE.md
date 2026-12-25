@@ -2,14 +2,14 @@
 
 Engine Lens は、エンジンをクランクの角度で 15° ずつ進めて・戻して、圧力・温度・トルクをのぞくブラウザー教材（MIT ライセンス）。隣の `../z80-lens`・`../watch-lens` の姉妹作で、道具と画面の流儀をならう。
 
-- **今の段階: Phase 0（`src/engine/`、画面なし）は完了（2026-12-24。記録は `docs/architecture.md` 付録 A.9・B.4）。Phase 1（画面）は、要件 0.5 に合意し、設計を書いているところ。実装は、設計の合意の後。** `prototypes/phase0/` は使い捨ての試作。段階が進んだら、この行を直す（短く保つ）。
+- **今の段階: Phase 0（`src/engine/`、画面なし）は完了（2026-12-24。記録は `docs/architecture.md` 付録 A.9・B.4）。Phase 1（画面）は、設計（`docs/architecture.md` 5 章）に合意し、Codex の設計レビュー中。指摘を裁定し、オーナーの確認を得てから実装する。** `prototypes/` は使い捨ての試作。段階が進んだら、この行を直す（短く保つ）。
 
 ## 文書
 
 | 文書 | 決めること |
 |---|---|
 | `docs/requirements.md` | **要件の正本**（ID: `PHY-04` など）。スコープは 2 章 |
-| `docs/architecture.md` | 設計と判断（`AD-`）、試作の記録（付録 A）、レビューの記録（付録 B） |
+| `docs/architecture.md` | 設計と判断（`AD-`）、試作の記録（付録 A・C）、レビューの記録（付録 B） |
 | `docs/codex-review-prompt.md` | Codex へのレビューの依頼文 |
 | `docs/engine-lens-plan.md` | 企画書（ベースライン。書き換えない） |
 
