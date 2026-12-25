@@ -1,6 +1,7 @@
 import { memo } from 'react';
-import { type Engine, inspect, type State, type Stroke } from '../../engine';
+import { type Engine, inspect, shake, type State, type Stroke } from '../../engine';
 import type { Text } from '../../text';
+import { force } from '../../text/format';
 import type { Size } from '../hooks/use-size';
 import { type Body, bodyOf, type Pose, poseOf, polar, type Vector } from '../model/cutaway';
 import type { Shown } from '../model/reel';
@@ -15,6 +16,8 @@ const SPREAD = 65;
 /** 回る向きの矢印の、半径と、両端の角度 */
 const ARROW = { radius: 66, from: 100, to: 150 } as const;
 const SHAFT: Vector = [-92, 0];
+/** 台を揺らす力の矢印の、いちばん長いときの長さと、先の大きさ（mm） */
+const SHAKE = { longest: 74, head: 15 } as const;
 /** 燃焼室の横に書く、ガスの名前の左の端（mm） */
 const NAME = 68;
 /** 太字の幅の、ふつうの字に対する割合の見積もり */
@@ -98,12 +101,30 @@ function TurnArrow({ omega }: { readonly omega: number }) {
   );
 }
 
+/** 台を揺らす力（UI-09）。クランクの中心から、力の向きへ出す。`share` は、いちばん長いときに対する割合。 */
+function ShakeArrow({ angle, share }: { readonly angle: number; readonly share: number }) {
+  const length = SHAKE.longest * share;
+  const head = Math.min(SHAKE.head, length);
+  return (
+    <path
+      data-part="shake"
+      transform={`rotate(${angle})`}
+      d={`M-3 0V${head - length}H${-head * 0.6}L0 ${-length}L${head * 0.6} ${head - length}H3V0z`}
+      className="fill-shake stroke-panel"
+      strokeWidth={2.5}
+      style={{ paintOrder: 'stroke' }}
+    />
+  );
+}
+
 interface CutawayProps {
   readonly engine: Engine;
   readonly shown: Shown;
   readonly size: Size;
   /** 小さい図か。文字を出さない */
   readonly isSmall: boolean;
+  /** 台を揺らす力の矢印の基準（N）。矢印を出さないなら null */
+  readonly strongest: number | null;
   readonly text: Text;
 }
 
@@ -114,7 +135,7 @@ export function gasName(engine: Engine, state: State, text: Text): string {
 }
 
 /** 断面図（UI-03）。 */
-export function Cutaway({ engine, shown: { state, events }, size, isSmall, text }: CutawayProps) {
+export function Cutaway({ engine, shown: { state, events }, size, isSmall, strongest, text }: CutawayProps) {
   const t = text.cutaway;
   const body = bodyOf(engine);
   const pose = poseOf(engine, state);
@@ -132,6 +153,8 @@ export function Cutaway({ engine, shown: { state, events }, size, isSmall, text 
   const longest = Math.max(...[...Object.values(text.strokes), text.burning].map(widthOf)) * BOLD;
   const fitting = ((width / 2 - NAME) * scale * FONT) / longest;
   const font = Math.max(Math.min(11 * scale, 16, fitting), 12) / scale;
+  const { vertical, horizontal } = shake(engine, state);
+  const shaking = Math.hypot(vertical, horizontal);
   const turning = stopped ? t.stopped : state.omega === 0 ? t.still : state.omega < 0 ? t.reversed : null;
 
   return (
@@ -146,6 +169,8 @@ export function Cutaway({ engine, shown: { state, events }, size, isSmall, text 
       <Moving body={body} pose={pose} />
       {body.shaftWeight > 0 ? <Shaft weight={body.shaftWeight} angle={state.angle} /> : null}
       <TurnArrow omega={state.omega} />
+      {/* まだ 1 区間も進めていなければ、いまの力が基準になる */}
+      {strongest === null || shaking === 0 ? null : <ShakeArrow angle={(Math.atan2(horizontal, vertical) * 180) / Math.PI} share={shaking / Math.max(strongest, shaking)} />}
       {/* 火花の印。点火した区間の、点火の角度から後にだけ出す */}
       {fired && events.some(({ kind }) => kind === 'spark') ? (
         <path data-part="spark" transform={`translate(0 ${head + 2})`} d="M0 -11L2.6 -3.6L10.5 -3.4L4.2 1.4L6.5 9L0 4.4L-6.5 9L-4.2 1.4L-10.5 -3.4L-2.6 -3.6z" className="fill-spark stroke-burning" strokeWidth={1.5} />
@@ -169,6 +194,16 @@ export function Cutaway({ engine, shown: { state, events }, size, isSmall, text 
               </text>
             ) : null}
           </g>
+          {strongest === null ? null : (
+            <g textAnchor="end">
+              <text x={-62} y={ARROW.radius + font / 2} className="fill-muted">
+                {t.shake}
+              </text>
+              <text data-part="shake-size" x={-62} y={ARROW.radius + font * 1.7} fontWeight={700}>
+                {force(shaking)}
+              </text>
+            </g>
+          )}
           {turning === null ? null : (
             <text data-part="turning" x={62} y={ARROW.radius + font / 2} fontWeight={700} className="fill-changed">
               {turning}

@@ -26,11 +26,6 @@ export function createTeller(player: Player, recent: Recent): Teller {
   /** `Run` の間に、ここまでの記録を見た。`Run` でなければ null */
   let seen: number | null = null;
 
-  /** 図が見せ終えた、いちばん新しい記録 */
-  const finished = (): number => {
-    const { elapsed, position } = player.shown;
-    return elapsed === null ? position : Math.max(position - 1, player.oldest);
-  };
   /** 記録 `position` までの区間。`at` は、直近の区間を読む位置 */
   const sectionsTo = (position: number, at: number): readonly Section[] => {
     const { near, far } = recent.at(at);
@@ -50,7 +45,7 @@ export function createTeller(player: Player, recent: Recent): Teller {
     get story() {
       const { motion, record, shown } = player;
       if (motion === 'skip') return null;
-      if (motion === 'run') return written?.story ?? tell(finished(), shown.position);
+      if (motion === 'run') return written?.story ?? tell(player.finished, shown.position);
       return tell(record.position, record.position);
     },
     advance(seconds) {
@@ -59,8 +54,7 @@ export function createTeller(player: Player, recent: Recent): Teller {
         seen = null;
         return;
       }
-      const { engine, shown } = player;
-      const position = finished();
+      const { engine, shown, finished: position } = player;
       const before = seen ?? position;
       seen = position;
       age += seconds;

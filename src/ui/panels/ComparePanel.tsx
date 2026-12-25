@@ -1,0 +1,59 @@
+import { cycleName, type Text, writeSetting } from '../../text';
+import { degrees, force, pressure, speed } from '../../text/format';
+import type { ExperimentHandle } from '../hooks/use-experiment';
+import type { PlayerHandle } from '../hooks/use-player';
+import { differencesBetween, type Outcome } from '../model/compare';
+
+/** 速さが 0 になったところ。 */
+function zeroText({ zero, isCut }: Outcome, text: Text): string {
+  const t = text.compare.zero;
+  if (zero === null) return isCut ? t.noneKept : t.none;
+  return t.at(cycleName(zero.cycle, text), zero, degrees(zero.angle), zero.kind === 'reversed', zero.ignition === null ? null : t.ignition[zero.ignition]);
+}
+
+/** 組み替えの前と後（UI-08、5.11）。 */
+export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 'before'> & Pick<PlayerHandle, 'comparer'> & { readonly text: Text }) {
+  const { compare: t, settings: s } = text;
+  if (before === null) return <p className="text-xs text-muted">{t.none}</p>;
+  const after = comparer.outcome;
+  const both = [before, after] as const;
+  const known = (value: number | null, write: (value: number) => string): string => (value === null ? t.unknown : write(value));
+  const rowOf = (name: string, write: (outcome: Outcome) => string): readonly [string, ...string[]] => [name, ...both.map(write)];
+
+  const rows = [
+    ...differencesBetween(before, after).map(({ kind, key }) => {
+      const name = { setting: s.names[key], start: s.start(s.names[key]), end: s.end(s.names[key]) }[kind];
+      return rowOf(name, ({ settings, controls }) => writeSetting(text, key, kind === 'end' ? { ...settings, ...controls }[key] : settings[key]));
+    }),
+    ...(both.some(({ isControlled }) => isControlled) ? [rowOf(t.controlled.name, ({ isControlled }) => (isControlled ? t.controlled.yes : t.controlled.no))] : []),
+    rowOf(t.zero.name, (outcome) => zeroText(outcome, text)),
+    rowOf(t.speed, ({ average }) => known(average.rpm, speed)),
+    rowOf(t.pressure, ({ highestPressure }) => known(highestPressure, pressure)),
+    rowOf(t.shake, ({ strongestShake }) => known(strongestShake, force)),
+    rowOf(t.when.name, ({ average, cycle }) => (average.degrees === 0 ? t.when.start : t.when.text(cycleName(cycle, text), degrees(average.degrees)))),
+  ];
+  return (
+    <div className="text-xs">
+      <table className="compare w-full" aria-label={t.title}>
+        <thead>
+          <tr>
+            <th scope="col">{t.columns.item}</th>
+            <th scope="col">{t.columns.before}</th>
+            <th scope="col">{t.columns.after}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([name, ...values]) => (
+            <tr key={name}>
+              <th scope="row">{name}</th>
+              {values.map((value, i) => (
+                <td key={i}>{value}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {before.cycle === after.cycle ? null : <p className="mt-0.5 text-changed">{t.cyclesDiffer}</p>}
+    </div>
+  );
+}

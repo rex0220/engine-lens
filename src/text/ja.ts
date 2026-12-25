@@ -1,6 +1,7 @@
 import type { Controls, EventKind, FailureReason, Stroke } from '../engine';
 import type { Cost, Gain, Milestone, Passing } from '../explain';
 import type { SampleId } from '../samples';
+import type { SettingKey, Settings } from '../share/experiment';
 import type { Quantity } from './format';
 import type { AccountWords, SectionWords, StrokeWords } from './story';
 
@@ -50,8 +51,6 @@ export const ja = {
   gap: '',
   language: '言語',
   title: 'Engine Lens',
-  /** まだ作っていない欄に出す（5.6）。v1.0.0 には残さない */
-  notYet: 'この欄は、まだ作っていません。',
   sample: '実験',
   samples: {
     'idle-1': '標準のアイドル',
@@ -207,12 +206,44 @@ export const ja = {
     intake: '吸気',
     exhaust: '排気',
     shaft: 'バランサー軸',
+    shake: '揺らす力',
     reversed: '逆転',
     still: '速さ 0',
     stopped: '停止',
     note: '長さと動きは計算のとおり。厚み、弁の動き、はずみ車とおもりの大きさは模式です。',
   },
-  changes: '標準と違う値',
+  /** 画面で変えられる値（5.11） */
+  settings: {
+    names: {
+      inertia: 'はずみ車の慣性',
+      ratio: '圧縮比',
+      mass: '往復する部品の質量',
+      weight: '釣り合いおもり',
+      shaft: 'バランサー軸',
+      from: '始め方',
+      rpm: '初めの回転数',
+      throttle: '絞り',
+      load: '負荷',
+      advance: '進角',
+      spark: '点火',
+    } satisfies Record<SettingKey, string>,
+    from: { running: '回転中から', kick: 'キックから' } satisfies Record<Settings['from'], string>,
+    /** 選ぶ欄に出す、くわしい書き方 */
+    fromChoices: { running: '回転中から（吸気の上死点）', kick: 'キックから（圧縮の初め）' } satisfies Record<Settings['from'], string>,
+    spark: { on: 'オン', off: 'オフ' },
+    /** 操作の値の、初めと終わり */
+    start: (name: string) => `${name}の初めの値`,
+    end: (name: string) => `${name}の終わりの値`,
+  },
+  changes: {
+    title: '標準と違う値',
+    none: 'なし',
+    standard: (value: string) => `（標準 ${value}）`,
+    restore: '戻す',
+    restart: '戻して始めから',
+    /** ボタンの読み上げの名前 */
+    action: (label: string, name: string) => `${label}: ${name}`,
+  },
   meters: {
     title: '計測',
     angle: '角度',
@@ -240,5 +271,41 @@ export const ja = {
     fuelMass: '燃料の質量',
     time: '時間',
     timeNote: '始めてからの、計算の中の時間',
+  },
+  rebuild: {
+    apply: 'この値で、始めからやり直す',
+    note: '押すまでは変わりません。いまの操作の値は引き継ぎ、いまの結果は「前と後」に残します。',
+    range: (min: string, max: string) => `${min}〜${max}`,
+    wrong: (min: string, max: string) => `${min}〜${max} の数を書いてください`,
+  },
+  compare: {
+    title: '組み替えの前と後',
+    none: 'まだ組み替えていません。「組み替え」で値を変えると、前と後の結果が、ここに並びます。',
+    columns: { item: '項目', before: '前', after: '後' },
+    controlled: { name: '途中で操作を変えたか', yes: '変えた', no: '変えていない' },
+    zero: {
+      name: '速さが 0 になったか',
+      none: 'なっていない',
+      noneKept: '残っている記録では、なっていない',
+      at: (cycle: string, words: StrokeWords, angle: string, isReversed: boolean, ignition: string | null) =>
+        `${cycle}の${strokeName(words)}の ${angle} で${isReversed ? '逆転' : '停止'}${ignition === null ? '' : `（${ignition}）`}`,
+      ignition: { off: '点火は切ってある', before: '点火の前', after: '点火の後' },
+    },
+    speed: '平均の回転数',
+    pressure: '最高圧力',
+    shake: '台を揺らす力の最大',
+    when: { name: 'いつの値か', text: (cycle: string, degrees: string) => `${cycle}までの ${degrees}`, start: '始めたところ' },
+    unknown: 'まだ求められない',
+    cyclesDiffer: '前と後で、サイクルの数が違います。',
+  },
+  vibration: {
+    orders: '揺れの大きさ',
+    columns: ['おもり無し', 'いま', '消えた割合'],
+    rows: { first: '一次', second: '二次', vertical: '上下', horizontal: '横', name: (order: string, direction: string) => `${order}・${direction}` },
+    basis: (degrees: string, speed: string) => `直近 ${degrees} の平均の ${speed} で、一定に回るときの値。一次は 1 回転に 1 回、二次は 2 回の揺れです。`,
+    unknown: 'まだ求められません。進めると、直近の平均の回転数から求めます。',
+    nothing: 'もともと 0',
+    now: { vertical: 'いまの力（上が正）', horizontal: 'いまの力（右が正）', size: 'いまの力の大きさ' },
+    note: '断面図の矢印は、いまの力です。長さは、直近 2 サイクルの最大を基準にしています。トルクの反動（台をねじる力）は、求めていません。',
   },
 };

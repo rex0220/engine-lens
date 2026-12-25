@@ -26,29 +26,36 @@ interface Range {
   readonly accepts: (value: number) => boolean;
   readonly expected: string;
 }
-const between = (min: number, max: number): Range => ({
+/** 最小と最大で決まる範囲。画面で、範囲を示すのにも使う */
+export interface Span extends Range {
+  readonly min: number;
+  readonly max: number;
+}
+const between = (min: number, max: number): Span => ({
+  min,
+  max,
   accepts: (value) => value >= min && value <= max,
   expected: `${min} 以上 ${max} 以下`,
 });
 const POSITIVE: Range = { accepts: (value) => value > 0, expected: '0 より大きい数' };
 
-const CRANKSHAFT: Readonly<Record<keyof CrankshaftDefinition, Range>> = {
+const CRANKSHAFT: Readonly<Record<keyof CrankshaftDefinition, Span>> = {
   inertia: between(0.001, 10),
   friction: between(0.1, 100),
   frictionPerSpeed: between(0.0001, 0.1),
 };
-const BALANCER: Readonly<Record<keyof BalancerDefinition, Range>> = {
+const BALANCER: Readonly<Record<keyof BalancerDefinition, Span>> = {
   counterweight: between(0, 1),
   shaft: between(0, 1),
 };
-const CYLINDER: Readonly<Record<Exclude<keyof CylinderDefinition, 'id'>, Range>> = {
+const CYLINDER = {
   bore: between(20, 200),
   stroke: between(20, 200),
   rod: POSITIVE, // stroke との比は、別に調べる
   compressionRatio: between(4, 25),
   reciprocatingMass: between(0.01, 5),
-  delay: { accepts: (value) => value >= 0 && value < 720, expected: '0 以上 720 未満' },
-};
+  delay: { accepts: (value: number) => value >= 0 && value < 720, expected: '0 以上 720 未満' },
+} satisfies Readonly<Record<Exclude<keyof CylinderDefinition, 'id'>, Range>>;
 // 面積とピストンの面積の比は、別に調べる
 const INTAKE: Readonly<Record<keyof IntakeDefinition, Range>> = {
   open: between(-60, 40),
@@ -68,6 +75,15 @@ export const CONTROL_RANGES: Readonly<Record<Exclude<keyof Controls, 'spark'>, R
   load: between(0, 1000),
   advance: between(-20, 60),
 };
+/** 画面で組み替えられる数の範囲（設計書 5.11）。 */
+export const RANGES = Object.freeze({
+  inertia: CRANKSHAFT.inertia,
+  counterweight: BALANCER.counterweight,
+  shaft: BALANCER.shaft,
+  compressionRatio: CYLINDER.compressionRatio,
+  reciprocatingMass: CYLINDER.reciprocatingMass,
+  rpm: START_RPM,
+});
 
 const ROD_PER_STROKE = { min: 1, max: 5 };
 /** ピストンの面積に対する、弁と絞りの面積の割合 */

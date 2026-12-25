@@ -15,9 +15,10 @@ interface HeaderProps {
 /** 題名と、実験（見本）と言語を選ぶ欄。 */
 export function Header({ text, language, onLanguage, sample, onSample }: HeaderProps) {
   return (
-    <header className="flex items-center gap-x-3 max-md:gap-x-2">
+    <header className="flex flex-wrap items-center gap-x-3 gap-y-1 max-md:gap-x-2">
       <h1 className="text-lg leading-7 font-bold whitespace-nowrap max-md:text-base">{text.title}</h1>
-      <label className="flex min-w-0 items-center gap-1.5 text-sm text-muted">
+      {/* 6rem を割るほど狭いとき（文字を大きくしたとき）は、実験の名前をつぶさずに折り返す */}
+      <label className="flex min-w-0 grow basis-24 items-center gap-1.5 text-sm text-muted">
         {/* 狭い窓では、題名と言語と 1 行に収めるため、読み上げだけに残す */}
         <span className="max-md:sr-only">{text.sample}</span>
         <select

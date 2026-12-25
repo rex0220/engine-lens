@@ -2,10 +2,14 @@ import { inspect } from '../../engine';
 import { accountsOf } from '../../explain';
 import type { Text } from '../../text';
 import { degrees, fixed, mass, signed, time, torque, volume } from '../../text/format';
+import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import { type Tab, TABS } from '../model/look';
 import { Segments } from './Button';
+import { ComparePanel } from './ComparePanel';
 import { Panel } from './Panel';
+import { RebuildPanel } from './RebuildPanel';
+import { VibrationPanel } from './VibrationPanel';
 
 /** 収支を出す行程の数 */
 const STROKES = 4;
@@ -79,25 +83,31 @@ function Readings({ player: { engine, shown: { state } }, text: { values: t } }:
   );
 }
 
-interface ValuesPanelProps extends Handle {
+interface ValuesPanelProps {
+  readonly handle: PlayerHandle;
+  readonly experiment: ExperimentHandle;
   readonly tab: Tab;
   readonly onTab: (tab: Tab) => void;
   readonly text: Text;
 }
 
-/** 値の欄（5.10）。値のほかは、5.15 の 5 で作る。 */
-export function ValuesPanel({ player, recent, tab, onTab, text }: ValuesPanelProps) {
+/** 値の欄（5.10）。 */
+export function ValuesPanel({ handle, experiment, tab, onTab, text }: ValuesPanelProps) {
   const { title, names } = text.tabs;
+  const draw = () => {
+    if (tab === 'rebuild') return <RebuildPanel {...handle} {...experiment} text={text} />;
+    if (tab === 'compare') return <ComparePanel {...handle} {...experiment} text={text} />;
+    if (tab === 'vibration') return <VibrationPanel {...handle} text={text} />;
+    return (
+      <div className="text-xs">
+        <Accounts {...handle} text={text} />
+        <Readings {...handle} text={text} />
+      </div>
+    );
+  };
   return (
     <Panel title={title} area="values" scrolls tools={<Segments label={title} current={tab} choices={TABS.map((key) => ({ key, label: names[key] }))} onChoose={onTab} isCompact />}>
-      {tab === 'values' ? (
-        <div className="text-xs">
-          <Accounts player={player} recent={recent} text={text} />
-          <Readings player={player} text={text} />
-        </div>
-      ) : (
-        <p className="text-sm text-faint">{text.notYet}</p>
-      )}
+      {draw()}
     </Panel>
   );
 }

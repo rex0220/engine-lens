@@ -38,7 +38,7 @@ const reading = (name: string): string => within(region('値の欄')).getByText(
 describe('図を選ぶ（UI-01）', () => {
   it('大きく見る図を選ぶと、残りの 2 つが小さい図になる。小さい図の題には、行程と縦軸の名前も出す', () => {
     show();
-    const names = (): string[] => screen.getAllByRole('region').map((each) => each.getAttribute('aria-label')!).slice(2, 5);
+    const names = (): string[] => screen.getAllByRole('region').map((each) => each.getAttribute('aria-label')!).filter((name) => /断面図|波形|PV 線図/.test(name));
     const headings = (): string[] => screen.getAllByRole('heading', { level: 2 }).map((each) => each.textContent);
     expect([names(), button('断面図').getAttribute('aria-pressed')]).toEqual([['断面図', '波形', 'PV 線図'], 'true']);
     expect(headings()).toContain('波形: 正味トルク');
@@ -273,7 +273,7 @@ describe('図の文字は、どの言語でも図の中に入る（UI-04・UI-10
     for (let count = 0; count < 48; count += 1) {
       player.step();
       player.seek(player.shown.position);
-      const { container, unmount } = render(<Cutaway engine={player.engine} shown={player.shown} size={{ width, height }} isSmall={false} text={TEXTS.en} />);
+      const { container, unmount } = render(<Cutaway engine={player.engine} shown={player.shown} size={{ width, height }} isSmall={false} strongest={0} text={TEXTS.en} />);
       const [left, , across] = container.querySelector('svg')!.getAttribute('viewBox')!.split(' ').map(Number) as [number, number, number];
       const name = container.querySelector('[data-part="gas-name"]')!;
       const font = Number(name.parentElement!.getAttribute('font-size'));
@@ -348,17 +348,6 @@ describe('値の欄（5.10）', () => {
     expect(reading('正味トルク')).toBe(meter('正味トルク'));
     expect(number(reading('ガスのトルク')) + number(reading('摩擦と負荷'))).toBeCloseTo(number(reading('正味トルク')), 0);
     expect(['容積', 'ガスの質量', '燃料の質量', '時間'].map((name) => /^[\d.]+ (.*)$/.exec(reading(name))![1])).toEqual(['cm³', 'mg', 'mg', 's']);
-  });
-
-  it('まだ作っていないタブは、そう書く', () => {
-    show();
-    for (const name of ['組み替え', '前と後', '振動']) {
-      press(name);
-      expect([button(name).getAttribute('aria-pressed'), within(region('値の欄')).queryByRole('table')]).toEqual(['true', null]);
-      expect(within(region('値の欄')).getByText('この欄は、まだ作っていません。')).toBeDefined();
-    }
-    press('値');
-    expect(rows()).toHaveLength(2);
   });
 });
 

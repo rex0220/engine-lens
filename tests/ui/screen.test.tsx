@@ -24,7 +24,7 @@ describe('画面の部品（UI-01・UI-02・UI-10）', () => {
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '点火する' }).checked).toBe(true);
     expect(screen.getByRole('combobox', { name: /^実験/ })).toBeDefined();
-    expect(screen.getAllByRole('region').map((each) => each.getAttribute('aria-label'))).toEqual(['操作', '解説', '断面図', '波形', 'PV 線図', '計測', '値の欄']);
+    expect(screen.getAllByRole('region').map((each) => each.getAttribute('aria-label'))).toEqual(['操作', '解説', '断面図', '標準と違う値', '波形', 'PV 線図', '計測', '値の欄']);
   });
 
   it('「ほかの操作」は、開いているかどうかが分かる', () => {

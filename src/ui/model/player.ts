@@ -45,6 +45,8 @@ export interface Player {
   readonly motion: Motion;
   /** 図と計測に出す瞬間。変わったときだけ、別の値になる */
   readonly shown: Shown;
+  /** 図が見せ終えた、いちばん新しい記録の番号 */
+  readonly finished: number;
   readonly slowness: Slowness;
   /** まとめて進めている間の、進んだサイクルの数（切り捨て）と、進めるサイクルの数 */
   readonly progress: { readonly done: number; readonly whole: number } | null;
@@ -55,6 +57,9 @@ export interface Player {
   readonly isBusy: boolean;
   /** 選んだできごとが、いまの位置より過去にあるか */
   hasBefore(kind: Landmark): boolean;
+  /** 残っている記録のうち、初めて速さが 0 になったものと、初めて操作したものの番号。無ければ null */
+  readonly firstZero: number | null;
+  readonly firstControl: number | null;
 
   run(): void;
   /** `Run` なら、見せている区間の終わりで止める。まとめて進めているなら、そこまでの記録で終わる */
@@ -75,6 +80,8 @@ export interface Player {
   /** つまみを離した */
   release(): void;
   reset(): void;
+  /** 動いている図を打ち切り、つまみの値を記録にする。組み替える前に呼ぶ。まとめて進めている間は、何もせずに false を返す */
+  finish(): boolean;
 
   /** 速さは、記録も、つまみの待ち時間も変えない */
   setSlowness(slowness: Slowness): void;
@@ -229,6 +236,9 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     get shown() {
       return shown;
     },
+    get finished() {
+      return shown.elapsed === null ? shown.position : Math.max(shown.position - 1, session.oldest);
+    },
     get slowness() {
       return slowness;
     },
@@ -245,6 +255,13 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       return motion !== 'still' || (draft !== null && draft.wait !== null);
     },
     hasBefore: (kind) => landmarks.nearest(kind) !== null,
+    get firstZero() {
+      const zeros = [landmarks.first('stopped'), landmarks.first('reversed')].filter((position) => position !== null);
+      return zeros.length === 0 ? null : Math.min(...zeros);
+    },
+    get firstControl() {
+      return landmarks.first('control');
+    },
 
     run() {
       if (begin()) motion = 'run';
@@ -326,6 +343,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       landmarks.forgetLater();
       settle();
     },
+    finish: begin,
 
     setSlowness(next) {
       const [leg] = legs;

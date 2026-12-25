@@ -38,6 +38,7 @@
   --color-flywheel: #30323f;
   --color-shaft: #5fd9cb; /* バランサー軸 */
   --color-spark: #f8f8f2;
+  --color-shake: #ff79c6; /* 台を揺らす力 */
 
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 }

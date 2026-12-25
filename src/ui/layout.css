@@ -40,6 +40,31 @@
   gap: 0 1.25rem;
   grid-template-columns: repeat(auto-fit, minmax(min(11.5rem, 100%), 1fr));
 }
+/* 組み替える値を書く欄 */
+.fields {
+  display: grid;
+  gap: 0.125rem 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
+}
+/* 前と後の表。数だけでなく文も入るので、折り返す */
+.compare {
+  border-collapse: collapse;
+}
+.compare :is(th, td) {
+  border-bottom: 1px solid var(--color-raised);
+  padding: 0 0 0 0.5rem;
+  text-align: right;
+  vertical-align: top;
+}
+.compare th {
+  color: var(--color-muted);
+  font-weight: 400;
+}
+.compare :is(th, td):first-child {
+  width: 34%;
+  padding-left: 0;
+  text-align: left;
+}
 .account {
   border-collapse: collapse;
 }
@@ -60,6 +85,7 @@
 .account td {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap; /* 数と単位を離さない */
 }
 
 /* 狭い窓。解説と大きい図をひとまとまりにして、窓の高さに収める。小さい図は出さない */
@@ -104,6 +130,7 @@
     grid-template-rows: auto auto minmax(6.4rem, 1fr) auto minmax(6.4rem, 1.25fr);
   }
   .changes {
+    max-height: 3.125rem; /* 2 行まで。多ければ、中を送る */
     grid-area: 1 / 1 / 2 / 3;
   }
   .figure {
@@ -122,6 +149,13 @@
   }
   .values {
     grid-area: 5 / 2;
+  }
+}
+
+/* 高い窓では、標準と違う値を 3 行まで出す */
+@media (min-width: 48rem) and (min-height: 48rem) {
+  .changes {
+    max-height: 4.75rem;
   }
 }
 

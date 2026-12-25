@@ -28,6 +28,10 @@ export interface Section extends Passage {
   readonly cycle: number;
   readonly stroke: Stroke;
   readonly samples: readonly Sample[];
+  /** かかった時間（秒） */
+  readonly elapsed: number;
+  /** 台を揺らす力の、上下と横を合わせた大きさの最大（N） */
+  readonly strongestShake: number;
 }
 
 /** 続いた区間。どちらも古い順で、`far` のすぐ後が `near`。 */
@@ -61,7 +65,7 @@ function burnIn(engine: Engine, points: readonly Point[]): Passage['burn'] {
 function sectionFrom(engine: Engine, from: State, position: number): Section {
   const traced = trace(engine, from);
   if (traced === null) throw new Error('記録にある区間を、計算し直せません');
-  const { next, balance, events, points, highestPressure } = traced;
+  const { next, balance, events, points, highestPressure, elapsed, strongestShake } = traced;
   const cycle = Math.min(from.cycle, next.cycle);
   const samples = points.map(({ state, elapsed }) => sampleOf(engine, cycle, state, elapsed));
   const [first, last] = [samples[0], samples.at(-1)];
@@ -76,7 +80,32 @@ function sectionFrom(engine: Engine, from: State, position: number): Section {
     cycle,
     stroke: strokeAt(((first?.angle ?? 0) + (last?.angle ?? 0)) / 2),
     samples,
+    elapsed,
+    strongestShake,
   };
+}
+
+/** 続いた区間の終わりから、720° に届くまでの区間。古い順。 */
+export function lastCycleOf(sections: readonly Section[]): readonly Section[] {
+  let sum = 0;
+  let first = sections.length;
+  while (first > 0 && sum < CYCLE) {
+    first -= 1;
+    const { from, next } = sections[first] as Section;
+    sum += travelled(from, next);
+  }
+  return sections.slice(first);
+}
+
+/** 続いた区間の、進んだ角度の合計（度）と、平均の回転数。どちらも、向きによらない。時間が 0 なら、回転数は null（1A-07）。 */
+export interface Average {
+  readonly degrees: number;
+  readonly rpm: number | null;
+}
+export function averageOf(sections: readonly Section[]): Average {
+  const degrees = sections.reduce((sum, { from, next }) => sum + travelled(from, next), 0);
+  const seconds = sections.reduce((sum, { elapsed }) => sum + elapsed, 0);
+  return { degrees, rpm: seconds > 0 ? degrees / 6 / seconds : null };
 }
 
 const NOTHING: Span = Object.freeze({ near: [], far: [] });

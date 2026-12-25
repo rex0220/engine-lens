@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barePressure, degrees, energy, fixed, load, mass, milliseconds, percent, pressure, signed, speed, strength, temperature, tick, time, torque, UNITS, volume } from '../src/text/format';
+import { barePressure, degrees, energy, fixed, force, load, mass, milliseconds, percent, pressure, signed, signedForce, speed, strength, temperature, tick, time, torque, UNITS, volume } from '../src/text/format';
 
 describe('数の書き方（GEN-04、UI-05）', () => {
   it('桁をそろえ、3 桁ごとに区切り、「-0」と書かない', () => {
@@ -21,6 +21,11 @@ describe('数の書き方（GEN-04、UI-05）', () => {
   it('解説に書く、単位の無い圧力、向きの無いトルク、エネルギー、短い時間', () => {
     expect([barePressure(101_325), strength(12.345), milliseconds(0.0065)]).toEqual(['0.10', '12.3 N·m', '6.5 ms']);
     expect([energy(0.014), energy(2.994), energy(3), energy(1234.5)]).toEqual(['0.01 J', '2.99 J', '3.0 J', '1,234.5 J']);
+  });
+
+  it('力は、向きの無い大きさと、向きのあるもの。大きければ kN で書く（UI-09）', () => {
+    expect([force(0), force(0.4), force(81.4), force(1234), force(9999.4), force(9999.5), force(712_480)]).toEqual(['0 N', '0 N', '81 N', '1,234 N', '9,999 N', '10.0 kN', '712.5 kN']);
+    expect([signedForce(81.4), signedForce(-81.4), signedForce(0.4), signedForce(-0.4), signedForce(0), signedForce(-12_345)]).toEqual(['+81 N', '-81 N', '0 N', '0 N', '0 N', '-12.3 kN']);
   });
 
   it('図の軸の値も、同じ換算を使う', () => {

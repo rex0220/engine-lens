@@ -40,17 +40,18 @@ export interface ToldStory {
 const strokeWords = ({ stroke, start, end }: StrokeAccount): StrokeWords => ({ stroke, isBackward: end < start });
 
 /** 何サイクル目か。始めたところを 1 サイクル目とし、それより前は、何サイクル前かを書く */
-const cycleText = (cycle: number, { story: { cycle: t } }: Text): string => (cycle >= 0 ? t.nth(f.fixed(cycle + 1, 0)) : t.before(f.fixed(-cycle, 0)));
+/** 何サイクル目か。始めた所より前へ逆転したときは、何サイクル前か（5.9） */
+export const cycleName = (cycle: number, { story: { cycle: t } }: Text): string => (cycle >= 0 ? t.nth(f.fixed(cycle + 1, 0)) : t.before(f.fixed(-cycle, 0)));
 
 function tellHeadline(headline: Headline, text: Text): string {
   const { story: t } = text;
   switch (headline.kind) {
     case 'control':
-      return t.headline.control(cycleText(headline.cycle, text), f.degrees(headline.angle));
+      return t.headline.control(cycleName(headline.cycle, text), f.degrees(headline.angle));
     case 'section':
-      return t.headline.section({ ...headline, cycle: cycleText(headline.cycle, text), start: f.degrees(headline.start), end: f.degrees(headline.end) });
+      return t.headline.section({ ...headline, cycle: cycleName(headline.cycle, text), start: f.degrees(headline.start), end: f.degrees(headline.end) });
     case 'stroke':
-      return t.headline.stroke(cycleText(headline.cycle, text), headline);
+      return t.headline.stroke(cycleName(headline.cycle, text), headline);
     default:
       return t.headline[headline.kind](f.degrees(headline.angle));
   }
@@ -126,7 +127,7 @@ function tellTopic(topic: Topic, text: Text): string {
     case 'guide':
       return t.guide;
     case 'latest':
-      return t.latest[topic.event](cycleText(topic.cycle, text), f.degrees(topic.angle));
+      return t.latest[topic.event](cycleName(topic.cycle, text), f.degrees(topic.angle));
     case 'first-stroke':
       return t.firstStroke;
   }

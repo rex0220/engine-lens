@@ -20,15 +20,18 @@ interface FiguresProps {
 }
 
 /** 図 1 つ。描画のたびに、これだけを描き直す。 */
-function Drawing({ figure, handle, wave, isSmall, text }: { readonly figure: Figure; readonly handle: PlayerHandle; readonly wave: Wave; readonly isSmall: boolean; readonly text: Text }) {
+function Drawing({ figure, handle, look: { wave, tab }, isSmall, text }: FiguresProps & { readonly figure: Figure; readonly isSmall: boolean }) {
   const shown = useShown(handle);
   const [measured, measure] = useSize();
   const size = measured ?? ASSUMED;
   const common = { engine: handle.player.engine, shown, size, isSmall, text };
   const draw = () => {
     if (size.width === 0 || size.height === 0) return null; // 狭い窓では、小さい図を出さない
-    if (figure === 'section') return <Cutaway {...common} />;
     const span = handle.recent.at(shown.position);
+    if (figure === 'section') {
+      const strongest = tab === 'vibration' ? Math.max(0, ...[...span.far, ...span.near].map(({ strongestShake }) => strongestShake)) : null;
+      return <Cutaway {...common} strongest={strongest} />;
+    }
     return figure === 'wave' ? <WaveChart {...common} span={span} wave={wave} /> : <PvChart {...common} span={span} />;
   };
   return (
@@ -88,7 +91,7 @@ export function FigurePanel({ handle, look, onLook, text }: FiguresProps & { rea
       }
     >
       <div className="flex h-full flex-col">
-        <Drawing key={figure} figure={figure} handle={handle} wave={wave} isSmall={false} text={text} />
+        <Drawing key={figure} figure={figure} handle={handle} look={look} isSmall={false} text={text} />
         <p className="text-xs text-muted">
           <Caption figure={figure} wave={wave} text={text} />
         </p>
@@ -98,7 +101,8 @@ export function FigurePanel({ handle, look, onLook, text }: FiguresProps & { rea
 }
 
 /** 小さい図の欄。大きく見ていない 2 つを出す。 */
-export function MiniFigures({ handle, look: { figure: chosen, wave }, text }: FiguresProps) {
+export function MiniFigures({ handle, look, text }: FiguresProps) {
+  const { figure: chosen, wave } = look;
   const { names, named } = text.figures;
   const { engine, shown } = handle.player;
   const headings: Readonly<Record<Figure, string>> = {
@@ -111,7 +115,7 @@ export function MiniFigures({ handle, look: { figure: chosen, wave }, text }: Fi
       {FIGURES.filter((figure) => figure !== chosen).map((figure) => (
         <Panel key={figure} title={names[figure]} heading={headings[figure]}>
           <div className="flex h-full flex-col">
-            <Drawing figure={figure} handle={handle} wave={wave} isSmall text={text} />
+            <Drawing figure={figure} handle={handle} look={look} isSmall text={text} />
           </div>
         </Panel>
       ))}

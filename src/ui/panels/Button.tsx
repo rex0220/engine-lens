@@ -6,7 +6,10 @@ const TONES = {
 } as const;
 
 interface ButtonProps {
-  readonly onClick: () => void;
+  /** 送るボタンなら省く */
+  readonly onClick?: () => void;
+  /** 欄に書いた値を送るボタンか */
+  readonly isSubmit?: boolean;
   readonly disabled?: boolean;
   /** 目立たせる操作（Run） */
   readonly tone?: keyof typeof TONES;
@@ -17,10 +20,10 @@ interface ButtonProps {
 }
 
 /** 操作のボタン。形は Z80 Lens にそろえる（UI-10）。 */
-export function Button({ onClick, disabled = false, tone = 'usual', note, className = '', children }: ButtonProps) {
+export function Button({ onClick, isSubmit = false, disabled = false, tone = 'usual', note, className = '', children }: ButtonProps) {
   return (
     <button
-      type="button"
+      type={isSubmit ? 'submit' : 'button'}
       onClick={onClick}
       disabled={disabled}
       title={note}

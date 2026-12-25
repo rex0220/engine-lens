@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 const folder = (name: string): string => fileURLToPath(new URL(`../src/${name}`, import.meta.url));
 const ENGINE = folder('engine');
 const SAMPLES = folder('samples');
+const SHARE = folder('share');
 const EXPLAIN = folder('explain');
 const TEXT = folder('text');
 const MODEL = folder('ui/model');
@@ -59,13 +60,14 @@ describe('エンジンの境界（ENG-01・ENG-02）', () => {
   });
 });
 
-describe('見本・解説・文・画面のモデルの境界（5.2）', () => {
+describe('見本・組み替え・解説・文・画面のモデルの境界（5.2）', () => {
   /** 読み込んでよいフォルダー。どれも、React と DOM と時計を使わない */
   const ALLOWED = [
     [SAMPLES, [ENGINE, SAMPLES]],
+    [SHARE, [ENGINE, SAMPLES, SHARE]],
     [EXPLAIN, [ENGINE, EXPLAIN]],
-    [TEXT, [ENGINE, SAMPLES, EXPLAIN, TEXT]],
-    [MODEL, [ENGINE, SAMPLES, EXPLAIN, MODEL]],
+    [TEXT, [ENGINE, SAMPLES, SHARE, EXPLAIN, TEXT]],
+    [MODEL, [ENGINE, SAMPLES, SHARE, EXPLAIN, MODEL]],
   ] as const;
 
   it.each(ALLOWED.flatMap(([root, allowed]) => filesIn(root).map((file) => [relative(folder(''), file), file, allowed] as const)))('%s', (_, file, allowed) => {
