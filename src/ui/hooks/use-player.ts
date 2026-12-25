@@ -1,0 +1,103 @@
+import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import type { Engine } from '../../engine';
+import { createPlayer, type Player } from '../model/player';
+import type { Shown } from '../model/reel';
+
+// ブラウザーの描画の時刻と、再生（model/player.ts）をつなぐ（docs/architecture.md 5.5）。
+// 図は描画のたびに、文字と数字は毎秒 10 回まで描き直す。時刻を読むのは、このファイルだけ。
+
+/** 動いている間に、文字と数字を描き直す間隔（ミリ秒） */
+const REFRESH_INTERVAL = 100;
+/** 1 回の描画で、計算に使う時間の目安（ミリ秒） */
+const BUDGET = 12;
+/** 描画の間隔の上限（ミリ秒）。裏に回したタブに戻ったとき、空いた時間のぶんを一度に進めない */
+const LONGEST_GAP = 100;
+
+export interface PlayerHandle {
+  readonly player: Player;
+  /** 操作する。動きが始まれば、描画のたびに進める */
+  readonly act: (change: (player: Player) => void) => void;
+  /** 別のエンジンで、始めからやり直す。速さは保つ */
+  readonly open: (engine: Engine) => void;
+  /** 図に見せる瞬間が変わりうるときに、呼んでもらう */
+  readonly watch: (tell: () => void) => () => void;
+}
+
+export function usePlayer(first: () => Engine): PlayerHandle {
+  const [player, setPlayer] = useState(() => createPlayer(first()));
+  const [, refresh] = useReducer((count: number) => count + 1, 0);
+  const watchers = useRef(new Set<() => void>());
+  /** 予約した描画の番号。替わっていたら、前の描画は何もしない */
+  const turn = useRef(0);
+  const isBooked = useRef(false);
+
+  const start = useCallback((): void => {
+    if (isBooked.current || !player.isBusy) return;
+    isBooked.current = true;
+    const mine = (turn.current += 1);
+    let before = performance.now();
+    let written = before;
+    const draw = (now: number): void => {
+      if (mine !== turn.current) return;
+      const deadline = performance.now() + BUDGET;
+      const gap = Math.min(Math.max(now - before, 0), LONGEST_GAP);
+      before = Math.max(now, before);
+      player.advance(gap / 1000, () => performance.now() < deadline);
+      for (const tell of watchers.current) tell();
+      isBooked.current = player.isBusy;
+      if (!isBooked.current || now - written >= REFRESH_INTERVAL) {
+        written = now;
+        refresh();
+      }
+      if (isBooked.current) requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
+  }, [player]);
+
+  const act = useCallback<PlayerHandle['act']>(
+    (change) => {
+      change(player);
+      for (const tell of watchers.current) tell();
+      refresh();
+      start();
+    },
+    [player, start],
+  );
+
+  const open = useCallback(
+    (engine: Engine): void => {
+      const next = createPlayer(engine);
+      next.setSlowness(player.slowness);
+      setPlayer(next);
+    },
+    [player],
+  );
+
+  const watch = useCallback((tell: () => void) => {
+    watchers.current.add(tell);
+    return () => void watchers.current.delete(tell);
+  }, []);
+
+  // 画面が消えたとき、エンジンを替えたときは、前の描画の予約を捨てる
+  useEffect(() => {
+    start();
+    return () => {
+      turn.current += 1;
+      isBooked.current = false;
+    };
+  }, [start]);
+
+  // OS で「視差効果を減らす」を選んでいる人には、途中を見せず、記録の角度だけを出す（UI-10）
+  useEffect(() => {
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
+    const apply = (): void => act((target) => target.setAnimated(!calm.matches));
+    apply();
+    calm.addEventListener('change', apply);
+    return () => calm.removeEventListener('change', apply);
+  }, [act]);
+
+  return { player, act, open, watch };
+}
+
+/** 図に見せる瞬間。変わるたびに、呼んだ部品だけを描き直す。 */
+export const useShown = ({ player, watch }: Pick<PlayerHandle, 'player' | 'watch'>): Shown => useSyncExternalStore(watch, () => player.shown);

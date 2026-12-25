@@ -1,0 +1,352 @@
+import { type Controls, createSession, type Engine, type Halt, type HistoryRecord, type State, trace } from '../../engine';
+import { createLandmarks, type Landmark } from './landmarks';
+import { CYCLE, elapsedOf, type Leg, type Shown, shownIn, travelled } from './reel';
+
+// 再生（docs/architecture.md 5.5）。過ぎた秒数を受け取って進める。時計も DOM も使わない。
+//
+// 操作すると、記録はすぐ `session.current` へ進み、図だけが後から追いつく（AD-19）。
+
+/** `Run` の遅さ。計算の中の 1 秒を、何秒かけて見せるか */
+export const SLOWNESSES = [10, 50, 200] as const;
+export type Slowness = (typeof SLOWNESSES)[number];
+/** まとめて進めるサイクルの数（UI-02） */
+export const SKIPS = [10, 100] as const;
+
+/** `Step`・`Step Back`、次の行程、`Pause` の後に、図を動かす秒数 */
+const STEP_SECONDS = 0.4;
+const STROKE_SECONDS = 1.6;
+const PAUSE_SECONDS = 0.15;
+/** `Run` で 1 区間を見せる秒数の上限。止まる直前の区間は、計算の中で 0.1 秒かかることがある */
+const LONGEST_SECONDS = 3;
+/** つまみをキーで動かしてから、記録にするまでの秒数 */
+export const KEY_SECONDS = 0.3;
+
+/**
+ * still は止まっている。run は `Run`。follow は、記録に図が追いつく途中。skip は、まとめて進めている途中。
+ */
+export type Motion = 'still' | 'run' | 'follow' | 'skip';
+
+/** つまみで変えられる値 */
+export type KnobKey = Exclude<keyof Controls, 'spark'>;
+/** つまみの、まだ記録にしていない値 */
+export interface Draft {
+  readonly key: KnobKey;
+  readonly value: number;
+}
+
+export interface Player {
+  readonly engine: Engine;
+  /** 操作と共有 URL の相手になる、いまの記録 */
+  readonly record: HistoryRecord;
+  readonly oldest: number;
+  readonly latest: number;
+  /** 残っている記録を読む。位置は動かさない。範囲の外なら例外 */
+  recordAt(position: number): HistoryRecord;
+  readonly motion: Motion;
+  /** 図と計測に出す瞬間。変わったときだけ、別の値になる */
+  readonly shown: Shown;
+  readonly slowness: Slowness;
+  /** まとめて進めている間の、進んだサイクルの数（切り捨て）と、進めるサイクルの数 */
+  readonly progress: { readonly done: number; readonly whole: number } | null;
+  /** 最後の操作で、進めなくなった理由 */
+  readonly halt: Halt | null;
+  readonly draft: Draft | null;
+  /** 時間を進める必要があるか */
+  readonly isBusy: boolean;
+  /** 選んだできごとが、いまの位置より過去にあるか */
+  hasBefore(kind: Landmark): boolean;
+
+  run(): void;
+  /** `Run` なら、見せている区間の終わりで止める。まとめて進めているなら、そこまでの記録で終わる */
+  pause(): void;
+  step(): void;
+  stepBack(): void;
+  nextStroke(): void;
+  /** 720° × `cycles` ぶん、途中を見せずに進める（UI-02） */
+  skip(cycles: number): void;
+  /** 残っている記録へ移る。範囲の外なら、いちばん近いところへ */
+  seek(position: number): void;
+  /** 選んだできごとの起きた区間の、直前の記録へ移る（UI-06） */
+  goBefore(kind: Landmark): void;
+  /** 操作の値を変えて、記録にする */
+  control(changes: Partial<Controls>): void;
+  /** つまみを動かす。`isHeld` は、つかんでいる間。キーで動かしたときは、少し待って記録にする */
+  adjust(key: KnobKey, value: number, isHeld: boolean): void;
+  /** つまみを離した */
+  release(): void;
+  reset(): void;
+
+  /** 速さは、記録も、つまみの待ち時間も変えない */
+  setSlowness(slowness: Slowness): void;
+  /** 途中を見せるか。「視差効果を減らす」なら見せない（UI-10） */
+  setAnimated(isAnimated: boolean): void;
+  /** `seconds` 秒進める。`hasTime` は、この描画でまだ計算してよいか */
+  advance(seconds: number, hasTime: () => boolean): void;
+}
+
+export interface PlayerOptions {
+  /** 履歴の上限 */
+  readonly limit?: number;
+}
+
+export function createPlayer(engine: Engine, options: PlayerOptions = {}): Player {
+  const session = createSession(engine, options);
+  const landmarks = createLandmarks(session);
+  let motion: Motion = 'still';
+  let slowness: Slowness = 50;
+  let isAnimated = true;
+  let halt: Halt | null = null;
+  /** これから図に見せる区間。先頭を `spent` 秒見せた */
+  let legs: Leg[] = [];
+  let spent = 0;
+  /** まとめて進めている間の、進んだ角度と、進める角度（度） */
+  let skipping = { done: 0, whole: 0 };
+  /** `wait` は、記録にするまでの秒数。つかんでいる間は null */
+  let draft: (Draft & { readonly wait: number | null }) | null = null;
+  let shown: Shown = session.current;
+
+  /** 図に見せる瞬間を求め直す。 */
+  const look = (): void => {
+    if (motion === 'skip') return; // 終わるまで、始めたところを見せる
+    const [leg] = legs;
+    if (leg !== undefined && isAnimated) shown = shownIn(leg, spent);
+    else if (shown.state !== session.current.state || shown.events !== session.current.events) shown = { state: session.current.state, events: session.current.events };
+  };
+  /** 図の動きを打ち切り、いまの記録を見せる。 */
+  const settle = (): void => {
+    motion = 'still';
+    legs = [];
+    spent = 0;
+    look();
+  };
+
+  /** 操作の値を記録にする。`Run` は続ける。 */
+  const apply = (changes: Partial<Controls>): void => {
+    const { controls } = session.current.state;
+    if (Object.entries(changes).every(([key, value]) => controls[key as keyof Controls] === value)) return;
+    if (motion !== 'run') settle();
+    halt = null;
+    landmarks.forgetLater();
+    session.control(changes);
+    if (motion !== 'run') look();
+  };
+  /** つまみの値を記録にする。 */
+  const commit = (): void => {
+    if (draft === null) return;
+    const { key, value } = draft;
+    draft = null;
+    apply({ [key]: value });
+  };
+  /** 記録を動かす操作を始める。まとめて進めている間は、始めない。 */
+  const begin = (): boolean => {
+    if (motion === 'skip') return false;
+    settle();
+    commit();
+    halt = null;
+    return true;
+  };
+
+  /** `from` から始まる区間。計算できないか、見せる時間が無ければ、何も見せない。 */
+  const legsFrom = (from: State, secondsFor: (elapsed: number) => number, isBackward = false): Leg[] => {
+    const traced = trace(engine, from);
+    if (traced === null) return [];
+    const { points, events, elapsed } = traced;
+    const seconds = secondsFor(elapsed);
+    return seconds > 0 ? [{ points, events, seconds, isBackward }] : [];
+  };
+  const running = (elapsed: number): number => Math.min(elapsed * slowness, LONGEST_SECONDS);
+  const show = (next: Leg[]): void => {
+    legs = next;
+    spent = 0;
+    motion = next.length === 0 ? 'still' : 'follow';
+    look();
+  };
+
+  /** `Run` の次の区間へ移る。操作の記録には、見せるものが無い。 */
+  const continueRun = (): void => {
+    const from = session.current.state;
+    halt = session.step();
+    if (halt !== null) motion = 'still';
+    else if (session.current.cause.type === 'section') legs = legsFrom(from, running);
+  };
+  /** 区間を見せる。`seconds` 秒のうち、使わなかった秒数を返す。 */
+  const play = (seconds: number, hasTime: () => boolean): number => {
+    let rest = seconds;
+    while (rest > 0 && (motion === 'run' || motion === 'follow')) {
+      const [leg] = legs;
+      if (leg === undefined) {
+        if (motion === 'follow') settle();
+        else if (hasTime()) continueRun();
+        else return 0; // 計算が追いつかなければ、残りの時間は捨てる
+        continue;
+      }
+      const left = leg.seconds - spent;
+      if (rest < left) {
+        spent += rest;
+        return 0;
+      }
+      rest -= left;
+      spent = 0;
+      legs = legs.slice(1);
+    }
+    if (motion === 'follow' && legs.length === 0) settle();
+    return rest;
+  };
+  /** まとめて進める。1 件ごとに、終わるかどうかを見る。 */
+  const skipOn = (hasTime: () => boolean): void => {
+    do {
+      const from = session.current.state;
+      halt = session.step();
+      const { cause, state } = session.current;
+      if (halt === null && cause.type === 'section') skipping.done += travelled(from, state);
+      if (halt !== null || skipping.done >= skipping.whole || (cause.type === 'section' && state.omega === 0)) {
+        settle();
+        return;
+      }
+    } while (hasTime());
+  };
+
+  return {
+    engine,
+    get record() {
+      return session.current;
+    },
+    get oldest() {
+      return session.oldest;
+    },
+    get latest() {
+      return session.latest;
+    },
+    recordAt: session.record,
+    get motion() {
+      return motion;
+    },
+    get shown() {
+      return shown;
+    },
+    get slowness() {
+      return slowness;
+    },
+    get progress() {
+      return motion === 'skip' ? { done: Math.floor(skipping.done / CYCLE), whole: skipping.whole / CYCLE } : null;
+    },
+    get halt() {
+      return halt;
+    },
+    get draft() {
+      return draft;
+    },
+    get isBusy() {
+      return motion !== 'still' || (draft !== null && draft.wait !== null);
+    },
+    hasBefore: (kind) => landmarks.nearest(kind) !== null,
+
+    run() {
+      if (begin()) motion = 'run';
+    },
+    pause() {
+      if (motion === 'skip') settle();
+      if (motion !== 'run') return;
+      const [leg] = legs;
+      if (leg === undefined) {
+        settle();
+        return;
+      }
+      // 残りの割合を変えずに、見せる長さだけを縮める
+      const left = 1 - spent / leg.seconds;
+      const seconds = PAUSE_SECONDS / left;
+      legs = [{ ...leg, seconds }];
+      spent = seconds - PAUSE_SECONDS;
+      motion = 'follow';
+    },
+    step() {
+      if (!begin()) return;
+      const from = session.current.state;
+      halt = session.step();
+      if (halt === null) show(session.current.cause.type === 'section' ? legsFrom(from, () => STEP_SECONDS) : []);
+    },
+    stepBack() {
+      if (!begin()) return;
+      const { cause } = session.current;
+      if (session.stepBack()) show(cause.type === 'section' ? legsFrom(session.current.state, () => STEP_SECONDS, true) : []);
+    },
+    nextStroke() {
+      if (!begin()) return;
+      const first = session.current.position;
+      halt = session.nextStroke();
+      const sections: { readonly from: State; readonly size: number }[] = [];
+      // 履歴の上限で、始めたところの記録が消えていることがある
+      const start = Math.max(first, session.oldest);
+      for (let from = session.record(start), position = start + 1; position <= session.current.position; position += 1) {
+        const next = session.record(position);
+        if (next.cause.type === 'section') sections.push({ from: from.state, size: travelled(from.state, next.state) });
+        from = next;
+      }
+      const whole = sections.reduce((sum, { size }) => sum + size, 0);
+      show(sections.flatMap(({ from, size }) => legsFrom(from, () => (STROKE_SECONDS * size) / whole)));
+    },
+    skip(cycles) {
+      if (!begin()) return;
+      skipping = { done: 0, whole: cycles * CYCLE };
+      motion = 'skip';
+    },
+    seek(position) {
+      if (!begin()) return;
+      // つまみの値を記録にしたとき、後の記録が捨てられていることがある
+      session.seek(Math.max(session.oldest, Math.min(position, session.latest)));
+      look();
+    },
+    goBefore(kind) {
+      if (!begin()) return;
+      const position = landmarks.nearest(kind);
+      if (position === null) return;
+      session.seek(position - 1);
+      look();
+    },
+    control(changes) {
+      if (motion === 'skip') return;
+      commit();
+      apply(changes);
+    },
+    adjust(key, value, isHeld) {
+      if (motion === 'skip') return;
+      if (draft !== null && draft.key !== key) commit();
+      draft = { key, value, wait: isHeld ? null : KEY_SECONDS };
+    },
+    release: commit,
+    reset() {
+      draft = null;
+      halt = null;
+      session.reset();
+      landmarks.forgetLater();
+      settle();
+    },
+
+    setSlowness(next) {
+      const [leg] = legs;
+      slowness = next;
+      if (motion !== 'run' || leg === undefined) return;
+      const seconds = running(elapsedOf(leg));
+      spent *= seconds / leg.seconds;
+      legs = [{ ...leg, seconds }];
+    },
+    setAnimated(next) {
+      isAnimated = next;
+      look();
+    },
+    advance(seconds, hasTime) {
+      let rest = seconds;
+      if (motion === 'skip') skipOn(hasTime);
+      // つまみの待ち時間が先に終われば、そこで記録にしてから、続きを見せる
+      while (draft !== null && draft.wait !== null && draft.wait <= rest) {
+        const { wait } = draft;
+        play(wait, hasTime);
+        rest -= wait;
+        commit();
+      }
+      if (draft !== null && draft.wait !== null) draft = { ...draft, wait: draft.wait - rest };
+      play(rest, hasTime);
+      look();
+    },
+  };
+}

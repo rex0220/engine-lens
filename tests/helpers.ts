@@ -8,7 +8,7 @@ import { type SampleId, SAMPLES } from '../src/samples';
 // oxlint-disable-next-line typescript/no-explicit-any -- テストで、JSON をわざと壊すため
 export type Json = any;
 
-export const SAMPLE_IDS = Object.keys(SAMPLES) as readonly SampleId[];
+export { SAMPLE_IDS } from '../src/samples';
 /** 見本の定義 JSON。呼ぶたびに新しい値なので、書き換えてよい。 */
 export const sample = (id: SampleId): Json => structuredClone(SAMPLES[id]);
 

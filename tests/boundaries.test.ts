@@ -3,7 +3,11 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const ENGINE = fileURLToPath(new URL('../src/engine', import.meta.url));
+const folder = (name: string): string => fileURLToPath(new URL(`../src/${name}`, import.meta.url));
+const ENGINE = folder('engine');
+const SAMPLES = folder('samples');
+const TEXT = folder('text');
+const MODEL = folder('ui/model');
 
 /**
  * エンジンで使わない書き方（ENG-01: ブラウザーの API、ENG-02: 実行のたびに変わる値）。
@@ -15,18 +19,22 @@ const FORBIDDEN =
 /** コメントを除く。`//` の前が `:` のもの（URL）は残す。 */
 const stripComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 
-/** ソース 1 つの違反。file は絶対パス。読み込んでよいのは、エンジンの中のファイルだけ。 */
-function violations(file: string, source: string): string[] {
+/** ソース 1 つの違反。file は絶対パス。読み込んでよいのは、`allowed` の中のファイルだけ。 */
+function violations(file: string, source: string, allowed: readonly string[] = [ENGINE]): string[] {
   const code = stripComments(source);
   const imported = [...code.matchAll(/(?<!['"])\b(?:from|import)\s*(['"])([^'"]+)\1/g)].map((match) => match[2] ?? '');
-  const outside = imported.filter((name) => !name.startsWith('.') || relative(ENGINE, resolve(dirname(file), name)).split(sep)[0] === '..');
+  const isInside = (name: string): boolean => allowed.some((root) => relative(root, resolve(dirname(file), name)).split(sep)[0] !== '..');
+  const outside = imported.filter((name) => !name.startsWith('.') || !isInside(name));
   return [...outside.map((name) => `import ${name}`), ...(code.match(FORBIDDEN) ?? [])];
 }
 
+const filesIn = (root: string): string[] =>
+  readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter((name) => /\.tsx?$/.test(name))
+    .map((name) => join(root, name));
+
 describe('エンジンの境界（ENG-01・ENG-02）', () => {
-  const files = readdirSync(ENGINE, { recursive: true, encoding: 'utf8' })
-    .filter((name) => name.endsWith('.ts'))
-    .map((name) => join(ENGINE, name));
+  const files = filesIn(ENGINE);
 
   it('エンジンのファイルを見つけている', () => {
     expect(files).toContain(join(ENGINE, 'definition', 'parse.ts'));
@@ -47,5 +55,25 @@ describe('エンジンの境界（ENG-01・ENG-02）', () => {
     expect(violations(file, `const { random } = Math; const a = Math .random(); const b = random();`)).toEqual(['random', 'random', 'random']);
     expect(violations(file, `const page = await fetch(url);`)).toEqual(['fetch']);
     expect(violations(file, `import { a } from '../units'; // window は使わない`)).toEqual([]);
+  });
+});
+
+describe('見本・文・画面のモデルの境界（5.2）', () => {
+  /** 読み込んでよいフォルダー。どれも、React と DOM と時計を使わない */
+  const ALLOWED = [
+    [SAMPLES, [ENGINE, SAMPLES]],
+    [TEXT, [ENGINE, SAMPLES, TEXT]],
+    [MODEL, [ENGINE, SAMPLES, MODEL]],
+  ] as const;
+
+  it.each(ALLOWED.flatMap(([root, allowed]) => filesIn(root).map((file) => [relative(folder(''), file), file, allowed] as const)))('%s', (_, file, allowed) => {
+    expect(violations(file, readFileSync(file, 'utf8'), allowed)).toEqual([]);
+  });
+
+  it('ファイルを見つけていて、違反を見つけられる', () => {
+    for (const [root] of ALLOWED) expect(filesIn(root).length).toBeGreaterThan(0);
+    const file = join(MODEL, 'x.ts');
+    expect(violations(file, `import { useState } from 'react'; import '../panels/Panel'; import { a } from './reel';`, [ENGINE, MODEL])).toEqual(['import react', 'import ../panels/Panel']);
+    expect(violations(file, `const now = performance.now();`, [ENGINE, MODEL])).toEqual(['performance']);
   });
 });

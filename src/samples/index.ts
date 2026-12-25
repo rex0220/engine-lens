@@ -1,3 +1,4 @@
+import { type Engine, parseEngine } from '../engine';
 import balancer1 from './balancer-1.json';
 import earlySpark1 from './early-spark-1.json';
 import idle1 from './idle-1.json';
@@ -16,3 +17,11 @@ export const SAMPLES = Object.freeze({
   'balancer-1': balancer1,
 });
 export type SampleId = keyof typeof SAMPLES;
+export const SAMPLE_IDS = Object.freeze(Object.keys(SAMPLES) as SampleId[]);
+
+/** 見本のエンジン。 */
+export function sampleEngine(id: SampleId): Engine {
+  const result = parseEngine(SAMPLES[id]);
+  if (!result.ok) throw new Error(`見本 ${id} が検査を通りません: ${JSON.stringify(result.diagnostics)}`);
+  return result.engine;
+}

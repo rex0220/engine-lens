@@ -4,6 +4,7 @@
 export type * from './definition/types';
 export { FORMAT, parseEngine, type ParseResult, VERSION } from './definition/parse';
 export type { Engine } from './definition/compile';
+export { valveAreaAt } from './gas';
 export { type ChamberState, initialState, type State, withControls } from './state';
 export { advance, type Advance, type Balance, type EngineEvent, type EventKind, type FailureReason, type Point, type Residual } from './section';
 export { inspect, type Reading, type Stroke } from './inspect';
