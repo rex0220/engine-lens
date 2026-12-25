@@ -25,6 +25,7 @@ describe('行程ごとの収支（GEN-04、AD-23）', () => {
     expect(accountsOf(engine, sections).map(named)).toEqual([
       'intake 0.0 180.0', 'compression 180.0 360.0', 'expansion 360.0 540.0', 'exhaust 540.0 720.0', 'intake 0.0 30.0',
     ]);
+    expect(accountsOf(engine, sections).map(({ count }) => count)).toEqual([12, 12, 12, 12, 2]);
     expect(accountsOf(engine, [])).toEqual([]);
   });
 

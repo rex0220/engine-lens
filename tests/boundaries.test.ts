@@ -64,8 +64,8 @@ describe('見本・解説・文・画面のモデルの境界（5.2）', () => {
   const ALLOWED = [
     [SAMPLES, [ENGINE, SAMPLES]],
     [EXPLAIN, [ENGINE, EXPLAIN]],
-    [TEXT, [ENGINE, SAMPLES, TEXT]],
-    [MODEL, [ENGINE, SAMPLES, MODEL]],
+    [TEXT, [ENGINE, SAMPLES, EXPLAIN, TEXT]],
+    [MODEL, [ENGINE, SAMPLES, EXPLAIN, MODEL]],
   ] as const;
 
   it.each(ALLOWED.flatMap(([root, allowed]) => filesIn(root).map((file) => [relative(folder(''), file), file, allowed] as const)))('%s', (_, file, allowed) => {

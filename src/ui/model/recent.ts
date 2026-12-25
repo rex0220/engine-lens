@@ -1,8 +1,9 @@
-import { type Balance, CYCLE, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeAt, trace } from '../../engine';
+import { CYCLE, type Engine, type HistoryRecord, inspect, type Point, type State, type Stroke, strokeAt, trace } from '../../engine';
+import type { Passage } from '../../explain';
 import type { Player } from './player';
 import { travelled } from './reel';
 
-// 直近の区間の、途中の値（docs/architecture.md 5.8）。波形・PV 線図・値の欄で使う。
+// 直近の区間の、途中の値（docs/architecture.md 5.8）。波形・PV 線図・値の欄・解説で使う。
 // いまの記録から 1,440° さかのぼるぶんだけを持ち、範囲から外れたら捨てる。
 
 /** 途中の 1 点の、図に描く値。SI 単位で、回転数だけ rpm。 */
@@ -20,10 +21,9 @@ export interface Sample {
 }
 
 /** 1 区間と、その途中の値。 */
-export interface Section {
-  readonly from: State;
-  readonly next: State;
-  readonly balance: Balance;
+export interface Section extends Passage {
+  /** 終わりの記録の番号 */
+  readonly position: number;
   /** 区間のあるサイクル。区間は 0° をまたがないので、1 つに決まる */
   readonly cycle: number;
   readonly stroke: Stroke;
@@ -49,14 +49,34 @@ export function sampleOf(engine: Engine, cycle: number, state: State, elapsed: n
   return { elapsed, angle: (state.cycle - cycle) * CYCLE + state.angle, volume, pressure, temperature, speed: rpm, torque: torque.net };
 }
 
-function sectionFrom(engine: Engine, from: State): Section {
+/** 区間の中の燃焼。燃え終わった後の状態には残らないので、燃えている点から取る（1B-09）。 */
+function burnIn(engine: Engine, points: readonly Point[]): Passage['burn'] {
+  for (const { state } of points) {
+    const { burn } = state.chambers[0];
+    if (burn !== null) return { duration: burn.duration, isReal: inspect(engine, state).burning };
+  }
+  return null;
+}
+
+function sectionFrom(engine: Engine, from: State, position: number): Section {
   const traced = trace(engine, from);
   if (traced === null) throw new Error('記録にある区間を、計算し直せません');
-  const { next, balance, points } = traced;
+  const { next, balance, events, points, highestPressure } = traced;
   const cycle = Math.min(from.cycle, next.cycle);
   const samples = points.map(({ state, elapsed }) => sampleOf(engine, cycle, state, elapsed));
   const [first, last] = [samples[0], samples.at(-1)];
-  return { from, next, balance, cycle, stroke: strokeAt(((first?.angle ?? 0) + (last?.angle ?? 0)) / 2), samples };
+  return {
+    position,
+    from,
+    next,
+    balance,
+    events,
+    highestPressure,
+    burn: burnIn(engine, points),
+    cycle,
+    stroke: strokeAt(((first?.angle ?? 0) + (last?.angle ?? 0)) / 2),
+    samples,
+  };
 }
 
 const NOTHING: Span = Object.freeze({ near: [], far: [] });
@@ -81,7 +101,7 @@ export function createRecent(history: Pick<Player, 'engine' | 'oldest' | 'record
         if (cause.type !== 'section') continue;
         const { state: from } = history.recordAt(at - 1);
         const before = kept.get(at);
-        const section = before?.from === from ? before : sectionFrom(engine, from);
+        const section = before?.from === from ? before : sectionFrom(engine, from, at);
         used.set(at, section);
         (sum < CYCLE ? near : far).push(section);
         sum += travelled(from, state);

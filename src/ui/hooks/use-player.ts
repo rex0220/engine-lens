@@ -3,6 +3,7 @@ import type { Engine } from '../../engine';
 import { createPlayer, type Player } from '../model/player';
 import { createRecent, type Recent } from '../model/recent';
 import type { Shown } from '../model/reel';
+import { createTeller, type Teller } from '../model/teller';
 
 // ブラウザーの描画の時刻と、再生（model/player.ts）をつなぐ（docs/architecture.md 5.5）。
 // 図は描画のたびに、文字と数字は毎秒 10 回まで描き直す。時刻を読むのは、このファイルだけ。
@@ -18,6 +19,8 @@ export interface PlayerHandle {
   readonly player: Player;
   /** 直近の区間の、途中の値。図と値の欄で、同じものを使う */
   readonly recent: Recent;
+  /** 解説 */
+  readonly teller: Teller;
   /** 操作する。動きが始まれば、描画のたびに進める */
   readonly act: (change: (player: Player) => void) => void;
   /** 別のエンジンで、始めからやり直す。速さは保つ */
@@ -26,10 +29,13 @@ export interface PlayerHandle {
   readonly watch: (tell: () => void) => () => void;
 }
 
-const begin = (player: Player): Pick<PlayerHandle, 'player' | 'recent'> => ({ player, recent: createRecent(player) });
+function begin(player: Player): Pick<PlayerHandle, 'player' | 'recent' | 'teller'> {
+  const recent = createRecent(player);
+  return { player, recent, teller: createTeller(player, recent) };
+}
 
 export function usePlayer(first: () => Engine): PlayerHandle {
-  const [{ player, recent }, setPlaying] = useState(() => begin(createPlayer(first())));
+  const [{ player, recent, teller }, setPlaying] = useState(() => begin(createPlayer(first())));
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const watchers = useRef(new Set<() => void>());
   /** 予約した描画の番号。替わっていたら、前の描画は何もしない */
@@ -48,6 +54,7 @@ export function usePlayer(first: () => Engine): PlayerHandle {
       const gap = Math.min(Math.max(now - before, 0), LONGEST_GAP);
       before = Math.max(now, before);
       player.advance(gap / 1000, () => performance.now() < deadline);
+      teller.advance(gap / 1000);
       for (const tell of watchers.current) tell();
       isBooked.current = player.isBusy;
       if (!isBooked.current || now - written >= REFRESH_INTERVAL) {
@@ -57,16 +64,17 @@ export function usePlayer(first: () => Engine): PlayerHandle {
       if (isBooked.current) requestAnimationFrame(draw);
     };
     requestAnimationFrame(draw);
-  }, [player]);
+  }, [player, teller]);
 
   const act = useCallback<PlayerHandle['act']>(
     (change) => {
       change(player);
+      teller.advance(0);
       for (const tell of watchers.current) tell();
       refresh();
       start();
     },
-    [player, start],
+    [player, teller, start],
   );
 
   const open = useCallback(
@@ -101,7 +109,7 @@ export function usePlayer(first: () => Engine): PlayerHandle {
     return () => calm.removeEventListener('change', apply);
   }, [act]);
 
-  return { player, recent, act, open, watch };
+  return { player, recent, teller, act, open, watch };
 }
 
 /** 図に見せる瞬間。変わるたびに、呼んだ部品だけを描き直す。 */

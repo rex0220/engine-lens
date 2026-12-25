@@ -1,11 +1,54 @@
-import type { Halt, Stroke } from '../engine';
+import type { Controls, EventKind, FailureReason, Stroke } from '../engine';
+import type { Cost, Gain, Milestone, Passing } from '../explain';
 import type { SampleId } from '../samples';
 import type { Quantity } from './format';
+import type { AccountWords, SectionWords, StrokeWords } from './story';
 
-// 画面の文（docs/architecture.md 5.9）。英語の辞書は、これと同じ形で足す（5.15 の 4）。
+// 画面の文（docs/architecture.md 5.9）。en.ts は、これと同じ形にする。
 // 数値は、書き方をそろえるため、文字にしてから渡す。
 
+const STROKES: Readonly<Record<Stroke, string>> = { intake: '吸気', compression: '圧縮', expansion: '膨張', exhaust: '排気' };
+const strokeName = ({ stroke, isBackward }: StrokeWords): string => `${isBackward ? '逆向きの' : ''}${STROKES[stroke]}行程`;
+const COSTS: Readonly<Record<Cost, string>> = {
+  compress: 'ガスを押し縮めるのに',
+  'push-out': 'ガスを押し出すのに',
+  'push-against': '大気圧より高いガスを押すのに',
+  stretch: '大気圧より低いガスを引き伸ばすのに',
+  'draw-in': 'ガスを吸い込むのに',
+  pull: '大気圧より低いガスを引くのに',
+};
+const GAINS: Readonly<Record<Gain, string>> = { expand: 'ガスが膨らんで押したぶんの', atmosphere: '大気圧に押されたぶんの' };
+
+/** 数字で始まる語だけ、両側に空白を置く */
+const spaced = (word: string): string => (/^[-\d]/.test(word) ? ` ${word} ` : word);
+
+/** 行程の収支。速さが 0 になったときは、「無くなりました」で終える */
+function account({ extent, isPrevious, start, end, before, after, gas, resistance, ...words }: AccountWords): string {
+  const name = `${isPrevious ? '1 つ前の' : ''}${strokeName(words)}`;
+  const since = extent === 'part' ? `${start} で` : `${name}の初めに`;
+  const scope = { whole: `${name}では、`, 'so-far': `${name}の初めからここまでに、`, part: `${start} から ${end} までに、` }[extent];
+  const isGain = gas.type === 'gain';
+  const amount = `${gas.isNet ? '差し引き' : ''} ${gas.amount}`;
+  const taken = isGain ? `${GAINS[gas.way]}${amount} を受け取り、` : `${COSTS[gas.way]}${amount}、`;
+  const spent = `${taken}摩擦と負荷に ${resistance} 使い、`;
+  if (before === null) return `${isPrevious ? `${name}では、` : ''}速さ 0 から、${spent}${after === null ? 'また速さが 0 に' : `勢いは ${after} に`}なりました。`;
+  if (after !== null) return `${scope}${spent}勢いは ${before} から ${after} になりました。`;
+  return `${since} ${before} あった勢いは、${isGain ? `${GAINS[gas.way]}${amount} を足しても、` : taken}摩擦と負荷に ${resistance} 使われて、無くなりました。`;
+}
+
+function section({ cycle, start, end, isBackward, isBurning, ending, stroke }: SectionWords): string {
+  const name = `${cycle}の${STROKES[stroke]}行程`;
+  const range = `（${start} → ${end}）`;
+  if (ending === 'stopped') return `${name}${isBackward ? 'の角度' : ''}で停止${range}`;
+  if (ending === 'reversed') return `${name}${isBackward ? 'の角度で、正転に戻る' : 'で逆転'}${range}`;
+  if (isBackward) return `${name}の角度を、${isBurning ? '燃えながら' : ''}逆向きに${range}`;
+  return `${name}${isBurning ? '・燃焼中' : ''}${range}`;
+}
+
 export const ja = {
+  /** 文と文の間に置くもの */
+  gap: '',
+  language: '言語',
   title: 'Engine Lens',
   /** まだ作っていない欄に出す（5.6）。v1.0.0 には残さない */
   notYet: 'この欄は、まだ作っていません。',
@@ -17,7 +60,7 @@ export const ja = {
     'early-spark-1': '早すぎる点火',
     'balancer-1': 'バランサーの有無',
   } satisfies Record<SampleId, string>,
-  strokes: { intake: '吸気', compression: '圧縮', expansion: '膨張', exhaust: '排気' } satisfies Record<Stroke, string>,
+  strokes: STROKES,
   burning: '燃焼中',
   controls: {
     title: '操作',
@@ -47,11 +90,100 @@ export const ja = {
   story: {
     title: '解説',
     skipping: (done: number, whole: number) => `まとめて進めています: ${done} / ${whole} サイクル`,
-    halts: {
-      stopped: '止まっています。ガスがクランクを回す力が、摩擦と負荷を越えません。',
+    /** 何サイクル目か。`before` は、始めた所より前へ逆転したとき */
+    cycle: { nth: (count: string) => `${count} サイクル目`, before: (count: string) => `始めた所より ${count} サイクル前` },
+    headline: {
+      start: (angle: string) => `始まり（${angle}）`,
+      opened: (angle: string) => `共有 URL で開いた状態（${angle}）`,
+      oldest: (angle: string) => `残っている、いちばん古い記録（${angle}）`,
+      control: (cycle: string, angle: string) => `${cycle}の ${angle} で操作`,
+      section,
+      stroke: (cycle: string, words: StrokeWords) => `${cycle}の${STROKES[words.stroke]}行程${words.isBackward ? 'の角度を、逆向きに' : ''}`,
+    },
+    failed: {
       'step-limit': '動きがごくゆっくりになり、決めた回数では計算しきれないので、ここで止めました。',
       'out-of-range': '回転数か状態の値が、この計算で扱える範囲を超えたので、ここで止めました。',
-    } satisfies Record<Halt, string>,
+    } satisfies Record<FailureReason, string>,
+    held: (gas: string, limit: string) => `止まっています。ガスがクランクを回すトルクは ${gas} で、摩擦と負荷で支えられる ${limit} を越えません。`,
+    account,
+    partial: '行程の全体は、「Reset」で始めから動かすと見られます。途中で操作していれば、同じ動きにはなりません。',
+    only: 'これは、直前の区間だけの収支です。',
+    ignition: {
+      off: '点火は切ってあります。',
+      before: '点火の前です。',
+      after: (angle: string | null, highest: string) => `${angle === null ? '' : `${angle} での`}点火の後です。圧力は ${highest} まで上がりました。`,
+    },
+    worst: (words: StrokeWords, ago: string, among: string, before: string, lost: string | null) =>
+      `直近の ${among} つの行程で、いちばん勢いを失ったのは、${ago} つ前の${strokeName(words)}です。${before} ${lost === null ? 'を、すべて' : `のうち、${lost} を`}失いました。`,
+    changed: {
+      names: { throttle: '絞り', load: '負荷', advance: '進角', spark: '点火' } satisfies Record<keyof Controls, string>,
+      spark: { on: 'オン', off: 'オフ' },
+      one: (name: string, from: string | null, to: string) => `${name}を${from === null ? '' : `${spaced(from)}から`}${spaced(to)}に`,
+      all: (changes: readonly string[]) => `${changes.join('、')}変えました。時間は進んでいません。`,
+    },
+    spark: (angle: string, duration: string | null) => (duration === null ? `${angle} で点火しましたが、燃える燃料がほとんどありません。` : `${angle} で点火しました。${duration} かけて燃えます。`),
+    burnt: (angle: string, duration: string) => `${angle} で燃え終わりました。点火から ${duration} です。`,
+    passed: {
+      'top-dead-center': (angle: string) => `${angle} で上死点に着きました。`,
+      'bottom-dead-center': (angle: string) => `${angle} で下死点に着きました。`,
+      'intake-open': (angle: string) => `${angle} で吸気弁が開きました。`,
+      'intake-close': (angle: string) => `${angle} で吸気弁が閉じました。`,
+      'exhaust-open': (angle: string) => `${angle} で排気弁が開きました。`,
+      'exhaust-close': (angle: string) => `${angle} で排気弁が閉じました。`,
+    } satisfies Record<Passing, (angle: string) => string>,
+    pressure: {
+      doing: {
+        compress: (gas: string) => `${gas}を押し縮め`,
+        'push-out': (gas: string) => `${gas}を押し出し`,
+        'push-against': (gas: string) => `大気圧より高い${gas}を押し`,
+        stretch: (gas: string) => `大気圧より低い${gas}を引き伸ばし`,
+        'draw-in': (gas: string) => `${gas}を吸い込み`,
+        pull: (gas: string) => `大気圧より低い${gas}を引き`,
+        expand: (gas: string) => `${gas}が膨らんで押し`,
+        atmosphere: () => '大気圧に押され',
+      } satisfies Record<Cost | Gain, (gas: string) => string>,
+      gas: 'ガス',
+      burningGas: '燃えているガス',
+      up: (doing: string, from: string, to: string) => `${doing}、圧力は ${from} から ${to} に上がりました。`,
+      down: (doing: string, from: string, to: string) => `${doing}、圧力は ${from} から ${to} に下がりました。`,
+      same: (doing: string, at: string) => `${doing}、圧力はほぼ ${at} のままでした。`,
+    },
+    torque: {
+      'far-above': (gas: string, resistance: string) => `いま、ガスは回る向きに ${gas} で押し、摩擦と負荷の ${resistance} を大きく上回ります。`,
+      above: (gas: string, resistance: string) => `いま、ガスは回る向きに ${gas} で押し、摩擦と負荷の ${resistance} を上回ります。`,
+      even: (gas: string) => `いま、ガスが回る向きに押す ${gas} は、摩擦と負荷に、ほぼ釣り合っています。`,
+      below: (gas: string, resistance: string) => `いま、ガスは回る向きに ${gas} で押していますが、摩擦と負荷の ${resistance} に足りません。`,
+      against: (gas: string, resistance: string) => `いま、ガスは回る向きと逆に ${gas} で押し、摩擦と負荷の ${resistance} とともに、回転を妨げています。`,
+      none: (_: string, resistance: string) => `いま、ガスのトルクはほぼ 0 で、摩擦と負荷の ${resistance} が、回転を妨げています。`,
+      net: (net: string, isBackward: boolean) => `正味トルクは ${net}${isBackward ? '（負が逆向き）' : ' '}です。`,
+    },
+    energy: {
+      gained: (angle: string, amount: string, after: string) => `この ${angle} で、はずみ車は ${amount} 受け取り、勢いは ${after} になりました。`,
+      paid: (angle: string, amount: string, after: string) => `この ${angle} で、はずみ車は ${amount} 払い、勢いは ${after} になりました。`,
+    },
+    standing: (speed: string, energy: string) => `回転数は ${speed}、勢い（運動エネルギー）は ${energy} です。`,
+    guide: '「Step ▶」を押すと、クランクが 15° 進みます。',
+    latest: {
+      spark: (cycle: string, angle: string) => `直近の点火は、${cycle}の ${angle} です。`,
+      reversed: (cycle: string, angle: string) => `直近の逆転は、${cycle}の ${angle} です。`,
+      stopped: (cycle: string, angle: string) => `直近に止まったのは、${cycle}の ${angle} です。`,
+    } satisfies Record<Milestone, (cycle: string, angle: string) => string>,
+    firstStroke: '始めてから、1 つ目の行程です。',
+    less: (amount: string) => `${amount} 未満`,
+    events: (list: readonly string[]) => `できごと: ${list.join('、')}`,
+    event: (angle: string, name: string) => `${angle} ${name}`,
+    eventNames: {
+      'top-dead-center': '上死点',
+      'bottom-dead-center': '下死点',
+      'intake-open': '吸気弁が開く',
+      'intake-close': '吸気弁が閉じる',
+      'exhaust-open': '排気弁が開く',
+      'exhaust-close': '排気弁が閉じる',
+      spark: '点火',
+      'burn-end': '燃え終わり',
+      reversed: '逆転',
+      stopped: '停止',
+    } satisfies Record<EventKind, string>,
   },
   figures: {
     title: '大きく見る図',
@@ -64,6 +196,8 @@ export const ja = {
     quantities: { torque: '正味トルク', pressure: '圧力', temperature: '温度', speed: '回転数' } satisfies Partial<Record<Quantity, string>>,
     withUnit: (name: string, unit: string) => `${name}（${unit}）`,
     marks: { intake: '吸気弁', exhaust: '排気弁', spark: '点火' },
+    /** 狭い図で使う、行程の名前 */
+    shortStrokes: STROKES,
     note: '濃い線は直近の 720°、薄い線はその前の 720°。',
     torqueNote: '緑は正転の向きに、赤は逆の向きに回すトルクです。',
   },

@@ -7,7 +7,7 @@ import type { Wave } from '../model/look';
 import { areaOf, lineOf, partOf, strandsOf, ticksOf } from '../model/plot';
 import { type Sample, sampleOf, type Span } from '../model/recent';
 import type { Shown } from '../model/reel';
-import { type Area, Chart, FONT, gutterFor, Here, isPlain, Levels, rowsIn, scale } from './chart';
+import { type Area, Chart, FONT, gutterFor, Here, isPlain, Levels, rowsIn, scale, widthOf } from './chart';
 import { GAS } from './Cutaway';
 
 /** 縦の目盛りの幅の下限（画面に出す単位） */
@@ -19,6 +19,8 @@ const LANE = 14;
 /** 行程の区切りと名前、角度の目盛り。 */
 function Strokes({ area: { left, right, top, bottom }, x, isPlain: plain, text }: { readonly area: Area; readonly x: (angle: number) => number; readonly isPlain: boolean; readonly text: Text }) {
   const width = (right - left) / 4;
+  // 名前が 1 行程の幅に入らなければ、短くする
+  const names = STROKE_NAMES.every((name) => widthOf(text.strokes[name]) < width) ? text.strokes : text.wave.shortStrokes;
   const marks = [0, 180, 360, 540, 720].filter((angle) => width > 36 || angle % 360 === 0);
   return (
     <>
@@ -27,7 +29,7 @@ function Strokes({ area: { left, right, top, bottom }, x, isPlain: plain, text }
           <rect x={x(i * 180)} y={top} width={width} height={bottom - top} fill={GAS[name]} opacity={i % 2 === 0 ? 0.1 : 0.05} />
           {plain ? null : (
             <text x={x(i * 180 + 90)} y={bottom + FONT + 2} textAnchor="middle">
-              {text.strokes[name]}
+              {names[name]}
             </text>
           )}
         </g>
@@ -69,14 +71,16 @@ function Marks({ engine: { definition }, controls: { advance, spark }, area: { l
 }
 
 /** 目盛りと、値を画面の場所に直す決まり。`lone` は、まだ区間が無いときの、1 点だけの状態 */
-function planOf(engine: Engine, span: Span, wave: Wave, lone: State | null, { width, height }: Size, plain: boolean) {
+function planOf(engine: Engine, span: Span, wave: Wave, lone: State | null, { width, height }: Size, plain: boolean, text: Text) {
   const { convert } = UNITS[wave];
   const samples = lone === null ? [...span.far, ...span.near].flatMap((section) => section.samples) : [sampleOf(engine, lone.cycle, lone, 0)];
   const values = samples.map((sample) => convert(sample[wave]));
   if (wave === 'torque') values.push(0);
   const [top, bottom] = [plain ? 7 : 3 * LANE + 14, height - (plain ? 17 : 31)];
   const ticks = ticksOf(Math.min(...values), Math.max(...values), rowsIn(bottom - top), LEAST_SPAN[wave]);
-  const area: Area = { left: Math.max(gutterFor(ticks), plain ? 0 : 46), right: width - 8, top, bottom };
+  // 左の欄には、目盛りの数のほかに、上の帯の名前（弁と火花）も入る
+  const names = plain ? 0 : Math.max(...Object.values(text.wave.marks).map(widthOf)) + 7;
+  const area: Area = { left: Math.max(gutterFor(ticks), names), right: width - 8, top, bottom };
   const [x, y] = [scale(0, CYCLE, area.left, area.right), scale(ticks.low, ticks.high, bottom, top)];
   const draw = (samples: readonly Sample[]) => {
     const across = ({ angle }: Sample): number => x(angle);
@@ -105,7 +109,7 @@ export function WaveChart({ engine, shown: { state, elapsed }, span, wave, size,
   const lone = last === undefined ? state : null;
   const plain = isPlain(size, isSmall);
   // いま見せている区間のほかは、区間が替わるまで変わらない
-  const { area, ticks, x, y, draw, past, far } = useMemo(() => planOf(engine, span, wave, lone, size, plain), [engine, span, wave, lone, size, plain]);
+  const { area, ticks, x, y, draw, past, far } = useMemo(() => planOf(engine, span, wave, lone, size, plain, text), [engine, span, wave, lone, size, plain, text]);
   const lines = last === undefined ? past : [...past, draw(partOf(last, elapsed, now).samples)];
   const here = { x: x(now.angle), y: y(UNITS[wave].convert(now[wave])) };
   return (

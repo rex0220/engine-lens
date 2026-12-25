@@ -4,6 +4,7 @@ import type { Text } from '../../text';
 import type { Size } from '../hooks/use-size';
 import { type Body, bodyOf, type Pose, poseOf, polar, type Vector } from '../model/cutaway';
 import type { Shown } from '../model/reel';
+import { FONT, widthOf } from './chart';
 
 /** 描く範囲の幅の下限（mm）。狭いところでは、縦のほうを余らせる */
 const LEAST_WIDTH = 280;
@@ -14,6 +15,10 @@ const SPREAD = 65;
 /** 回る向きの矢印の、半径と、両端の角度 */
 const ARROW = { radius: 66, from: 100, to: 150 } as const;
 const SHAFT: Vector = [-92, 0];
+/** 燃焼室の横に書く、ガスの名前の左の端（mm） */
+const NAME = 68;
+/** 太字の幅の、ふつうの字に対する割合の見積もり */
+const BOLD = 1.08;
 
 /** 行程の色 */
 export const GAS: Readonly<Record<Stroke, string>> = {
@@ -103,16 +108,19 @@ interface CutawayProps {
 }
 
 /** いまのガスの名前。行程か、燃えていれば「燃焼中」 */
-export const gasName = (engine: Engine, state: State, text: Text): string => (state.chambers[0].burn === null ? text.strokes[inspect(engine, state).stroke] : text.burning);
+export function gasName(engine: Engine, state: State, text: Text): string {
+  const { stroke, burning } = inspect(engine, state);
+  return burning ? text.burning : text.strokes[stroke];
+}
 
 /** 断面図（UI-03）。 */
 export function Cutaway({ engine, shown: { state, events }, size, isSmall, text }: CutawayProps) {
   const t = text.cutaway;
   const body = bodyOf(engine);
   const pose = poseOf(engine, state);
-  const { stroke, stopped } = inspect(engine, state);
-  const { fired, burn } = state.chambers[0];
-  const color = burn === null ? GAS[stroke] : 'var(--color-burning)';
+  const { stroke, stopped, burning } = inspect(engine, state);
+  const { fired } = state.chambers[0];
+  const color = burning ? 'var(--color-burning)' : GAS[stroke];
   const gas = gasName(engine, state, text);
   const { head } = body;
 
@@ -120,7 +128,10 @@ export function Cutaway({ engine, shown: { state, events }, size, isSmall, text 
   const width = Math.max(LEAST_WIDTH, (height * size.width) / size.height);
   /** 図の 1 mm が、画面の何ピクセルか */
   const scale = Math.min(size.width / width, size.height / height);
-  const font = Math.min(Math.max(11 * scale, 12), 16) / scale;
+  // どの行程の名前も入る大きさにする。行程が替わっても、大きさは変わらない
+  const longest = Math.max(...[...Object.values(text.strokes), text.burning].map(widthOf)) * BOLD;
+  const fitting = ((width / 2 - NAME) * scale * FONT) / longest;
+  const font = Math.max(Math.min(11 * scale, 16, fitting), 12) / scale;
   const turning = stopped ? t.stopped : state.omega === 0 ? t.still : state.omega < 0 ? t.reversed : null;
 
   return (
@@ -142,7 +153,7 @@ export function Cutaway({ engine, shown: { state, events }, size, isSmall, text 
       {isSmall ? null : (
         <g fontSize={font} className="fill-ink">
           <path d={`M30 ${head + Math.min((pose.crown - head) / 2, 20)}L58 ${head + 24}h6`} className="fill-none stroke-ink" strokeWidth={1} />
-          <text data-part="gas-name" x={68} y={head + 24 + font * 0.35} fontWeight={700}>
+          <text data-part="gas-name" x={NAME} y={head + 24 + font * 0.35} fontWeight={700}>
             {gas}
           </text>
           <g className="fill-muted">

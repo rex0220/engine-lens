@@ -110,6 +110,19 @@ export interface GasRates extends Gas {
   readonly wallHeat: number;
 }
 
+/** 点火しても、燃料がこれより薄ければ、燃えているとはしない。新しい混合気の濃さに対する割合 */
+const THINNEST = 0.01;
+
+/**
+ * 実際に燃えているか（設計書 3.7）。点火したときの燃料の濃さを、残りの燃料から逆算して決める。
+ * 燃える速さの式を積分すると、残りは exp(−5(t/D)³) 倍になる。
+ */
+export function isBurning(fuel: FuelProperties, gas: Gas, burn: Surroundings['burn']): boolean {
+  if (burn === null) return false;
+  const first = gas.fuel * Math.exp(5 * (burn.age / burn.duration) ** 3);
+  return first >= THINNEST * fuel.share * gas.mass;
+}
+
 /** 設計書 3.3 の、ガスの質量・エネルギー・燃料の式。 */
 export function gasRates(properties: GasProperties, fuel: FuelProperties, gas: Gas, around: Surroundings): GasRates {
   const { volume, volumeRate, wallArea, intakeArea, exhaustArea, burn } = around;

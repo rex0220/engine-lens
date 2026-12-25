@@ -27,7 +27,9 @@ export function signed(value: number, n: number): string {
 /** 角度。目盛りの上なら小数を書かない（375°、327.8°） */
 export const degrees = (angle: number): string => `${fixed(angle, Number.isInteger(angle) ? 0 : 1)}°`;
 export const speed = (rpm: number): string => `${fixed(rpm, 0)} rpm`;
-export const pressure = (pascals: number): string => `${fixed(UNITS.pressure.convert(pascals), 2)} MPa`;
+/** 単位を付けない圧力。「0.59 から 1.20 MPa」のように、2 つ並べるときに使う */
+export const barePressure = (pascals: number): string => fixed(UNITS.pressure.convert(pascals), 2);
+export const pressure = (pascals: number): string => `${barePressure(pascals)} MPa`;
 export const temperature = (kelvins: number): string => `${fixed(UNITS.temperature.convert(kelvins), 0)} ℃`;
 export const volume = (cubicMeters: number): string => `${fixed(UNITS.volume.convert(cubicMeters), 1)} cm³`;
 /** ガスと燃料の質量 */
@@ -39,5 +41,12 @@ export const tick = (value: number, step: number): string => fixed(value, Math.m
 export const torque = (newtonMeters: number): string => `${signed(newtonMeters, 1)} N·m`;
 /** 向きの無いトルク（負荷）。いらない小数は書かない */
 export const load = (newtonMeters: number): string => `${fixed(newtonMeters, Number.isInteger(newtonMeters) ? 0 : 1)} N·m`;
+/** 向きの無いトルク。大きさだけを比べるときに使う */
+export const strength = (newtonMeters: number): string => `${fixed(newtonMeters, 1)} N·m`;
+/** エネルギーの大きさ。小さい値は、桁を増やす */
+export const energy = (joules: number): string => `${fixed(joules, joules < 3 ? 2 : 1)} J`;
+/** 書ける、いちばん小さいエネルギー（J） */
+export const LEAST_ENERGY = 0.01;
+export const milliseconds = (seconds: number): string => `${fixed(seconds * 1000, 1)} ms`;
 /** 割合を % で書く */
 export const percent = (share: number, n: number): string => `${fixed(share * 100, n)}%`;

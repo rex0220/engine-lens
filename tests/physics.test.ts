@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { initialState, inspect } from '../src/engine';
+import { initialState, inspect, type State } from '../src/engine';
 import type { Engine } from '../src/engine/definition/compile';
 import { pistonAt } from '../src/engine/crank';
-import { AMBIENT, burnDuration, GASOLINE, gasRates, inSeries, massFlow, pressureOf, type Surroundings, temperatureOf, valveAreaAt, WORKING_GAS } from '../src/engine/gas';
+import { AMBIENT, burnDuration, GASOLINE, gasRates, inSeries, isBurning, massFlow, pressureOf, type Surroundings, temperatureOf, valveAreaAt, WORKING_GAS } from '../src/engine/gas';
 import { type Moment, rateOf } from '../src/engine/motion';
 import { advance } from '../src/engine/section';
 import { gasTorque, kineticEnergy } from '../src/engine/state';
@@ -197,6 +197,33 @@ describe('燃焼（PHY-03）', () => {
     const { state, events } = run(engine, off, ({ angle }) => angle === 480);
     expect(events.map(({ kind }) => kind)).not.toContain('spark');
     expect(state.chambers[0].fuel).toBe(run(engine, off, ({ angle }) => angle === 225).state.chambers[0].fuel);
+  });
+
+  it('燃えている間だけ「燃えている」とする。燃える燃料がほとんど無ければ、点火しても燃えていない（UI-03、GEN-04）', () => {
+    const during = (from: State): boolean[] => {
+      const seen: boolean[] = [];
+      for (let state = from; state.chambers[0].burn !== null; state = move(engine, state).next) seen.push(inspect(engine, state).burning);
+      return seen;
+    };
+    const burning = lit();
+    const air = withState(burning, {}, { fuel: 0 });
+    expect(inspect(engine, initialState(engine)).burning).toBe(false);
+    for (const [from, isReal] of [[burning, true], [air, false]] as const) {
+      const seen = during(from);
+      expect([seen.length > 1, new Set(seen)]).toEqual([true, new Set([isReal])]);
+    }
+  });
+
+  it('燃える燃料があるかは、点火のときの濃さが新しい混合気の 1% 以上かで決める。燃え進んでも、答えは変わらない', () => {
+    const duration = 0.009;
+    for (const [share, isReal] of [[0.0101, true], [0.0099, false]] as const) {
+      const start = filled(1e6, 600, GASOLINE.share * share);
+      for (const part of [0, 0.5, 1]) {
+        const gas = part === 0 ? start : integrate(gasOnly({}, duration), start, duration * part, 200);
+        expect([part, isBurning(GASOLINE, gas, { age: duration * part, duration })]).toEqual([part, isReal]);
+        expect(isBurning(GASOLINE, gas, null)).toBe(false);
+      }
+    }
   });
 
   it('閉じた作動室では、逆転しても燃えた燃料は元に戻らない', () => {

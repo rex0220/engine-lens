@@ -37,6 +37,10 @@ interface Choice<T> {
   /** 重ねると出す説明 */
   readonly note?: string;
   readonly disabled?: boolean;
+  /** 読み上げの名前。省くと `label` */
+  readonly name?: string;
+  /** 読み上げの名前の言語 */
+  readonly lang?: string;
 }
 
 interface SegmentsProps<T> {
@@ -53,12 +57,14 @@ interface SegmentsProps<T> {
 export function Segments<T extends string | number>({ label, choices, current, onChoose, isCompact = false }: SegmentsProps<T>) {
   return (
     <div role="group" aria-label={label} className="flex max-w-full flex-wrap overflow-hidden rounded border border-line">
-      {choices.map(({ key, label: text, note, disabled = false }) => (
+      {choices.map(({ key, label: text, note, disabled = false, name, lang }) => (
         <button
           key={key}
           type="button"
           disabled={disabled}
           title={note}
+          aria-label={name}
+          lang={lang}
           aria-pressed={current === undefined ? undefined : key === current}
           onClick={() => onChoose(key)}
           className={`border-line px-2 ${isCompact ? 'text-[0.8125rem] leading-5.5' : 'py-1 text-sm'} font-semibold whitespace-nowrap not-first:border-l focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:text-faint ${

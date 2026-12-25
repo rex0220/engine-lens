@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { degrees, fixed, load, mass, percent, pressure, signed, speed, temperature, tick, time, torque, UNITS, volume } from '../src/text/format';
+import { barePressure, degrees, energy, fixed, load, mass, milliseconds, percent, pressure, signed, speed, strength, temperature, tick, time, torque, UNITS, volume } from '../src/text/format';
 
 describe('数の書き方（GEN-04、UI-05）', () => {
   it('桁をそろえ、3 桁ごとに区切り、「-0」と書かない', () => {
@@ -16,6 +16,11 @@ describe('数の書き方（GEN-04、UI-05）', () => {
     expect([load(0), load(2.5), load(12)]).toEqual(['0 N·m', '2.5 N·m', '12 N·m']);
     expect([percent(0.124, 1), percent(1.449, 0)]).toEqual(['12.4%', '145%']);
     expect([volume(3.3192e-5), mass(3.131e-4), mass(4.6e-6), time(1.3088938)]).toEqual(['33.2 cm³', '313.1 mg', '4.6 mg', '1.309 s']);
+  });
+
+  it('解説に書く、単位の無い圧力、向きの無いトルク、エネルギー、短い時間', () => {
+    expect([barePressure(101_325), strength(12.345), milliseconds(0.0065)]).toEqual(['0.10', '12.3 N·m', '6.5 ms']);
+    expect([energy(0.014), energy(2.994), energy(3), energy(1234.5)]).toEqual(['0.01 J', '2.99 J', '3.0 J', '1,234.5 J']);
   });
 
   it('図の軸の値も、同じ換算を使う', () => {

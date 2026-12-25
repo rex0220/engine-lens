@@ -25,6 +25,8 @@ export const scale = (low: number, high: number, from: number, to: number) => (v
 
 /** 縦の区切りの数。高さから決める */
 export const rowsIn = (height: number): number => Math.min(Math.max(Math.floor(height / 45), 4), 6);
+/** 文字の幅の見積もり（ピクセル）。漢字とかなは文字の大きさ、英字はその 6 割弱 */
+export const widthOf = (text: string): number => [...text].reduce((sum, letter) => sum + (letter > '\u2e80' ? FONT : FONT * 0.57), 0);
 /** 縦の目盛りの文字が入る、左の余白 */
 export const gutterFor = ({ values, step }: Ticks): number => Math.max(...values.map((value) => tick(value, step).length)) * LETTER + 8;
 

@@ -1,5 +1,5 @@
 import type { Engine } from './definition/compile';
-import { pressureOf, temperatureOf } from './gas';
+import { isBurning, pressureOf, temperatureOf } from './gas';
 import { gasTorque, isStopped, kineticEnergy, type State } from './state';
 import { RADIANS_PER_SECOND_PER_RPM } from './units';
 
@@ -28,6 +28,8 @@ export interface Reading {
   };
   readonly kineticEnergy: number;
   readonly stopped: boolean;
+  /** 燃えているか。点火しても、燃える燃料がほとんど無ければ偽 */
+  readonly burning: boolean;
 }
 
 /** いまの状態を読む。状態は変えない。 */
@@ -53,5 +55,6 @@ export function inspect(engine: Engine, state: State): Reading {
     }),
     kineticEnergy: kineticEnergy(engine, angle, omega),
     stopped,
+    burning: isBurning(engine.fuel, content, content.burn),
   });
 }

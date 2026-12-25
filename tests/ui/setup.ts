@@ -34,6 +34,8 @@ beforeEach(() => {
   Object.assign(clock, { now: 0, cost: 0 });
   frames = [];
   isCalm = false;
+  localStorage.clear();
+  vi.spyOn(navigator, 'language', 'get').mockReturnValue('ja-JP');
   vi.spyOn(performance, 'now').mockImplementation(() => (clock.now += clock.cost));
   vi.stubGlobal('requestAnimationFrame', (draw: FrameRequestCallback): number => frames.push(draw));
   vi.stubGlobal('matchMedia', (query: string) => ({

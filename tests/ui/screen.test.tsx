@@ -1,9 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { Halt } from '../../src/engine';
 import { SAMPLE_IDS, sampleEngine } from '../../src/samples';
-import { ja } from '../../src/text';
+import { TEXTS } from '../../src/text';
 import { createPlayer } from '../../src/ui/model/player';
+import { createRecent } from '../../src/ui/model/recent';
+import { createTeller } from '../../src/ui/model/teller';
 import { StoryPanel } from '../../src/ui/panels/StoryPanel';
 import { button, choose, figure, history, meter, part, pass, press, settle, show, slide, slider } from './page';
 import { frame, isBooked, setCalm, setCost } from './setup';
@@ -14,10 +15,10 @@ describe('画面の部品（UI-01・UI-02・UI-10）', () => {
   it('操作には、すべて名前と役割がある', () => {
     show();
     expect(screen.getAllByRole('button').map((each) => each.textContent)).toEqual([
-      '▶ Run', '◀ Step Back', 'Step ▶', '次の行程', 'ほかの操作', '10 サイクル', '100 サイクル', 'Reset', '1/10', '1/50', '1/200', '止まった', '逆転', '点火',
+      'JA', 'EN', '▶ Run', '◀ Step Back', 'Step ▶', '次の行程', 'ほかの操作', '10 サイクル', '100 サイクル', 'Reset', '1/10', '1/50', '1/200', '止まった', '逆転', '点火',
       '断面図', '波形', 'PV 線図', '値', '組み替え', '前と後', '振動',
     ]);
-    expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label'))).toEqual(['速さ', '直前へ', '大きく見る図', '値の欄']);
+    expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label'))).toEqual(['言語', '速さ', '直前へ', '大きく見る図', '値の欄']);
     expect(screen.getAllByRole('slider')).toEqual(['履歴', '絞り', '負荷', '進角'].map(slider));
     // 動いている間に読み上げが続かないように、知らせる場所は、進めないわけの 1 か所だけ
     expect(screen.getAllByRole('status')).toHaveLength(1);
@@ -131,16 +132,17 @@ describe('動かす（UI-02・UI-05）', () => {
       if (count > 200) throw new Error('止まりません');
       press('Step ▶');
     }
-    expect(screen.getByRole('status').textContent).toBe(ja.story.halts.stopped);
+    expect(screen.getByRole('status').textContent).toMatch(/^止まっています。ガスがクランクを回すトルクは 0\.6 N·m で、/);
     settle();
     expect(meter('回転数')).toBe('0 rpm');
     press('◀ Step Back');
     expect(screen.getByRole('status').textContent).toBe('');
   });
 
-  it.each(Object.entries(ja.story.halts))('進めないわけ（%s）を書く', (halt, words) => {
-    render(<StoryPanel player={{ ...createPlayer(sampleEngine('idle-1')), halt: halt as Halt }} text={ja} />);
-    expect(screen.getByRole('status').textContent).toBe(words);
+  it.each(['step-limit', 'out-of-range'] as const)('計算できないわけ（%s）を書く', (halt) => {
+    const player = { ...createPlayer(sampleEngine('idle-1')), halt };
+    render(<StoryPanel player={player} teller={createTeller(player, createRecent(player))} text={TEXTS.ja} />);
+    expect(screen.getByRole('status').textContent).toBe(TEXTS.ja.story.failed[halt]);
   });
 
   it('「直前へ」は、過去にあるものだけを押せる（UI-06）', () => {
@@ -236,6 +238,29 @@ describe('断面図（UI-03）', () => {
     }
     expect(seen).toEqual(['吸気', '圧縮', '燃焼中', '膨張', '排気']);
     expect(colors.size).toBe(5);
+  });
+
+  it('燃える燃料が無ければ、点火しても「燃焼中」と書かず、色も変えない（GEN-04）', () => {
+    show();
+    slide('絞り', 0);
+    slide('負荷', 0);
+    // 初めの混合気が燃えて、出ていくまで進める
+    for (let count = 0; count < 5; count += 1) {
+      press('次の行程');
+      settle();
+    }
+    const seen = new Set<string>();
+    const colors = new Set<string | null>();
+    let sparks = 0;
+    for (let count = 0; count < 48; count += 1) {
+      seen.add(gas()[0]);
+      colors.add(part('gas')!.getAttribute('fill'));
+      sparks += part('spark') === null ? 0 : 1;
+      press('Step ▶');
+      settle();
+    }
+    expect([sparks, [...seen].sort()]).toEqual([1, ['吸気', '圧縮', '膨張', '排気'].sort()]);
+    expect([colors.size, colors.has('var(--color-burning)')]).toEqual([4, false]);
   });
 
   it('火花の印は、点火した区間だけに、点火の角度から後に出る。記録の角度で止まっていても残る（1B-09）', () => {
