@@ -2,14 +2,14 @@
 
 Engine Lens は、エンジンをクランクの角度で 15° ずつ進めて・戻して、圧力・温度・トルクをのぞくブラウザー教材（MIT ライセンス）。隣の `../z80-lens`・`../watch-lens` の姉妹作で、道具と画面の流儀をならう。
 
-- **今の段階: Phase 0（エンジン）と Phase 1（画面）は完了し、2026-12-26 に v1.0.0 を公開した（`docs/architecture.md` 付録 C.15）。サイトは <https://rex0220.github.io/engine-lens/>。main に push すると、GitHub で x64 と arm64 の確かめが走り、通るとサイトが替わる（5.15）。公開した共有 URL は、後の版でも開けるようにする（SHR-01）。Phase 2 は、要件 0.9 の 11 章で合意した。2a 多気筒・2b 自然着火・2c 水素・2d ベルトの 4 段を、1 段ずつ、設計・合意・実装・レビュー・公開の順に進める（REL-03）。いまは 2a の設計。** 製品の画面は `src/ui/`（`npm run dev`）。`prototypes/` は使い捨ての試作。段階が進んだら、この行を直す（短く保つ）。
+- **今の段階: Phase 0（エンジン）と Phase 1（画面）は完了し、2026-12-26 に v1.0.0 を公開した（`docs/architecture.md` 付録 C.15）。サイトは <https://rex0220.github.io/engine-lens/>。main に push すると、GitHub で x64 と arm64 の確かめが走り、通るとサイトが替わる（5.15）。公開した共有 URL は、後の版でも開けるようにする（SHR-01）。Phase 2 は、要件の 11 章で合意した。2a 多気筒・2b 自然着火・2c 水素・2d ベルトの 4 段を、1 段ずつ、設計・合意・実装・レビュー・公開の順に進める（REL-03）。いまは 2a で、設計（設計書の 6 章）は合意済み、Codex の設計レビューの段階。実装はまだ始めない。** 製品の画面は `src/ui/`（`npm run dev`）。`prototypes/` は使い捨ての試作。段階が進んだら、この行を直す（短く保つ）。
 
 ## 文書
 
 | 文書 | 決めること |
 |---|---|
 | `docs/requirements.md` | **要件の正本**（ID: `PHY-04` など）。スコープは 2 章 |
-| `docs/architecture.md` | 設計と判断（`AD-`）、試作の記録（付録 A・C）、レビューの記録（付録 B） |
+| `docs/architecture.md` | 設計と判断（`AD-`）、試作の記録（付録 A・C・D）、レビューの記録（付録 B） |
 | `docs/codex-review-prompt.md` | Codex へのレビューの依頼文 |
 | `docs/engine-lens-plan.md` | 企画書（ベースライン。書き換えない） |
 
