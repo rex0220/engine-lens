@@ -38,7 +38,9 @@ const NOTCH = 15;
  * 気筒の角度。遅れ 0 なら、角度をそのまま返す。720 も、逆向きに 0° へ着く刻みの途中で出る、ごく小さい負の角度も直さない。
  * 720 を足すと、ピストンの式の丸めが変わり、仕事の最後の桁が製品と違うことがある（付録 D.1）
  */
-export const localOf = (angle, delay) => (delay === 0 ? angle : angle - delay + (angle < delay ? CYCLE : 0));
+export const localOf = (angle, delay) => (delay === 0 ? angle : angle < delay ? Math.min(angle - delay + CYCLE, BEFORE_CYCLE) : angle - delay);
+/** 720 より小さい、いちばん大きい数。位相のごく手前（1e-14° ほど）では、720 を足すと、丸めで 720 ちょうどになる（2aR-01） */
+const BEFORE_CYCLE = 719.9999999999999;
 
 export const gasTorque = ({ gas, chambers }, { angle, chambers: contents }) =>
   chambers.reduce((sum, { shapeAt, delay }, i) => {
