@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import type { SampleId } from '../../src/samples';
+import { type Language, TEXTS } from '../../src/text';
 import { App } from '../../src/ui/App';
 import { frame, isBooked } from './setup';
 
@@ -21,7 +22,7 @@ export function press(name: string): void {
 }
 export const slider = (name: string): HTMLInputElement => screen.getByRole<HTMLInputElement>('slider', { name });
 export const slide = (name: string, value: number): void => void fireEvent.change(slider(name), { target: { value: String(value) } });
-export const choose = (sample: SampleId): void => select(/^実験/, sample);
+export const choose = (sample: SampleId, language: Language = 'ja'): void => select(new RegExp(`^${TEXTS[language].sample}`), sample);
 /** 動きが終わるまで、描画を進める */
 export function settle(): void {
   for (let count = 0; isBooked(); count += 1) {
@@ -45,3 +46,28 @@ export const reason = (): string => within(region('解説')).getByRole('status')
 /** 欄 */
 export const region = (name: string): HTMLElement => screen.getByRole('region', { name });
 export const select = (name: string | RegExp, value: string): void => void fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });
+
+export const dialogOrNull = (): HTMLDialogElement | null => document.querySelector('dialog');
+export function dialog(): HTMLDialogElement {
+  const found = dialogOrNull();
+  if (found === null) throw new Error('案内が開いていません');
+  return found;
+}
+/** `?` を押す。クリックではボタンにフォーカスが移らないブラウザーと同じに、フォーカスは動かさない */
+export function openHelp(name = '使い方'): HTMLDialogElement {
+  press(name);
+  return dialog();
+}
+/** Esc。ブラウザーは cancel を出し、止められなければ閉じる */
+export function pressEscape(): void {
+  const element = dialog();
+  act(() => {
+    if (element.dispatchEvent(new Event('cancel', { cancelable: true }))) element.close();
+  });
+}
+/** 案内のほかの画面。自動で付く ID は、案内を開くと番号がずれるので、除く */
+export function background(): string {
+  const page = document.body.cloneNode(true) as HTMLElement;
+  page.querySelector('dialog')?.remove();
+  return page.innerHTML.replace(/_r_[0-9a-z]+_/g, 'id');
+}

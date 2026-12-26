@@ -59,11 +59,11 @@ export function CopyButton({ addressNow, tell, disabled, text, ref }: CopyButton
         className={`rounded border border-line px-1.5 py-0.5 text-[0.8125rem] leading-5 font-semibold whitespace-nowrap enabled:hover:bg-raised disabled:cursor-not-allowed disabled:text-faint ${isDone ? 'text-ok' : 'text-ink'}`}
       >
         {/* 狭い窓では、題名の行を 1 行に収めるため、印だけにする */}
-        <span className="flex h-5 items-center min-[30rem]:hidden">
+        <span className="flex h-5 items-center min-[32rem]:hidden">
           <Icon path={isDone ? CHECK : LINK} />
         </span>
         {/* 2 つの文字を重ねて、長いほうの幅にそろえる。替えても、隣がずれない */}
-        <span aria-hidden="true" className="grid text-center max-[30rem]:hidden">
+        <span aria-hidden="true" className="grid text-center max-[32rem]:hidden">
           <span className={`[grid-area:1/1] ${isDone ? 'invisible' : ''}`}>{t.copy}</span>
           <span className={`[grid-area:1/1] ${isDone ? '' : 'invisible'}`}>{t.copied}</span>
         </span>

@@ -16,7 +16,7 @@ describe('画面の部品（UI-01・UI-02・UI-10）', () => {
   it('操作には、すべて名前と役割がある', () => {
     show();
     expect(screen.getAllByRole('button').map((each) => each.textContent)).toEqual([
-      'URL をコピーコピーしました', 'JA', 'EN', '▶ Run', '◀ Step Back', 'Step ▶', '次の行程', 'ほかの操作', '10 サイクル', '100 サイクル', 'Reset', '1/10', '1/50', '1/200', '止まった', '逆転', '点火',
+      'URL をコピーコピーしました', 'JA', 'EN', '?', '▶ Run', '◀ Step Back', 'Step ▶', '次の行程', 'ほかの操作', '10 サイクル', '100 サイクル', 'Reset', '1/10', '1/50', '1/200', '止まった', '逆転', '点火',
       '断面図', '波形', 'PV 線図', '値', '組み替え', '前と後', '振動',
     ]);
     expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label'))).toEqual(['言語', '速さ', '直前へ', '大きく見る図', '値の欄']);

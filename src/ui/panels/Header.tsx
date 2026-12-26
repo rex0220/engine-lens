@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { SAMPLE_IDS, type SampleId } from '../../samples';
 import { type Language, LANGUAGES, type Text } from '../../text';
 import { Segments } from './Button';
+import { HelpButton } from './HelpButton';
 
 const LANGUAGE_CHOICES = (Object.keys(LANGUAGES) as Language[]).map((key) => ({ key, label: key.toUpperCase(), name: LANGUAGES[key], note: LANGUAGES[key], lang: key }));
 
@@ -15,11 +16,11 @@ interface HeaderProps {
   readonly children: ReactNode;
 }
 
-/** 題名と、実験（見本）と言語を選ぶ欄。 */
+/** 題名と、実験（見本）と言語を選ぶ欄と、使い方の案内。 */
 export function Header({ text, language, onLanguage, sample, onSample, children }: HeaderProps) {
   return (
-    <header className="flex flex-wrap items-center gap-x-3 gap-y-1 max-md:gap-x-2">
-      <h1 className="text-lg leading-7 font-bold whitespace-nowrap max-md:text-base">{text.title}</h1>
+    <header className="flex flex-wrap items-center gap-x-3 gap-y-1 max-md:gap-x-2 max-[32rem]:gap-x-1.5">
+      <h1 className="text-lg leading-7 font-bold whitespace-nowrap max-md:text-base max-[32rem]:text-[0.9375rem]">{text.title}</h1>
       {/* いちばん長い名前が入らなければ、次の行に送る。名前を切らないため（1D-06） */}
       <label className="flex min-w-0 items-center gap-1.5 text-sm text-muted">
         {/* 狭い窓では、題名と言語と 1 行に収めるため、読み上げだけに残す */}
@@ -36,9 +37,10 @@ export function Header({ text, language, onLanguage, sample, onSample, children 
           ))}
         </select>
       </label>
-      <div className="ml-auto flex shrink-0 items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-2 max-[32rem]:gap-1.5">
         {children}
-        <Segments label={text.language} current={language} choices={LANGUAGE_CHOICES} onChoose={onLanguage} isCompact />
+        <Segments label={text.language} current={language} choices={LANGUAGE_CHOICES} onChoose={onLanguage} isCompact isTight />
+        <HelpButton language={language} />
       </div>
     </header>
   );
