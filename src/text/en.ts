@@ -54,7 +54,7 @@ export const en: Text = {
     copied: 'Copied',
     manual: 'The URL could not be copied automatically. Select it here and copy it.',
     address: 'URL to copy',
-    tooFar: 'This state cannot be made into a URL. The time or the number of cycles since the start is beyond the range a URL can hold.',
+    tooFar: 'This state cannot be made into a URL. The time, the number of cycles, the temperature or another value is beyond the range a URL can hold.',
     problems: {
       unreadable: 'The shared URL could not be read. It was cut short or altered.',
       newer: 'This shared URL was made by a newer version of Engine Lens. Reloading the page may help.',

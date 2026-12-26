@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type Ref, useState } from 'react';
 import type { Text } from '../../text';
 import { degrees, fixed, load, percent } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';
@@ -9,8 +9,14 @@ import { KnobSlider } from './KnobSlider';
 
 const LABEL = 'flex flex-wrap items-center gap-1.5 text-[0.8125rem] whitespace-nowrap text-muted';
 
+interface ControlPanelProps extends Pick<PlayerHandle, 'player' | 'act'> {
+  /** Run・Pause・「止める」のボタン */
+  readonly runButton: Ref<HTMLButtonElement>;
+  readonly text: Text;
+}
+
 /** 操作（UI-02・UI-06・STP-07）。狭い窓では、主な 4 つのほかを畳む。 */
-export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' | 'act'> & { readonly text: Text }) {
+export function ControlPanel({ player, act, runButton, text }: ControlPanelProps) {
   const [isOpen, setIsOpen] = useState(false);
   const t = text.controls;
   const { motion, record, oldest, latest } = player;
@@ -23,7 +29,7 @@ export function ControlPanel({ player, act, text }: Pick<PlayerHandle, 'player' 
   return (
     <section aria-label={t.title} className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 rounded-md border border-line bg-panel px-2.5 py-1.5">
       <div className="flex flex-wrap gap-1.5">
-        <Button tone="run" className="min-w-23 max-md:min-w-20" onClick={() => act((p) => (p.motion === 'run' || p.motion === 'skip' ? p.pause() : p.run()))}>
+        <Button ref={runButton} tone="run" className="min-w-23 max-md:min-w-20" onClick={() => act((p) => (p.motion === 'run' || p.motion === 'skip' ? p.pause() : p.run()))}>
           {isLocked ? t.end : motion === 'run' ? t.pause : t.run}
         </Button>
         <Button disabled={isLocked || record.position === oldest} onClick={() => act((p) => p.stepBack())}>

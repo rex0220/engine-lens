@@ -96,7 +96,8 @@ describe('渡された状態の検査（SHR-02、設計書 5.3）', () => {
     ['熱すぎる', {}, heated(26)],
     ['冷たすぎる', {}, heated(1 / 17)],
     ['燃料が負', {}, { fuel: -1e-12 }],
-    ['燃料が質量より多い', {}, { fuel: content.mass * 1.001 }],
+    ['燃料が、吸気の割合よりわずかに多い（1E-01）', {}, { fuel: content.mass * idle.fuel.share * (1 + 1e-6) }],
+    ['中身が、すべて燃料（1E-01）', {}, { fuel: content.mass }],
     ['燃える時間が短すぎる', {}, { burn: { age: 0, duration: 9e-5 } }],
     ['燃える時間が長すぎる', {}, { burn: { age: 0, duration: 0.11 } }],
     ['燃え終わっている', {}, { burn: { age: 0.01, duration: 0.01 } }],
@@ -128,6 +129,30 @@ describe('渡された状態の検査（SHR-02、設計書 5.3）', () => {
       expect(restoreState(idle, withState(start, changes)), JSON.stringify(changes)).not.toBeNull();
     }
     expect(restoreState(idle, withState(start, { angle: 123.456, omega: 0 }))).not.toBeNull();
+  });
+
+  it('燃料が上限いっぱいでも、燃え終わるまで、すべて通る（1E-01）', () => {
+    const { heatAtVolume } = idle.gas;
+    const mass = 1e-3;
+    let state = restoreState(idle, withState(start, { angle: 360, omega: 100 }, { mass, energy: mass * heatAtVolume * 900, fuel: mass * idle.fuel.share, fired: true, burn: { age: 0, duration: 1e-4 } }));
+    expect(state).not.toBeNull();
+    let hottest = 0;
+    for (let i = 0; i < 24; i += 1) {
+      state = restoreState(idle, move(idle, state!).next);
+      expect(state, `${i}`).not.toBeNull();
+      hottest = Math.max(hottest, inspect(idle, state!).temperature);
+    }
+    expect(state!.chambers[0].burn).toBeNull();
+    expect(hottest).toBeGreaterThan(3000); // 燃えている
+  });
+
+  it('温度の範囲の端から始まる、手で書いた状態は、進めると範囲を出ることがある。計算は壊れない（1E-01）', () => {
+    const mass = 1e-3;
+    const hot = restoreState(idle, withState(start, { angle: 315, omega: 100 }, { mass, energy: mass * idle.gas.heatAtVolume * 19_990, fuel: 0 }))!;
+    const { next } = move(idle, hot);
+    expect(inspect(idle, next).temperature).toBeGreaterThan(20_000);
+    expect(restoreState(idle, next)).toBeNull();
+    expect(Number.isFinite(inspect(idle, move(idle, next).next).pressure)).toBe(true);
   });
 
   it('サイクルと時刻が上限の状態からも進めるが、進んだ先は、もう通らない（1C-07）', () => {
@@ -162,7 +187,7 @@ describe('検査を通る状態からは、壊れずに計算を続けられる�
           omega: isStill ? 0 : (random() < 0.5 ? -1 : 1) * pick(1e-12, MAX_OMEGA),
           time: pick(1e-9, 1e6),
           cycleEnergy: pick(1e-12, kineticEnergy(engine, 0, MAX_OMEGA)),
-          chambers: [{ mass, energy: mass * engine.gas.heatAtVolume * temperature, fuel: mass * [0, 1, random()][Math.floor(random() * 3)]!, fired: random() < 0.5, burn: random() < 0.5 ? null : { age: duration * random() * 0.999, duration } }],
+          chambers: [{ mass, energy: mass * engine.gas.heatAtVolume * temperature, fuel: mass * engine.fuel.share * [0, 1, random()][Math.floor(random() * 3)]!, fired: random() < 0.5, burn: random() < 0.5 ? null : { age: duration * random() * 0.999, duration } }],
           controls: { throttle: pick(0, 1), load: random() < 0.4 ? 0 : pick(0.1, 1000), advance: pick(-20, 60), spark: random() < 0.9 },
         });
         if (state === null) continue; // 圧力と温度が、丸めで境目を外れたもの

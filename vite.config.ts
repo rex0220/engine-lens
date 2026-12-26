@@ -18,5 +18,9 @@ export default defineConfig({
   // GitHub Pages では /engine-lens/ の下に置く。公開のしくみが VITE_BASE_PATH で渡す（docs/architecture.md 5.15）
   base: process.env['VITE_BASE_PATH'] ?? '/',
   plugins: [react(), tailwindcss(), licenses],
-  build: { license: { fileName: 'third-party-licenses.md' } },
+  build: {
+    license: { fileName: 'third-party-licenses.md' },
+    // 1 つのファイルにまとめるので要らない。入れると、ライセンスの表示に出ない部品が増える（1E-05）
+    modulePreload: { polyfill: false },
+  },
 });

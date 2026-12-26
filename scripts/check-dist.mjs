@@ -17,7 +17,23 @@ const LICENSES = [
   ['scheduler', 'node_modules/scheduler/LICENSE', 'third-party-licenses.md'],
   ['tailwindcss', 'node_modules/tailwindcss/LICENSE', 'tailwindcss-license.txt'],
 ];
-const SITE = 'https://site.invalid';
+/** index.html に書いてよいタグと属性 @type {Readonly<Record<string, readonly string[]>>} */
+const ATTRIBUTES = {
+  html: ['lang'],
+  head: [],
+  meta: ['charset', 'name', 'content'],
+  link: ['rel', 'type', 'href', 'crossorigin'],
+  script: ['type', 'src', 'crossorigin'],
+  body: [],
+  div: ['id'],
+};
+/** 読んでよいファイル */
+const SCRIPT = /^assets\/[\w-]+\.js$/;
+/** @type {Readonly<Record<string, RegExp>>} */
+const LINKS = { icon: /^favicon\.svg$/, stylesheet: /^assets\/[\w-]+\.css$/ };
+const ATTRIBUTE = /\s+([a-z]+)(?:="([^"]*)")?/g;
+/** Vite の書き出す形のタグ。題とスクリプトは、中に別のタグを書けるので、閉じるところまでを 1 つとみなす */
+const TAG = /<title>[^<]*<\/title>|<(script)(?:\s+[a-z]+(?:="[^"]*")?)*\s*><\/script>|<(html|head|meta|link|body|div)(?:\s+[a-z]+(?:="[^"]*")?)*\s*\/?>|<\/(?:html|head|body|div)>/g;
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { base: { type: 'string', default: '/' } } });
 const dir = positionals[0] ?? 'dist';
@@ -25,8 +41,8 @@ const { base } = values;
 /** @type {string[]} */
 const problems = [];
 
-/** 普通のファイルで、空でない。 @param {string} path */
-const isFilled = (path) => existsSync(join(dir, path)) && statSync(join(dir, path)).isFile() && statSync(join(dir, path)).size > 0;
+/** あって、空でない。 @param {string} path */
+const isFilled = (path) => existsSync(join(dir, path)) && statSync(join(dir, path)).size > 0;
 /** @param {string} path */
 const read = (path) => (isFilled(path) ? readFileSync(join(dir, path), 'utf8') : '');
 
@@ -42,29 +58,35 @@ if (!isFilled('index.html')) {
     if (file.endsWith('.css') && /@import|url\(\s*["']?(?!data:|#)/i.test(read(file))) problems.push(`${file} が、ほかのファイルを読んでいる`);
   }
 
-  // Vite の書き出す形だけを読む。ほかの書き方（単引用符など）は、読めないものとして断る
-  const html = read('index.html').replace(/<!--[\s\S]*?-->/g, '');
-  /** ファイルを読むタグ。 @type {string[]} */
-  const loaded = [];
-  for (const [tag, name] of html.matchAll(/<([a-z][\w-]*)\b[^>]*>/gi)) {
-    if (/\s(?:srcset|data|poster|style)\s*=/i.test(tag) || /^(?:base|iframe|style)$/i.test(name ?? '')) problems.push(`index.html に、確かめていないタグがある: ${tag}`);
-    const written = /\s(?:src|href)="([^"]*)"/.exec(tag)?.[1];
-    if (written === undefined) {
-      if (/^(?:script|link)$/i.test(name ?? '') || /\s(?:src|href)\s*=/i.test(tag)) problems.push(`index.html に、読むファイルの分からないタグがある: ${tag}`);
-      continue;
-    }
-    // `..` やほかのサイトも、ブラウザーと同じに直してから比べる
-    const url = URL.canParse(written, SITE + base) ? new URL(written, SITE + base) : null;
-    if (url === null || url.origin !== SITE || !url.pathname.startsWith(base)) {
-      problems.push(`index.html の ${written} が、${base} の下でない`);
-      continue;
-    }
-    const path = url.pathname.slice(base.length);
-    loaded.push(tag);
-    if (!isFilled(path)) problems.push(`index.html の読む ${written} が無い`);
-  }
-  if (!loaded.some((tag) => /^<script\b.*\stype="module"/.test(tag))) problems.push('index.html がスクリプトを読んでいない');
-  if (!loaded.some((tag) => /^<link\b.*\srel="stylesheet"/.test(tag))) problems.push('index.html がスタイルを読んでいない');
+  // 決めたタグを取り除いて、`<` が残れば断る。知らない書き方は、読み解こうとしない（1E-03）
+  /** @type {Set<string>} */
+  const found = new Set();
+  const rest = read('index.html')
+    .replace(/^<!doctype html>/i, '')
+    .replace(TAG, (tag, script, name) => {
+      const kind = script ?? name;
+      if (kind === undefined) return ''; // 題と、閉じるタグ
+      const attributes = [...tag.matchAll(ATTRIBUTE)].map(([, key = '', value = '']) => /** @type {const} */ ([key, value]));
+      const { type, src, rel, href, id } = Object.fromEntries(attributes);
+      const isKnown = attributes.every(([key]) => ATTRIBUTES[kind]?.includes(key)) && new Set(attributes.map(([key]) => key)).size === attributes.length;
+      /** @type {readonly [string, string | undefined, RegExp] | undefined} */
+      const file = kind === 'script' ? ['script', type === 'module' ? src : undefined, SCRIPT] : kind === 'link' ? [rel ?? '', href, LINKS[rel ?? ''] ?? /$^/] : undefined;
+      if (file !== undefined) {
+        const [use, address = '', form] = file;
+        const path = address.startsWith(base) ? address.slice(base.length) : '';
+        if (!form.test(path)) problems.push(`index.html が、決めた場所にないものを読んでいる: ${tag}`);
+        else if (!isFilled(path)) problems.push(`index.html の読む ${address} が無い`);
+        else found.add(use);
+      }
+      if (id === 'root') found.add('root');
+      if (!isKnown) problems.push(`index.html に、決めていない属性がある: ${tag}`);
+      return '';
+    });
+  const left = rest.indexOf('<');
+  if (left >= 0) problems.push(`index.html に、決めていない書き方がある: ${rest.slice(left, left + 80)}`);
+  if (!found.has('script')) problems.push('index.html がスクリプトを読んでいない');
+  if (!found.has('stylesheet')) problems.push('index.html がスタイルを読んでいない');
+  if (!found.has('root')) problems.push('index.html に、画面を描く場所（id="root"）が無い');
 
   // 表示は、もとの文と照らし合わせる
   for (const [name = '', from = '', place = ''] of LICENSES) {

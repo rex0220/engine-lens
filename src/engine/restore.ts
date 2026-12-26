@@ -22,7 +22,7 @@ const areAllowed = ({ throttle, load, advance: advanced, spark }: Controls): boo
 
 /**
  * 外から来た値を検査して、状態にする。だめなら null（SHR-02、設計書 5.3）。
- * エンジンが作る状態は、サイクルと時刻が上限を超えたもののほかは、すべて通る。通ったものからは、壊れずに計算を続けられ、画面の値も有限になる。
+ * 定義の初めから進めた状態は、サイクルと時刻が上限を超えたもののほかは、すべて通る。通ったものからは、壊れずに計算を続けられ、画面の値も有限になる。
  */
 export function restoreState(engine: Engine, value: State): State | null {
   const { cycle, angle, omega, time, cycleEnergy, chambers: [content], controls } = value;
@@ -34,7 +34,8 @@ export function restoreState(engine: Engine, value: State): State | null {
   if (omega !== 0 && angle % NOTCH !== 0) return null; // 目盛りの外の状態は、速さが 0 のものだけ
   // 正かどうかだけでは足りない。速さ 0 の状態が通り、次の区間で「残り」が無限大になる（1R-01）
   if (!isWithin(cycleEnergy, 1e-12, kineticEnergy(engine, 0, MAX_OMEGA) * (1 + 1e-9))) return null;
-  if (!isWithin(fuel, 0, mass)) return null;
+  // 燃料は、吸気と同じ割合でしか入らない。質量までを許すと、1 区間で 4 万 K を超える状態が開ける（1E-01）
+  if (!isWithin(fuel, 0, mass * engine.fuel.share * (1 + 1e-9))) return null;
   if (burn !== null && (burn.age < 0 || burn.age >= burn.duration || !isWithin(burn.duration, 1e-4, 0.1))) return null;
   // 質量とエネルギーが正であることも、この 2 つの範囲で決まる
   if (!isWithin(pressureOf(engine.gas, energy, engine.chambers[0].shapeAt(angle).volume), 1, 1e9)) return null;

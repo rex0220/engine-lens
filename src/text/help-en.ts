@@ -12,21 +12,21 @@ export const helpEn: HelpTexts = {
   newTab: '(opens in a new tab)',
   start: {
     intro: 'See how the push of the gas on the piston becomes rotation, 15° of crank angle at a time. Try these steps in order.',
-    before: 'If you have just opened the page, you are ready to start. If the engine has already moved, choose any other experiment under [Experiment] next to the title, and then choose [Standard idle] again.',
+    before: 'If you have just opened the page, you are ready to start. If the engine has already moved, or if you opened a shared URL, choose any other experiment under [Experiment] next to the title, and then choose [Standard idle] again. The [Speed] and your choice of figure stay as they are.',
     steps: [
       ['Press [Step]', 'The crank turns by 15° and the piston starts to move down. [What is happening] tells you what went on in between.'],
       ['Press [Next stroke] four times', 'You go to the end of each stroke in turn: [Intake], [Compression], [Expansion] and [Exhaust]. The crank has now turned twice, which makes one cycle. The color and the name of the gas change with each stroke.'],
       ['Press [Spark] next to [Just before], then [Step]', 'You go back to just before the spark, at 345°, and see it fire at 350°. Press [Step] again, and the burning gas pushes the piston down.'],
       ['Press [Step Back]', 'You return to the record before this one. You can go all the way back to the start.'],
       ['Press [Run], wait a little, then press [Pause]', 'The engine keeps moving until you stop it. Change how fast with [Speed].'],
-      ['Choose [Waveform]', 'You see a line of the [Net torque]. The only strong push in the direction of rotation comes in the first half of the expansion stroke. The rest of the time, the crank turns mostly on the energy stored in the flywheel.'],
-      ['Choose [Light flywheel] under [Experiment] and press [Run]', 'There is not enough energy. The crank is pushed back partway through the first compression and turns backward. After rocking to and fro, it stops in about 15 seconds.'],
+      ['Choose [Waveform]', 'You see a line of the [Net torque]. If you see another line, choose [Net torque]. The only strong push in the direction of rotation comes in the first half of the expansion stroke. The rest of the time, the crank turns mostly on the energy stored in the flywheel.'],
+      ['Choose [Light flywheel] under [Experiment] and press [Run]', 'There is not enough energy. The crank is pushed back partway through the first compression and turns backward. After rocking to and fro, it stops in about 15 seconds if the [Speed] is 1/50.'],
       ['Press [Restore and restart] in [Changed from the standard], then [Run]', 'The flywheel inertia is back to the standard. This time the crank gets over compression and keeps turning. Choose [Before/after] to see the results next to those of the light flywheel.'],
     ],
     experiments: {
       heading: 'What to look for in the five experiments',
       rows: [
-        ['[Standard idle]', 'An engine turning slowly with the throttle almost closed. The other experiments change some of its values.', 'Look for: the energy rises only in the expansion stroke and falls in the other three. The table in [Values] shows it for each stroke.'],
+        ['[Standard idle]', 'An engine turning slowly with the throttle almost closed. The other experiments change some of its values.', 'Look for: from the start to the end of a stroke, the energy rises only in the expansion stroke and falls in the other three. The table in [Values] shows it for each stroke.'],
         ['[Light flywheel]', 'The flywheel has one tenth of the standard inertia.', 'Look for: in the first compression, the crank gets only as far as 327.8° before it is pushed back, and the spark has not fired yet.'],
         ['[Kick start]', 'A kick sets a stopped engine moving. It passes the start of compression at 700 rpm, with the throttle fully open.', 'Look for: whether it gets over the first compression. Set [Starting speed] to 500 in [Rebuild], and it does not: it reverses.'],
         ['[Spark too early]', 'The same as [Kick start], but with a spark advance of 40° instead of 10°.', 'Look for: the gas burns while the piston is still moving up, so the crank is pushed back hard and turns backward.'],
@@ -47,7 +47,7 @@ export const helpEn: HelpTexts = {
         ['[What is happening]', 'The heading gives the cycle, the stroke and the angles. The text says what happened in between, or what you changed with a control. It is at the upper right on a wide screen, and above the figure on a narrow one.'],
         ['[Cutaway]', 'The piston, the crank and the rest are drawn at the calculated angle. The color of the gas changes with each stroke, and [Burning] appears while it burns. In the section where the spark fires, a mark appears at the tip of the spark plug.'],
         ['[Waveform]', 'Across is the crank angle: one cycle, from 0° at the left end to 720° at the right end. Up is the [Net torque], [Pressure], [Temperature] or [Speed], as you choose. The bold line covers the last 720°, and the faint line the 720° before that. The marks along the top show when the valves are open and the angle of the spark.'],
-        ['[PV diagram]', 'Across is the volume of the gas, and up is its pressure. The line goes round once per cycle. The higher the expansion line runs above the compression line, the more work the gas gives.'],
+        ['[PV diagram]', 'Across is the volume of the gas, and up is its pressure. The line goes round once per cycle. The higher the expansion line runs above the compression line, the more work the gas gives. The area between the exhaust and intake lines is the opposite: work used to replace the gas.'],
       ],
       note: 'Choose one figure to see it large. The other two appear small (not on a narrow screen). In the cutaway, the thicknesses of the parts, how far the valves move, the sizes of the flywheel and the weights, and the position of the balancer shaft are schematic.',
     },
@@ -67,8 +67,8 @@ export const helpEn: HelpTexts = {
     {
       heading: 'Going forward',
       rows: [
-        ['[Step]', 'Goes forward by 15°. If the speed reaches zero on the way, it ends there.'],
-        ['[Next stroke]', 'Goes to the next top or bottom dead center.'],
+        ['[Step]', 'Goes one record forward, to the next 15° mark. If the speed reaches zero on the way, it ends there. While the crank turns backward, the angle goes down.'],
+        ['[Next stroke]', 'Goes to the next top or bottom dead center. If the speed reaches zero on the way, it ends there.'],
         ['[Run], [Pause]', 'One keeps the engine moving, and the other stops it. They take turns in the same place.'],
         ['[Speed]', 'How fast [Run] goes: 1/10, 1/50 or 1/200 of real speed.'],
         ['[10 cycles], [100 cycles]', 'Calculates them all at once and shows only the result. If the speed reaches zero, it ends there. Press [Stop] to end it earlier.'],
@@ -80,7 +80,7 @@ export const helpEn: HelpTexts = {
         ['[Step Back]', 'Undoes the last move or the last change of a control.'],
         ['[History]', 'Move the slider to go to an earlier record.'],
         ['[Just before]', 'Press [Stop], [Reversal] or [Spark] to go back to just before the section where it happened. Then press [Step] to see that moment again.'],
-        ['After going back', '[Step] and [Run] follow the records that are still there. If you change a control after going back, the later records are lost and the engine goes on from that point.'],
+        ['After going back', '[Step] and [Run] follow the records that are still there. At a record where you changed a control, the angle stays the same and only the control changes. If you change a control after going back, the later records are lost and the engine goes on from that point.'],
       ],
       note: 'The newest 100,000 records are kept. That is about 2,000 cycles.',
     },
@@ -101,9 +101,9 @@ export const helpEn: HelpTexts = {
       heading: 'What is lost when you reload',
       rows: [
         ['When you reload', 'If you close or reload the page, you return to the start of [Standard idle]. If you opened a shared URL and have not chosen an experiment or rebuilt the engine since, you return to the state in that URL. To keep a state, make a URL with [Copy URL].'],
-        ['Kept in the URL', 'The experiment, the rebuilt values, the current state with the one record before it, and the view of the figures. After opening the URL, you can go back only once with [Step Back].'],
+        ['Kept in the URL', 'The experiment, the rebuilt values, the current state with the one record before it, and the view of the figures. After opening the URL, you can go back only once with [Step Back]. A URL of the initial state has no record before it, so you cannot go back.'],
         ['Not kept even in the URL', 'The history before that, and the [Before] results in [Before/after].'],
-        ['Always kept', 'The browser remembers whether you chose Japanese or English.'],
+        ['Kept without a URL', 'Your choice of Japanese or English, if the browser allows the page to store it.'],
       ],
     },
   ],
@@ -129,8 +129,8 @@ export const helpEn: HelpTexts = {
     {
       heading: 'Reducing the shaking',
       rows: [
-        ['[Counterweight]', 'A weight on the crank, on the side opposite the connecting rod. It reduces the vertical shaking, but causes some horizontal shaking instead.'],
-        ['[Balancer shaft]', 'A second shaft with a weight on it. It turns as fast as the crank but in the opposite direction. It cancels the horizontal shaking from the counterweight and reduces the vertical shaking too. In the [Balancer shaft] experiment, it is to the left of the crank in the cutaway.'],
+        ['[Counterweight]', 'A weight on the crank, on the side opposite the connecting rod. It reduces the vertical shaking, but on its own it causes some horizontal shaking instead.'],
+        ['[Balancer shaft]', 'A second shaft with a weight on it. It turns as fast as the crank but in the opposite direction. When it is set to the same percentage as the [Counterweight], their horizontal shaking cancels out. With both at 50%, the vertical first-order shaking is gone too. With different percentages, some horizontal shaking remains. In the [Balancer shaft] experiment, it is to the left of the crank in the cutaway.'],
       ],
     },
   ],
@@ -157,16 +157,16 @@ export const helpEn: HelpTexts = {
       heading: 'Torque and energy',
       rows: [
         ['Torque', 'How strongly something turns a shaft, in N·m (newton meters).'],
-        ['[Net torque]', 'The torque from the gas together with the friction and load that work against it. Positive pushes forward, and negative pushes backward.'],
+        ['[Net torque]', 'The torque from the gas plus the torques of friction and load, which work against the rotation. Positive pushes forward, and negative pushes backward.'],
         ['Energy', 'Here, the kinetic energy of the moving parts, in J (joules). Most of it is in the flywheel.'],
         ['Inertia', 'How hard it is to change the speed of a turning part. The larger the inertia of the flywheel, the more energy it stores at the same speed.'],
-        ['[PV diagram]', 'A drawing of the pressure (P) and the volume (V) of the gas over a whole cycle. The area inside the line shows the work the gas does on the piston.'],
+        ['[PV diagram]', 'A drawing of the pressure (P) and the volume (V) of the gas over a whole cycle. The area inside the line shows the work. Where the line goes round clockwise, it is work the gas does on the piston. Where it goes round counterclockwise, it is work the piston does on the gas, and it is subtracted.'],
       ],
     },
     {
       heading: 'Shaking',
       rows: [
-        ['First order', 'Shaking that comes once per turn, because the piston moves up and down. The counterweight and the balancer shaft can cancel it.'],
+        ['First order', 'Shaking that comes once per turn, because the piston moves up and down. It is gone when the [Counterweight] and the [Balancer shaft] are both at 50%.'],
         ['Second order', 'A smaller shaking that comes twice per turn, because the connecting rod tilts. Weights that turn at the speed of the crank cannot cancel it.'],
       ],
     },

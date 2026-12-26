@@ -1,11 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { CYCLE, DEFAULT_HISTORY_LIMIT, inspect, shakeOrders, trace } from '../src/engine';
+import { advance, CYCLE, DEFAULT_HISTORY_LIMIT, inspect, shakeOrders, trace } from '../src/engine';
+import { NOTCH } from '../src/engine/section';
 import { SAMPLE_IDS, type SampleId, sampleEngine } from '../src/samples';
 import { buildEngine, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
+import { FIRST_LOOK } from '../src/share/look';
 import { LANGUAGES, type Language, TEXTS } from '../src/text';
 import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, README_URLS } from '../src/text/help';
+import { type Opened, openText, textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player, SKIPS, SLOWNESSES } from '../src/ui/model/player';
 
 // 使い方の案内の文と決まり（HLP-02・05）と、README・LICENSE（REL-02）。docs/architecture.md 5.13。ダイアログは tests/ui/help.test.tsx。
@@ -121,10 +124,38 @@ function untilTurned(player: Player): { readonly angle: number | undefined; read
   });
   return { angle: eventOf(player, 'reversed'), fired };
 }
+/** 確かめた言葉。文と組にする */
+const told: Record<Language, (readonly [text: string, word: string])[]> = { ja: [], en: [] };
+/** 速さが 0 になった、初めの状態 */
+const untilTurnedState = (player: Player): Player['record']['state'] => {
+  untilTurned(player);
+  return player.record.state;
+};
+/** 初めから、次の行程を 1 回押した角度 */
+function playerAfterStroke(): number {
+  const player = playerOf('idle-1');
+  player.nextStroke();
+  return player.record.state.angle;
+}
 /** 2 つの言語の文に、その言葉がある */
 const expectWords = (pick: (texts: (typeof HELP_TEXTS)[Language]) => string, ja: readonly string[], en: readonly string[]): void => {
-  for (const [language, words] of [['ja', ja], ['en', en]] as const) for (const word of words) expect(pick(HELP_TEXTS[language])).toContain(word);
+  for (const [language, words] of [['ja', ja], ['en', en]] as const) {
+    const text = pick(HELP_TEXTS[language]);
+    for (const word of words) {
+      expect(text).toContain(word);
+      told[language].push([text, word]);
+    }
+  }
 };
+type Pick = (texts: (typeof HELP_TEXTS)[Language]) => string;
+const step = (index: number): Pick => (texts) => texts.start.steps[index]!.join();
+const moving = (section: number, row: number): Pick => (texts) => texts.moving[section]!.rows[row]!.join();
+const screen = (row: number): Pick => (texts) => texts.screen[0]!.rows[row]!.join();
+const part = (section: number, row: number): Pick => (texts) => texts.parts[section]!.rows[row]!.join();
+const word = (section: number, row: number): Pick => (texts) => texts.words[section]!.rows[row]!.join();
+/** 英語の、数の言葉 */
+const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five'];
+const TIMES = ['never', 'once', 'twice'];
 
 describe('案内の中身（HLP-02）', () => {
   it('タブは 5 つ。5 つの実験の見どころが、選ぶ欄と同じ順にある', () => {
@@ -152,112 +183,274 @@ describe('案内の中身（HLP-02）', () => {
     const lost = (language: Language): readonly (readonly string[])[] => HELP_TEXTS[language].moving.at(-1)!.rows.map(([name, text]) => [name, text]);
     expect(lost('ja')).toContainEqual(['URL にも残らないもの', 'それより前の履歴と、[前と後] の [前] の結果。']);
     expect(lost('en')).toContainEqual(['Not kept even in the URL', 'The history before that, and the [Before] results in [Before/after].']);
+    // 言語が残るのは、ブラウザーが保存を許すときだけ（1F-11）
+    expect(lost('ja')).toContainEqual(['URL にしなくても残るもの', '日本語か英語か。ブラウザーが保存を許していれば、覚えておきます。']);
+    expect(lost('en')).toContainEqual(['Kept without a URL', 'Your choice of Japanese or English, if the browser allows the page to store it.']);
   });
 
-  it('「はじめに」の手順の数は、エンジンから求めた値と同じ', () => {
-    // 1〜3: Step、次の行程 4 回、点火の直前、Step 2 回
-    const player = playerOf('idle-1');
-    player.step();
-    expect(player.record.state.angle).toBe(15);
-    for (let count = 0; count < 4; count += 1) player.nextStroke();
-    expect([player.record.state.cycle, player.record.state.angle]).toEqual([1, 0]);
-    expect(2 * 360).toBe(CYCLE);
-    player.goBefore('spark');
-    expect([player.record.state.cycle, player.record.state.angle]).toEqual([0, 345]);
-    player.step();
-    expect([eventOf(player, 'spark'), player.record.state.angle]).toEqual([350, 360]);
-    expect(inspect(player.engine, player.record.state).burning).toBe(true);
-    expectWords((texts) => texts.start.steps[2]!.join(), ['345°', '350°'], ['345°', '350°']);
+  /** 文に書いた数の確かめ。最後に、確かめていない数が残らないことを見る（1F-09） */
+  const checks: Readonly<Record<string, () => void>> = {
+    '「はじめに」の手順': () => {
+      const player = playerOf('idle-1');
+      const now = (): readonly number[] => [player.record.state.cycle, player.record.state.angle];
+      // 1: Step
+      player.step();
+      const { angle } = player.record.state;
+      expect(angle).toBe(NOTCH);
+      expectWords((texts) => texts.start.intro, [`クランクの角度で ${angle}° ずつ`], [`${angle}° of crank angle at a time`]);
+      expectWords(step(0), [`クランクが ${angle}° 回り`], [`The crank turns by ${angle}°`]);
+      // 2: 次のサイクルに入るまで、次の行程を押す
+      let presses = 0;
+      for (; player.record.state.cycle === 0; presses += 1) player.nextStroke();
+      expect(now()).toEqual([1, 0]);
+      const turns = CYCLE / 360;
+      expectWords(step(1), [`を ${presses} 回押す`, `の ${presses} つの行程`, `クランクが ${turns} 回転して、これで 1 サイクル`], [`Press [Next stroke] ${NUMBERS[presses]} times`, `turned ${TIMES[turns]}, which makes one cycle`]);
+      // 3: 点火の直前、Step を 2 回
+      player.goBefore('spark');
+      const [cycle, before] = now();
+      player.step();
+      const spark = eventOf(player, 'spark');
+      expect([cycle, spark! > before!, spark! < player.record.state.angle, inspect(player.engine, player.record.state).burning]).toEqual([0, true, true, true]);
+      expectWords(step(2), [`直前（${before}°）まで戻り`, `${spark}° で火花`], [`before the spark, at ${before}°, and see it fire at ${spark}°`]);
+      const { volume } = inspect(player.engine, player.record.state);
+      player.step();
+      const { torque, volume: after } = inspect(player.engine, player.record.state);
+      expect([torque.gas > 0, after > volume]).toEqual([true, true]); // 燃えるガスが、押し下げる
+      // 4: Step Back
+      const { position } = player.record;
+      player.stepBack();
+      expect([position - player.record.position, now()]).toEqual([1, [0, 360]]);
+      expectWords(step(3), ['1 つ前の記録に戻ります'], ['the record before this one']);
 
-    // 7: 軽いはずみ車の Run。初めの速さで、止まるまで
-    const light = createPlayer(sampleEngine('light-flywheel-1'));
-    let seconds = 0;
-    for (light.run(); light.motion === 'run' && seconds < 60; seconds += 1 / 60) light.advance(1 / 60, () => true);
-    expect(light.record.state.omega).toBe(0);
-    expect(seconds).toBeGreaterThan(12.5);
-    expect(seconds).toBeLessThan(17.5);
-    expectWords((texts) => texts.start.steps[6]!.join(), ['15 秒ほど'], ['about 15 seconds']);
+      // 7: 軽いはずみ車の Run。速さで、止まるまでの時間が変わる（1F-02）
+      const secondsAt = (slowness: (typeof SLOWNESSES)[number]): number => {
+        const light = createPlayer(sampleEngine('light-flywheel-1'));
+        light.setSlowness(slowness);
+        let seconds = 0;
+        for (light.run(); light.motion === 'run' && seconds < 60; seconds += 1 / 60) light.advance(1 / 60, () => true);
+        expect(light.record.state.omega).toBe(0);
+        return seconds;
+      };
+      const { slowness } = createPlayer(sampleEngine('light-flywheel-1'));
+      const near = SLOWNESSES.filter((each) => Math.abs(secondsAt(each) - 15) < 2.5);
+      expect(near).toEqual([slowness]);
+      const { cycle: first, angle: turned } = untilTurnedState(playerOf('light-flywheel-1'));
+      expect([first, turned > 180, turned < 360]).toEqual([0, true, true]);
+      expectWords(step(6), ['1 回目の圧縮の途中', `[速さ] が 1/${slowness} なら、15 秒ほど`], ['partway through the first compression', `about 15 seconds if the [Speed] is 1/${slowness}`]);
 
-    // 8: はずみ車を標準に戻すと、回り続ける
-    expect(untilTurned(playerOf('light-flywheel-1', { inertia: STANDARD.inertia })).angle).toBeUndefined();
-  });
+      // 8: はずみ車を標準に戻すと、回り続ける
+      expect(untilTurned(playerOf('light-flywheel-1', { inertia: STANDARD.inertia })).angle).toBeUndefined();
+    },
 
-  it('標準のアイドルで、勢いが増えるのは膨張行程だけ。強く押すのは、その前半だけ', () => {
-    const player = playerOf('idle-1');
-    const { engine } = player;
-    for (let cycle = 0; cycle < 12; cycle += 1) {
-      const gains: number[] = [];
-      /** 膨張行程の前半と、ほかの間の、正味トルクの最大 */
-      const strongest = { early: 0, others: 0 };
-      for (let stroke = 0; stroke < 4; stroke += 1) {
-        const before = inspect(engine, player.record.state).kineticEnergy;
-        for (let count = 0; count < 12; count += 1) {
-          for (const { state } of trace(engine, player.record.state)!.points) {
-            const { net } = inspect(engine, state).torque;
-            const part = state.angle >= 360 && state.angle <= 450 ? 'early' : 'others';
-            strongest[part] = Math.max(strongest[part], net);
+    '「動かし方」の、進む・戻る（1F-06・07）': () => {
+      expectWords(moving(0, 0), [`次の ${NOTCH}° の目盛りまで、記録を 1 つ`, '速さが 0 になったら、そこで区切ります', '逆に回っている間は、角度が減っていきます'], [`one record forward, to the next ${NOTCH}° mark`, 'If the speed reaches zero on the way, it ends there', 'While the crank turns backward, the angle goes down']);
+      expectWords(moving(0, 1), ['速さが 0 になったら、そこで区切ります'], ['If the speed reaches zero on the way, it ends there']);
+      const player = playerOf('light-flywheel-1');
+      player.nextStroke();
+      player.nextStroke();
+      const { angle, omega } = player.record.state;
+      expect([angle > 180, angle < 360, angle % NOTCH === 0, omega]).toEqual([true, true, false, 0]);
+      const { position } = player.record;
+      player.step();
+      expect([player.record.position - position, player.record.state.angle % NOTCH, player.record.state.angle < angle]).toEqual([1, 0, true]);
+
+      // 操作の記録をたどる
+      expectWords(moving(1, 3), ['操作を変えた記録では、角度は変わらず、操作だけが変わります'], ['the angle stays the same and only the control changes']);
+      const idle = playerOf('idle-1');
+      idle.step();
+      idle.control({ load: 5 });
+      idle.stepBack();
+      idle.step();
+      expect([idle.record.position, idle.record.state.angle, idle.record.state.controls.load]).toEqual([2, NOTCH, 5]);
+
+      // 共有 URL。初めの状態には、前の記録が無い
+      expectWords(moving(4, 1), ['1 つ前の記録', '1 つだけ戻れます', '初めの状態の URL には前の記録が無い'], ['the one record before it', 'go back only once', 'A URL of the initial state has no record before it']);
+      const kept = (from: Player): number => {
+        const { player: other } = openText(textOf('idle-1', from, FIRST_LOOK)!) as Opened;
+        return other.record.position - other.oldest;
+      };
+      expect([kept(idle), kept(playerOf('idle-1'))]).toEqual([1, 0]);
+    },
+
+    '標準のアイドルで、勢いが増えるのは膨張行程だけ（行程の合計。1F-03）。強く押すのは、その前半だけ': () => {
+      const player = playerOf('idle-1');
+      const { engine } = player;
+      let others = 0;
+      for (let cycle = 0; cycle < 12; cycle += 1) {
+        const gains: number[] = [];
+        /** 膨張行程の前半と、ほかの間の、正味トルクの最大 */
+        const strongest = { early: 0, others: 0 };
+        for (let stroke = 0; stroke < 4; stroke += 1) {
+          const before = inspect(engine, player.record.state).kineticEnergy;
+          for (let count = 0; count < 12; count += 1) {
+            for (const { state } of trace(engine, player.record.state)!.points) {
+              const { net } = inspect(engine, state).torque;
+              const part = state.angle >= 360 && state.angle <= 450 ? 'early' : 'others';
+              strongest[part] = Math.max(strongest[part], net);
+            }
+            player.step();
           }
-          player.step();
+          gains.push(inspect(engine, player.record.state).kineticEnergy - before);
         }
-        gains.push(inspect(engine, player.record.state).kineticEnergy - before);
+        expect(gains.map((gain) => gain > 0)).toEqual([false, false, true, false]);
+        others = gains.filter((gain) => gain < 0).length;
+        expect(strongest.early).toBeGreaterThan(50);
+        expect(strongest.others).toBeLessThan(6);
       }
-      expect(gains.map((gain) => gain > 0)).toEqual([false, false, true, false]);
-      expect(strongest.early).toBeGreaterThan(50);
-      expect(strongest.others).toBeLessThan(6);
+      // 15° ずつ見ると、圧縮でも増える
+      const again = playerOf('idle-1');
+      const rises: number[] = [];
+      while (again.record.state.angle < 360 && again.record.state.cycle === 0) {
+        const { angle } = again.record.state;
+        const before = inspect(engine, again.record.state).kineticEnergy;
+        again.step();
+        if (angle >= 180 && inspect(engine, again.record.state).kineticEnergy > before) rises.push(angle);
+      }
+      expect(rises.length).toBeGreaterThan(5);
+      expectWords((texts) => texts.start.experiments.rows[0]!.join(), ['行程の初めと終わりを比べると、勢いが増えるのは膨張行程だけ', `残りの ${others} つでは減ります`], ['from the start to the end of a stroke, the energy rises only in the expansion stroke', `falls in the other ${NUMBERS[others]}`]);
+      expectWords(step(5), ['膨張行程の前半だけ'], ['the first half of the expansion stroke']);
+      expectWords(part(1, 3), [`残りの ${others} つの行程`], [`the other ${NUMBERS[others]}`]);
+    },
+
+    '5 つの実験の見どころの数と結末': () => {
+      const settings = Object.fromEntries(SAMPLE_IDS.map((id) => [id, settingsOf(sampleEngine(id).definition)])) as Record<SampleId, Settings>;
+      const row = (index: number) => (texts: (typeof HELP_TEXTS)[Language]) => texts.start.experiments.rows[index]!.join();
+      expect(settings['idle-1']).toEqual(STANDARD);
+
+      expect(settings['light-flywheel-1']).toEqual({ ...STANDARD, inertia: STANDARD.inertia / 10 });
+      const light = untilTurned(playerOf('light-flywheel-1'));
+      expect(light.fired).toBe(false);
+      expectWords(row(1), ['10 分の 1', '1 回目の圧縮で、点火の前', `${light.angle!.toFixed(1)}°`], ['one tenth', 'the spark has not fired yet', `${light.angle!.toFixed(1)}°`]);
+
+      const kick = settings['kick-start-1'];
+      expect(kick).toEqual({ ...STANDARD, from: 'kick', rpm: 700, throttle: 1 });
+      expect([untilTurned(playerOf('kick-start-1')).angle, untilTurned(playerOf('kick-start-1', { rpm: 500 })).angle! < 360]).toEqual([undefined, true]);
+      expectWords(row(2), [`${kick.rpm} rpm`, '全開', '1 回目の圧縮', '500 にすると'], [`${kick.rpm} rpm`, 'fully open', '500']);
+
+      const early = settings['early-spark-1'];
+      expect(early).toEqual({ ...kick, advance: 40 });
+      const turned = untilTurned(playerOf('early-spark-1'));
+      expect([turned.fired, turned.angle! < 360]).toEqual([true, true]);
+      expectWords(row(3), [`${kick.advance}° から ${early.advance}°`], [`${early.advance}° instead of ${kick.advance}°`]);
+
+      const balanced = settings['balancer-1'];
+      expectWords(row(4), [`${balanced.rpm.toLocaleString('en-US')} rpm`], [`${balanced.rpm.toLocaleString('en-US')} rpm`]);
+      const sizes = (player: Player): readonly number[] => {
+        const { first, second } = shakeOrders(player.engine, balanced.rpm).balanced;
+        return [first.vertical, first.horizontal, second.vertical].map(Math.round);
+      };
+      const [vertical, horizontal, second] = sizes(playerOf('balancer-1'));
+      expect([vertical, horizontal, second! > 100]).toEqual([0, 0, true]);
+      // 部品の役割: 釣り合いおもりだけなら、上下が減って、横が出る。軸を足すと、どちらも減る
+      const alone = sizes(playerOf('balancer-1', { shaft: 0 }));
+      const bare = sizes(playerOf('balancer-1', { shaft: 0, weight: 0 }));
+      expect([alone[0]! < bare[0]!, bare[1], alone[1]! > 100]).toEqual([true, 0, true]);
+      // 二次は、おもりでは消えず、一次より小さい
+      expect([alone[2], second! < bare[0]!]).toEqual([bare[2], true]);
+      expectWords(part(2, 0), ['これだけでは、代わりに横の揺れが出ます'], ['on its own it causes some horizontal shaking']);
+      // 割合をそろえると、横が消える。どちらも 50% のときだけ、上下も消える（1F-04）
+      const shares = [0.2, 0.5, 0.8];
+      const both = shares.map((share) => sizes(playerOf('balancer-1', { weight: share, shaft: share })));
+      expect(both.map(([, sideways]) => sideways)).toEqual([0, 0, 0]);
+      const [gone] = shares.filter((_, index) => both[index]![0] === 0);
+      expect(sizes(playerOf('balancer-1', { weight: 0, shaft: 0.5 }))[1]).toBeGreaterThan(100);
+      const percent = `${gone! * 100}%`;
+      expectWords(part(2, 1), ['もう 1 本の軸', '同じ割合にすると、横の揺れを打ち消し合います', `どちらも ${percent} なら、上下の一次の揺れも消えます`, '割合が違うと、横の揺れが残ります'], ['the same percentage as the [Counterweight], their horizontal shaking cancels out', `With both at ${percent}, the vertical first-order shaking is gone too`, 'With different percentages, some horizontal shaking remains']);
+      expectWords(word(3, 0), ['1 回転に 1 回起きる', `どちらも ${percent} にすると消えます`], ['once per turn', `are both at ${percent}`]);
+      expectWords(word(3, 1), ['1 回転に 2 回起きる'], ['twice per turn']);
+    },
+
+    'PV 線図の囲む広さと向き（1F-05）': () => {
+      /** 180° ごとの、ガスの仕事と、右回りに囲む広さ（容積を右、圧力を上に描く） */
+      const loop = (player: Player): { readonly works: readonly number[]; readonly clockwise: number } => {
+        const works = [0, 0, 0, 0];
+        let clockwise = 0;
+        for (let count = 0; count < CYCLE / NOTCH; count += 1) {
+          const { state } = player.record;
+          const [from, result] = [inspect(player.engine, state), advance(player.engine, state)];
+          if (result.type !== 'moved') throw new Error('進めない');
+          player.step();
+          const to = inspect(player.engine, player.record.state);
+          works[Math.floor(state.angle / 180)]! += result.balance.gasWork;
+          clockwise += ((from.pressure + to.pressure) / 2) * (to.volume - from.volume);
+        }
+        return { works, clockwise };
+      };
+      const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
+      const cycleOf = (sample: SampleId, spark: boolean) => {
+        const player = playerOf(sample, { spark });
+        for (let count = 0; count < 4; count += 1) loop(player); // 落ち着かせる
+        const { works: [intake, compression, expansion, exhaust], clockwise } = loop(player);
+        return { power: compression! + expansion!, exchange: exhaust! + intake!, clockwise, whole: sum([intake!, compression!, expansion!, exhaust!]) };
+      };
+      const [lit, unlit] = [cycleOf('balancer-1', true), cycleOf('balancer-1', false)];
+      // 囲む広さは、15° ごとの点から求めた近い値
+      for (const { clockwise, whole } of [lit, unlit]) expect(Math.abs(clockwise / whole - 1)).toBeLessThan(0.1);
+      expect([lit.whole > 0, unlit.whole < 0]).toEqual([true, true]);
+      expect([lit.power > 0, lit.exchange < 0, unlit.exchange < 0]).toEqual([true, true, true]);
+      expectWords(screen(3), ['1 サイクルでひと回り', '排気と吸気の線が囲むところは、逆に、ガスの入れ替えに使った仕事'], ['once per cycle', 'The area between the exhaust and intake lines is the opposite']);
+      expectWords(word(2, 4), ['1 サイクル続けて', '右回りに囲めば、ガスがピストンにした仕事', '左回りに囲めば、ピストンがガスにした仕事で、そのぶんを差し引きます'], ['goes round clockwise, it is work the gas does on the piston', 'goes round counterclockwise, it is work the piston does on the gas, and it is subtracted']);
+    },
+
+    '摩擦と負荷は、ガスのトルクでなく、回転を妨げる（1F-08）': () => {
+      const player = playerOf('light-flywheel-1');
+      const kinds = new Set<string>();
+      moveOn(player, ({ engine, record: { state } }) => {
+        const { gas, resistance, net } = inspect(engine, state).torque;
+        expect(net).toBeCloseTo(gas + resistance, 9);
+        if (state.omega !== 0) {
+          expect(Math.sign(resistance)).toBe(-Math.sign(state.omega));
+          kinds.add(Math.sign(gas) === Math.sign(resistance) ? 'ガスと同じ向き' : 'ガスと逆の向き');
+        }
+        return false;
+      });
+      expect(kinds.size).toBe(2);
+      expectWords(word(2, 1), ['回転を妨げる摩擦と負荷のトルクを足したもの'], ['plus the torques of friction and load, which work against the rotation']);
+    },
+
+    '速さ、まとめて進める数、履歴の件数、ことばの数': () => {
+      expectWords(moving(0, 3), [SLOWNESSES.map((slowness) => `${slowness} 分の 1`).join('、')], ['1/10, 1/50 or 1/200']);
+      expect(SLOWNESSES).toEqual([10, 50, 200]);
+      const limit = DEFAULT_HISTORY_LIMIT.toLocaleString('en-US');
+      expect(Math.abs(DEFAULT_HISTORY_LIMIT / (CYCLE / 15) / 2000 - 1)).toBeLessThan(0.05);
+      expectWords((texts) => texts.moving[1]!.note!, [`${limit} 件`, '約 2,000 サイクル'], [`${limit} records`, 'about 2,000 cycles']);
+
+      const { advance: early, ratio } = STANDARD;
+      expectWords(word(1, 0), [`${early}° なら、${360 - early}°`], [`At ${early}°, it fires at ${360 - early}°`]);
+      const { engine } = playerOf('idle-1');
+      const [bottom, top] = [180, 360].map((angle) => inspect(engine, { ...playerOf('idle-1').record.state, angle }).volume);
+      expect(bottom! / top!).toBeCloseTo(ratio, 9);
+      expectWords(word(1, 3), [`${ratio} なら、ガスを ${ratio} 分の 1`], [`At ${ratio}, the gas is squeezed into one tenth`]);
+
+      const [stroke, turns] = [180, CYCLE / 360];
+      expect(playerAfterStroke()).toBe(stroke);
+      expectWords(word(0, 0), [`半回転、${stroke}°`], [`half a turn, ${stroke}°`]);
+      expectWords(word(0, 1), [`${CYCLE / stroke} つの行程`, `クランクの ${turns} 回転、${CYCLE}°`, '吸気の初めを 0°'], [`The crank turns ${TIMES[turns]}, ${CYCLE}°`, `the ${NUMBERS[CYCLE / stroke]} strokes`, 'from 0° at the start of intake']);
+      expectWords(part(1, 2), ['ピストンが 1 往復すると、1 回転'], ['turns once for each trip of the piston down and up']);
+      expectWords(screen(2), [`左の端の 0° から右の端の ${CYCLE}° までが 1 サイクル`, `直近の ${CYCLE}°、薄い線がその前の ${CYCLE}°`], [`one cycle, from 0° at the left end to ${CYCLE}° at the right end`, `the last ${CYCLE}°, and the faint line the ${CYCLE}° before that`]);
+      expectWords(moving(0, 4), [...SKIPS.map((cycles) => `[${cycles} サイクル]`), '速さが 0 になったら'], [...SKIPS.map((cycles) => `[${cycles} cycles]`), 'If the speed reaches zero']);
+    },
+  };
+
+  /** 済んだ確かめ。1 つだけ選んで動かしても、最後の確かめが成り立つようにする */
+  const done = new Set<string>();
+  const run = (name: string): void => {
+    if (!done.has(name)) checks[name]!();
+    done.add(name);
+  };
+  it.each(Object.keys(checks))('%s は、エンジンと決まりから求めた値と同じ', run);
+
+  it('確かめていない数が、文に残っていない（1F-09）', () => {
+    Object.keys(checks).forEach(run);
+    /** 数えるだけで、計算や決まりと関わらない数 */
+    const PLAIN = /速さが 0 になったところ|5 つの実験|1 つずつ|2 つの弁の間|1 つ選びます|残りの 2 つ/g;
+    for (const language of BOTH) {
+      const left = stringsOf(HELP_TEXTS[language]).flatMap(([path, text]) => {
+        const rest = told[language].reduce((now, [whole, each]) => (whole.includes(text) ? now.replaceAll(each, '') : now), text.replace(PLAIN, ''));
+        return /[0-9]/.test(rest) ? [`${path}: ${rest}`] : [];
+      });
+      expect(left).toEqual([]);
     }
-  });
-
-  it('5 つの実験の見どころの数と結末は、エンジンから求めた値と同じ', () => {
-    const settings = Object.fromEntries(SAMPLE_IDS.map((id) => [id, settingsOf(sampleEngine(id).definition)])) as Record<SampleId, Settings>;
-    const row = (index: number) => (texts: (typeof HELP_TEXTS)[Language]) => texts.start.experiments.rows[index]!.join();
-    expect(settings['idle-1']).toEqual(STANDARD);
-
-    expect(settings['light-flywheel-1']).toEqual({ ...STANDARD, inertia: STANDARD.inertia / 10 });
-    const light = untilTurned(playerOf('light-flywheel-1'));
-    expect(light.fired).toBe(false);
-    expectWords(row(1), ['10 分の 1', '点火の前', `${light.angle!.toFixed(1)}°`], ['one tenth', 'the spark has not fired yet', `${light.angle!.toFixed(1)}°`]);
-
-    const kick = settings['kick-start-1'];
-    expect(kick).toEqual({ ...STANDARD, from: 'kick', rpm: 700, throttle: 1 });
-    expect([untilTurned(playerOf('kick-start-1')).angle, untilTurned(playerOf('kick-start-1', { rpm: 500 })).angle! < 360]).toEqual([undefined, true]);
-    expectWords(row(2), [`${kick.rpm} rpm`, '全開', '500'], [`${kick.rpm} rpm`, 'fully open', '500']);
-
-    const early = settings['early-spark-1'];
-    expect(early).toEqual({ ...kick, advance: 40 });
-    const turned = untilTurned(playerOf('early-spark-1'));
-    expect([turned.fired, turned.angle! < 360]).toEqual([true, true]);
-    expectWords(row(3), [`${kick.advance}° から ${early.advance}°`], [`${early.advance}° instead of ${kick.advance}°`]);
-
-    const balanced = settings['balancer-1'];
-    expectWords(row(4), [`${balanced.rpm.toLocaleString('en-US')} rpm`], [`${balanced.rpm.toLocaleString('en-US')} rpm`]);
-    const sizes = (player: Player): readonly number[] => {
-      const { first, second } = shakeOrders(player.engine, balanced.rpm).balanced;
-      return [first.vertical, first.horizontal, second.vertical].map(Math.round);
-    };
-    const [vertical, horizontal, second] = sizes(playerOf('balancer-1'));
-    expect([vertical, horizontal, second! > 100]).toEqual([0, 0, true]);
-    // 部品の役割: 釣り合いおもりだけなら、上下が減って、横が出る。軸を足すと、どちらも減る
-    const alone = sizes(playerOf('balancer-1', { shaft: 0 }));
-    const bare = sizes(playerOf('balancer-1', { shaft: 0, weight: 0 }));
-    expect([alone[0]! < bare[0]!, bare[1], alone[1]! > 100]).toEqual([true, 0, true]);
-    // 二次は、おもりでは消えず、一次より小さい
-    expect([alone[2], second! < bare[0]!]).toEqual([bare[2], true]);
-  });
-
-  it('速さ、まとめて進める数、履歴の件数、ことばの数も、決まりと同じ', () => {
-    const moving = (section: number, row: number) => (texts: (typeof HELP_TEXTS)[Language]) => texts.moving[section]!.rows[row]!.join();
-    expectWords(moving(0, 3), [SLOWNESSES.map((slowness) => `${slowness} 分の 1`).join('、')], ['1/10, 1/50 or 1/200']);
-    expect(SLOWNESSES).toEqual([10, 50, 200]);
-    const limit = DEFAULT_HISTORY_LIMIT.toLocaleString('en-US');
-    expect(Math.abs(DEFAULT_HISTORY_LIMIT / (CYCLE / 15) / 2000 - 1)).toBeLessThan(0.05);
-    expectWords((texts) => texts.moving[1]!.note!, [`${limit} 件`, '約 2,000 サイクル'], [`${limit} records`, 'about 2,000 cycles']);
-
-    const { advance, ratio } = STANDARD;
-    expectWords((texts) => texts.words[1]!.rows[0]!.join(), [`${advance}° なら、${360 - advance}°`], [`At ${advance}°, it fires at ${360 - advance}°`]);
-    const { engine } = playerOf('idle-1');
-    const [bottom, top] = [180, 360].map((angle) => inspect(engine, { ...playerOf('idle-1').record.state, angle }).volume);
-    expect(bottom! / top!).toBeCloseTo(ratio, 9);
-    expectWords((texts) => texts.words[1]!.rows[3]!.join(), [`${ratio} なら、ガスを ${ratio} 分の 1`], [`At ${ratio}, the gas is squeezed into one tenth`]);
   });
 });
 
@@ -300,8 +493,8 @@ describe('README と LICENSE（REL-02、UI-07）', () => {
 
   it('書いた数は、決まりと同じ', () => {
     const limit = DEFAULT_HISTORY_LIMIT.toLocaleString('en-US');
-    for (const word of ['15°', `${limit} 件`, `${SLOWNESSES[0]} 分の 1 から ${SLOWNESSES.at(-1)} 分の 1`]) expect(read('ja')).toContain(word);
-    for (const word of ['15°', `last ${limit} records`, `1/${SLOWNESSES[0]} to 1/${SLOWNESSES.at(-1)}`]) expect(read('en')).toContain(word);
+    for (const word of ['次の 15° の目盛り', '行程の初めと終わりを比べると', '初めの状態でなければ', `${limit} 件`, `${SLOWNESSES[0]} 分の 1 から ${SLOWNESSES.at(-1)} 分の 1`]) expect(read('ja')).toContain(word);
+    for (const word of ['the next 15° mark', 'From the start to the end of a stroke', 'Except at the initial state', `last ${limit} records`, `1/${SLOWNESSES[0]} to 1/${SLOWNESSES.at(-1)}`]) expect(read('en')).toContain(word);
     const { engines, license } = JSON.parse(readFileSync(place('package.json'), 'utf8')) as { engines: { node: string }; license: string };
     expect([engines.node, license]).toEqual(['^22.12.0 || ^24.0.0 || >=26.0.0', 'MIT']);
     expect(read('ja')).toContain('Node.js 22.12 以上（23 と 25 を除く）');

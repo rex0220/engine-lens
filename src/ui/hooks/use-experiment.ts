@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Engine } from '../../engine';
 import { type SampleId, sampleEngine } from '../../samples';
 import { type BuildKey, type BuildSettings, buildEngine, type Settings, settingsOf } from '../../share/experiment';
@@ -30,10 +30,12 @@ export interface ExperimentHandle extends Experiment {
   /** 値を変えて、始めからやり直す。いまの操作の値を、初めの値に引き継ぐ */
   readonly rebuild: (changes: Partial<BuildSettings>) => void;
   readonly see: (changes: Partial<Look>) => void;
-  /** 知らせを出す。null なら消す */
-  readonly tell: (notice: Notice | null) => void;
-  /** いまの記録と見え方の URL。つまみの値は、先に記録にする。URL にできなければ null */
-  readonly addressNow: () => string | null;
+  readonly closeNotice: () => void;
+  /**
+   * いまの記録と見え方の URL をコピーし、できたかを返す。できなければ、知らせを出す。
+   * 待つ間に、もう一度コピーするか、別の実験や URL を開いたら null で、何も出さない
+   */
+  readonly copy: () => Promise<boolean | null>;
 }
 
 function engineFrom(sample: SampleId, settings: Settings): Engine {
@@ -57,8 +59,11 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
   const [experiment, setExperiment] = useState(() => experimentOf(first));
   const { sample, before, drafts, look } = experiment;
   const change = (changes: Partial<Experiment>): void => setExperiment((now) => ({ ...now, ...changes }));
+  /** コピーの番号。替わっていたら、前のコピーの結果は出さない（1F-01） */
+  const turn = useRef(0);
 
   useAddressChange((text) => {
+    turn.current += 1;
     const opened = text === '' ? openStart() : openText(text);
     if (typeof opened === 'string') {
       change({ notice: { kind: 'problem', problem: opened, isStart: false } });
@@ -69,6 +74,7 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
   });
   /** 始めからやり直す。アドレスに残っている、前に開いた状態は消す */
   const restart = (player: Player, changes: Partial<Experiment>): void => {
+    turn.current += 1;
     change({ ...changes, notice: null });
     handle.open(player);
     clearAddress();
@@ -87,11 +93,25 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
     restart(createPlayer(engineFrom(sample, settings)), { before: outcome.average.degrees > 0 ? outcome : (before ?? outcome), drafts: rest });
   };
   const see: ExperimentHandle['see'] = (changes) => setExperiment((now) => ({ ...now, look: { ...now.look, ...changes } }));
-  const tell: ExperimentHandle['tell'] = (notice) => change({ notice });
-  const addressNow: ExperimentHandle['addressNow'] = () => {
-    handle.act((player) => player.release());
+  const closeNotice = (): void => change({ notice: null });
+  const copy: ExperimentHandle['copy'] = async () => {
+    const mine = (turn.current += 1);
+    handle.act((player) => player.release()); // つまみの値は、先に記録にする
     const text = textOf(sample, handle.player, look);
-    return text === null ? null : addressWith(text);
+    if (text === null) {
+      change({ notice: { kind: 'too-far' } });
+      return false;
+    }
+    const address = addressWith(text);
+    let isCopied = true;
+    try {
+      await navigator.clipboard.writeText(address);
+    } catch {
+      isCopied = false; // 許されていないか、https でない
+    }
+    if (mine !== turn.current) return null;
+    change({ notice: isCopied ? null : { kind: 'manual', address } });
+    return isCopied;
   };
-  return [handle, { ...experiment, write, choose, rebuild, see, tell, addressNow }];
+  return [handle, { ...experiment, write, choose, rebuild, see, closeNotice, copy }];
 }

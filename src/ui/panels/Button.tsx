@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 
 const TONES = {
   usual: 'border-line text-ink enabled:hover:bg-raised',
@@ -16,13 +16,15 @@ interface ButtonProps {
   /** 重ねると出す説明。名前だけでは働きが分かりにくいときに付ける */
   readonly note?: string;
   readonly className?: string;
+  readonly ref?: Ref<HTMLButtonElement>;
   readonly children: ReactNode;
 }
 
 /** 操作のボタン。形は Z80 Lens にそろえる（UI-10）。 */
-export function Button({ onClick, isSubmit = false, disabled = false, tone = 'usual', note, className = '', children }: ButtonProps) {
+export function Button({ onClick, isSubmit = false, disabled = false, tone = 'usual', note, className = '', ref, children }: ButtonProps) {
   return (
     <button
+      ref={ref}
       type={isSubmit ? 'submit' : 'button'}
       onClick={onClick}
       disabled={disabled}

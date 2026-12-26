@@ -309,6 +309,69 @@ describe('「URL をコピー」（SHR-01・SHR-03）', () => {
     expect([status(), notice()]).toEqual([T.copied, null]);
   });
 
+  describe('コピーの許しを待つ間に（1F-01）', () => {
+    let waiting: { readonly done: () => void; readonly fail: () => void };
+    beforeEach(() => {
+      answer = () => new Promise((done, fail) => (waiting = { done, fail: () => fail(new Error()) }));
+    });
+    const shown = (): readonly unknown[] => [notice(), status(), screen.queryByRole('textbox', { name: T.address })];
+    const moves: Readonly<Record<string, () => void>> = {
+      見本を選び直す: () => choose('kick-start-1'),
+      同じ見本を選び直す: () => choose('idle-1'),
+      組み替える: () => {
+        press('組み替え');
+        fireEvent.change(within(region('値の欄')).getByRole('textbox', { name: '圧縮比' }), { target: { value: '8' } });
+        press(TEXTS.ja.rebuild.apply);
+      },
+      'URL を開く': () => goTo('v=1&e=balancer-1'),
+      '開けない URL にする': () => goTo('v=9'),
+      '`#` の後ろを消す': () => goTo(''),
+    };
+    const cases = Object.keys(moves).flatMap((name) => (['done', 'fail'] as const).map((end) => [name, end] as const));
+
+    it.each(cases)('%sと、前のコピーの結果（%s）は、どこにも出ない', async (name, end) => {
+      showAt('v=1&e=light-flywheel-1');
+      if (name === '同じ見本を選び直す') choose('kick-start-1');
+      press(COPY);
+      moves[name]!();
+      const before = shown();
+      expect(before[0]).toBe(name === '開けない URL にする' ? `${T.problems.newer}${T.instead.same}` : null);
+      await act(async () => waiting[end]());
+      expect(shown()).toEqual(before);
+      // 次のコピーは、ふつうに働く
+      press(COPY);
+      await act(async () => waiting.done());
+      expect(shown()).toEqual([null, T.copied, null]);
+    });
+
+    it('進めただけなら、押したときの URL の結果を出す', async () => {
+      show();
+      press(COPY);
+      press('Step ▶');
+      settle();
+      await act(async () => waiting.fail());
+      expect([notice(), screen.getByRole<HTMLInputElement>('textbox', { name: T.address }).value]).toEqual([T.manual, copied[0]]);
+      expect(copied[0]).toMatch(/#v=1&e=idle-1$/);
+    });
+  });
+
+  it('知らせを閉じると、フォーカスは「URL をコピー」へ。まとめて進めている間は「止める」へ移る（1F-10）', async () => {
+    show();
+    answer = () => Promise.reject(new Error('許されていない'));
+    await copy();
+    press('閉じる');
+    expect([notice(), document.activeElement]).toEqual([null, button(COPY)]);
+    await copy();
+    setCost(1);
+    press('100 サイクル');
+    pass(3);
+    expect(button(COPY).disabled).toBe(true);
+    press('閉じる');
+    expect([notice(), document.activeElement]).toEqual([null, button(TEXTS.ja.controls.end)]);
+    press(TEXTS.ja.controls.end);
+    expect(button(COPY).disabled).toBe(false);
+  });
+
   it('URL にできない状態は、そう知らせる（1C-07）', async () => {
     const { chambers: [{ mass, energy }], cycleEnergy, omega } = initialState(sampleEngine('idle-1'));
     showAt(`v=1&e=idle-1&now=0,0,${omega},1000000,${cycleEnergy},${mass},${energy},0,0,,,0.124,0,10,1`);
@@ -320,5 +383,7 @@ describe('「URL をコピー」（SHR-01・SHR-03）', () => {
     expect([notice(), status(), copied.length]).toEqual([T.tooFar, '', 1]);
     press('閉じる');
     expect(notice()).toBeNull();
+    // 理由は、時間とサイクルだけではない（1E-01）
+    expect([T.tooFar, TEXTS.en.share.tooFar].map((text) => /温度|temperature/.test(text))).toEqual([true, true]);
   });
 });

@@ -234,6 +234,7 @@ describe('他人の作った URL の検査（SHR-02）', () => {
     ['時刻が大きすぎる（1A-01）', now(3, '1000000000000000'), 'impossible'],
     ['`cycleEnergy` が小さすぎる（1A-02）', now(4, '5e-324'), 'impossible'],
     ['質量が大きすぎる（1A-02）', now(5, '1e+308'), 'impossible'],
+    ['中身が、すべて燃料（1E-01）', idle('now=0,360,100,1,270,0.001,720,0.001,1,0,0.0001,0.124,0,10,1'), 'impossible'],
     ['絞りが範囲の外', now(11, '2'), 'impossible'],
     ['点火を済ませたかが、0 でも 1 でもない', now(8, 'true'), 'unreadable'],
     ['点火の入り切りが、0 でも 1 でもない', now(14, '2'), 'unreadable'],
@@ -329,7 +330,7 @@ describe('開いた画面（SHR-03・SHR-04、STP-10）', () => {
       const state = withState(initialState(engine), {
         cycle: Math.round(pick(-1e9, 1e9)), angle, omega: isStill ? 0 : (random() < 0.5 ? -1 : 1) * pick(1e-9, 2000), time: pick(1e-9, 1e6), cycleEnergy: pick(1e-12, 1e6),
         controls: { throttle: random(), load: pick(0.1, 1000), advance: pick(-20, 60), spark: random() < 0.9 },
-      }, { mass, energy: mass * engine.gas.heatAtVolume * temperature, fuel: mass * random(), fired: random() < 0.5, burn: random() < 0.5 ? null : { age: duration * random() * 0.999, duration } });
+      }, { mass, energy: mass * engine.gas.heatAtVolume * temperature, fuel: mass * engine.fuel.share * random(), fired: random() < 0.5, burn: random() < 0.5 ? null : { age: duration * random() * 0.999, duration } });
       const text = encodeShare({ sample, engine, opening: { state }, look: FIRST_LOOK });
       if (text === null) continue;
       tried += 1;

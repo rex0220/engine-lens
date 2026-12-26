@@ -1,6 +1,6 @@
 # 型検査・lint・テスト・ビルドと、GitHub Pages への公開（docs/architecture.md 5.15、REL-01・TST-04）。
 #
-# どのブランチでも、x64 と arm64 の 2 台で確かめる。main への push で、2 台とも通ったときだけ公開する。
+# どのブランチでも、x64 と arm64 の 2 台で確かめる。main への push で、2 台とも通り、それが main のいちばん新しいコミットのときだけ公開する。
 # 前もって、リポジトリの Settings → Pages で、Source を「GitHub Actions」にしておく。
 name: CI
 
@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 
-# 同じブランチのものは、push した順に 1 つずつ走らせる。前の版が、後から公開されないようにする
+# 同じブランチのものは、1 つずつ走らせる。順は約束されないので、古い版を公開しない確かめは、deploy の初めに行う
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: false
@@ -84,6 +84,20 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # 古い実行のやり直しと、Main のような別のブランチ（上の == は、大文字と小文字を区別しない）を、ここで止める。
+      # 別の job に分けない。deploy だけをやり直すと、前の job の古い答えを使うため
+      - name: Check that this is the latest commit of main
+        id: latest
+        run: |
+          latest=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
+          test -n "$latest"
+          if test "$latest" = "$GITHUB_SHA"; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Not published. The latest commit of main is $latest."
+          fi
+
       - name: Deploy to GitHub Pages
         id: deployment
+        if: steps.latest.outputs.publish == 'true'
         uses: actions/deploy-pages@v5

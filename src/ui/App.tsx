@@ -18,19 +18,22 @@ export function App() {
   const text = TEXTS[language];
   const [handle, experiment] = useExperiment();
   const { player, teller } = handle;
-  const { look, see, tell } = experiment;
+  const { look, see } = experiment;
+  const isSkipping = player.motion === 'skip';
   const copyButton = useRef<HTMLButtonElement>(null);
+  const runButton = useRef<HTMLButtonElement>(null);
   const close = (): void => {
-    tell(null);
-    copyButton.current?.focus({ preventScroll: true }); // 押したボタンは消える
+    experiment.closeNotice();
+    // 押したボタンは消える。まとめて進めている間は、コピーを押せないので、「止める」へ移す（1F-10）
+    (isSkipping ? runButton : copyButton).current?.focus({ preventScroll: true });
   };
   return (
     <div className="page">
       <Header text={text} language={language} onLanguage={setLanguage} sample={experiment.sample} onSample={experiment.choose}>
-        <CopyButton {...experiment} ref={copyButton} disabled={player.motion === 'skip'} text={text} />
+        <CopyButton copy={experiment.copy} ref={copyButton} disabled={isSkipping} text={text} />
       </Header>
       <NoticeBar notice={experiment.notice} onClose={close} text={text} />
-      <ControlPanel {...handle} text={text} />
+      <ControlPanel {...handle} runButton={runButton} text={text} />
       <main className="screen">
         <div className="lead">
           <StoryPanel player={player} teller={teller} text={text} />

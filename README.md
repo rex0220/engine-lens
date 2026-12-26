@@ -10,13 +10,13 @@ Engine Lens is a gasoline engine that runs in your browser. Step the crank forwa
 
 ## What you can do
 
-- **Go forward and back.** `Step` turns the crank by 15° and `Step Back` returns it, with every value exactly as it was. `Next stroke` goes to the next top or bottom dead center, and `Run` keeps the engine moving at 1/10 to 1/200 of real speed. The history slider jumps to any of the last 100,000 records.
+- **Go forward and back.** `Step` turns the crank to the next 15° mark and `Step Back` returns it, with every value exactly as it was. `Next stroke` goes to the next top or bottom dead center, and `Run` keeps the engine moving at 1/10 to 1/200 of real speed. `Step` and `Next stroke` end early if the crank stops or reverses on the way. The history slider jumps to any of the last 100,000 records.
 - **Read what happened.** With each move, a short text built from the calculated values tells you how the pressure changed, how much the gas pushed, and how much friction and load used up. When the crank reverses or stops, it also says which stroke lost the energy.
 - **Compare three figures.** The cutaway, the waveform (net torque, pressure, temperature or speed) and the PV diagram always show the same moment.
 - **Change things on the way.** Adjust the throttle, the load and the spark advance, or switch the spark off.
 - **Rebuild and compare.** Change the flywheel inertia, the compression ratio, the counterweight and more, restart, and see the results before and after side by side. Values that differ from the standard are always listed, and you can restore them one by one.
 - **Return to the moment that matters.** `Just before` takes you back to the record right before the engine stopped, reversed or fired its spark.
-- **Share a moment.** `Copy URL` makes a link that opens the same engine at the same angle, in the same view. It includes the record before it, so you can press `Step Back` once.
+- **Share a moment.** `Copy URL` makes a link that opens the same engine at the same angle, in the same view. Except at the initial state, it includes the record before it, so you can press `Step Back` once.
 - **Read the guide.** `?` in the top right opens a guide with first steps, an explanation of the screen, what the parts do and engine terms. The engine keeps running while you read.
 
 The interface is in English and Japanese.
@@ -25,7 +25,7 @@ The interface is in English and Japanese.
 
 | Experiment | What to look for |
 |---|---|
-| Standard idle | The energy rises only in the expansion stroke. The other three strokes run on what the flywheel has stored |
+| Standard idle | From the start to the end of a stroke, the energy rises only in the expansion stroke. The other three run mostly on what the flywheel has stored |
 | Light flywheel | With one tenth of the flywheel inertia, the crank is pushed back during compression, before the spark |
 | Kick start | A kick sets a stopped engine moving. Will it get over the first compression? |
 | Spark too early | The gas burns before the piston reaches the top, and the crank turns backward |

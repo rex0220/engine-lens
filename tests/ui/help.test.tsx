@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SampleId } from '../../src/samples';
@@ -6,7 +6,7 @@ import { LANGUAGES, type Language, TEXTS } from '../../src/text';
 import * as help from '../../src/text/help';
 import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, type HelpTab, README_URLS } from '../../src/text/help';
 import { HelpDialog } from '../../src/ui/panels/HelpDialog';
-import { background, button, choose, dialog, dialogOrNull, history as records, meter, openHelp, pass, press, pressEscape, region, settle, show, slide, slider } from './page';
+import { background, button, choose, dialog, dialogOrNull, history as records, meter, openHelp, pass, press, pressEscape, region, select, settle, show, slide, slider } from './page';
 import { deliverClose, frame, isBooked, setCost } from './setup';
 
 // 使い方の案内のボタンとダイアログ（HLP-01〜05、docs/architecture.md 5.13）。文は tests/help.test.ts。
@@ -404,7 +404,7 @@ describe('エンジンの状態・動き・履歴を変えない（HLP-03、1R-0
 describe('「始める前に」（HLP-02・06）', () => {
   /** 案内に書いたとおり: ほかの実験を一度選んでから、標準のアイドルを選び直す */
   const prepare = (): void => {
-    expect(helpParts(HELP_TEXTS.ja.start.before).filter(({ kind }) => kind === 'name').map(({ text }) => text)).toEqual(['実験', '標準のアイドル']);
+    expect(helpParts(HELP_TEXTS.ja.start.before).filter(({ kind }) => kind === 'name').map(({ text }) => text)).toEqual(['実験', '標準のアイドル', '速さ']);
     choose('balancer-1');
     choose('idle-1');
   };
@@ -441,6 +441,11 @@ describe('「始める前に」（HLP-02・06）', () => {
       history.replaceState(null, '', '/#v=1&e=idle-1&set=inertia:0.02,load:2');
       fireEvent(window, new Event('hashchange'));
     },
+    速さを変えて動かした後: () => {
+      press('1/10');
+      press('Step ▶');
+      settle();
+    },
   };
 
   it.each(Object.entries(states))('%s: 書いたとおりにすれば、開いたばかりと同じに始められる', (_, reach) => {
@@ -460,8 +465,31 @@ describe('「始める前に」（HLP-02・06）', () => {
 });
 
 describe('手順（HLP-06 のうち、画面の文字で分かるところ）', () => {
-  it('書いたとおりに押すと、書いたとおりになる', () => {
+  /** 選び直しても残る、速さと、図と、波形の縦軸（1F-02） */
+  const kept = (): readonly unknown[] => ['1/10', '断面図'].map((name) => button(name).getAttribute('aria-pressed'));
+  const starts: Readonly<Record<string, () => void>> = {
+    開いたばかり: () => {},
+    '速さ・図・縦軸を変えて動かし、実験を選び直した後': () => {
+      press('1/10');
+      press('波形');
+      select('波形の縦軸', 'pressure');
+      press('Step ▶');
+      settle();
+      choose('balancer-1');
+      choose('idle-1');
+      expect(kept()).toEqual(['true', 'false']);
+    },
+    '共有 URL から開いて、実験を選び直した後': () => {
+      history.replaceState(null, '', '/#v=1&e=kick-start-1&fig=pv&wave=speed');
+      fireEvent(window, new Event('hashchange'));
+      expect(meter('角度')).toBe('180°');
+      choose('balancer-1');
+      choose('idle-1');
+    },
+  };
+  it.each(Object.entries(starts))('%s: 書いたとおりに押すと、書いたとおりになる', (_, reach) => {
     const T = TEXTS.ja;
+    const steps = HELP_TEXTS.ja.start.steps.map((texts) => texts.join());
     const angle = (): string => meter('角度');
     const heading = (): string => within(region('解説')).getByRole('heading').textContent;
     const step = (name: string, count = 1): void => {
@@ -471,10 +499,11 @@ describe('手順（HLP-06 のうち、画面の文字で分かるところ）', 
       }
     };
     show();
+    reach();
     step('Step ▶');
     expect(angle()).toBe('15°');
     const strokes: string[] = [];
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < Number(/(\d+) 回押す/.exec(steps[1]!)![1]); i += 1) {
       step('次の行程');
       strokes.push(heading());
     }
@@ -483,12 +512,19 @@ describe('手順（HLP-06 のうち、画面の文字で分かるところ）', 
     expect(angle()).toBe('345°');
     step('Step ▶');
     expect(region('解説').textContent).toContain('350° で点火しました');
+    step('Step ▶'); // 続けて押す
+    expect(angle()).toBe('375°');
     step('◀ Step Back');
-    expect(angle()).toBe('345°');
+    expect(angle()).toBe('360°');
     press('▶ Run');
     pass(200);
     step('⏸ Pause');
     step('波形');
+    const axis = screen.getByRole<HTMLSelectElement>('combobox', { name: '波形の縦軸' });
+    const isOther = axis.value !== 'torque';
+    expect(isOther).toBe(reach !== starts['開いたばかり']);
+    if (isOther) select('波形の縦軸', 'torque'); // 「ほかの線が出たら、[正味トルク] を選びます」
+    expect(steps[5]).toContain('ほかの線が出たら、[正味トルク] を選びます');
     expect(document.querySelector('.figure')!.textContent).toContain(T.wave.torqueNote);
 
     choose('light-flywheel-1' satisfies SampleId);

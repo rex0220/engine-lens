@@ -3,7 +3,9 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { UserConfig } from 'vite';
 import { afterAll, describe, expect, it } from 'vitest';
+import config from '../vite.config';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -37,7 +39,10 @@ describe('公開のワークフロー（REL-01・TST-04、docs/architecture.md 5
 
   it('公開は、2 台の確かめがどちらも通った後、main への push のときだけ', () => {
     expect(deploy).toMatch(/^ {4}needs: check$/m);
-    expect(deploy.match(/\bif: .+/g)).toEqual([ON_MAIN]);
+    // 置くのは、いちばん新しい main だと確かめてから（1E-02）
+    expect(deploy.match(/\bif: .+/g)).toEqual([ON_MAIN, "if: steps.latest.outputs.publish == 'true'"]);
+    expect(deploy).toMatch(/if: steps\.latest\.outputs\.publish == 'true'\n {8}uses: actions\/deploy-pages@v5\n/);
+    expect(deploy).toMatch(/ {8}id: latest\n {8}run: \|\n/);
     // 公開の権限は、公開の処理だけが持つ
     expect(text.match(/^.*: (?:read|write)$/gm)?.map((line) => line.trim())).toEqual(['contents: read', 'pages: write', 'id-token: write']);
     expect(check).not.toContain('permissions:');
@@ -60,6 +65,49 @@ describe('公開のワークフロー（REL-01・TST-04、docs/architecture.md 5
   });
 });
 
+describe('古い版を公開しない確かめ（1E-02・1E-04、docs/architecture.md 5.15）', () => {
+  const work = mkdtempSync(join(tmpdir(), 'engine-lens-latest-'));
+  afterAll(() => rmSync(work, { recursive: true }));
+  const text = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
+  const script = /id: latest\n {8}run: \|\n((?: {10}.*\n)+)/.exec(text)![1]!.replace(/^ {10}/gm, '');
+  /** 手元の人の設定を読まない */
+  const env = { PATH: process.env['PATH'], GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.invalid', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.invalid' };
+  // GitHub の代わりにする、手元のリポジトリ
+  const server = join(work, 'owner/repo');
+  const git = (...args: readonly string[]): string => {
+    const { status, stdout, stderr } = spawnSync('git', ['-C', server, ...args], { encoding: 'utf8', env });
+    if (status !== 0) throw new Error(stderr);
+    return stdout.trim();
+  };
+  mkdirSync(server, { recursive: true });
+  git('init', '--quiet', '--bare');
+  const tree = git('hash-object', '-t', 'tree', '-w', '/dev/null');
+  const commit = (message: string, ...parents: readonly string[]): string => git('commit-tree', tree, '-m', message, ...parents.flatMap((parent) => ['-p', parent]));
+  const old = commit('古い');
+  const latest = commit('新しい', old);
+  const other = commit('別のブランチ', latest);
+  git('update-ref', 'refs/heads/main', latest);
+  git('update-ref', 'refs/heads/other', other);
+
+  /** GitHub と同じ `bash -e` で動かす。publish が無ければ、公開しない */
+  const run = (sha: string, place = work) => {
+    const output = join(work, 'output');
+    writeFileSync(output, '');
+    const { status } = spawnSync('bash', ['-e', '-c', script], { env: { ...env, GITHUB_SERVER_URL: `file://${place}`, GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: sha, GITHUB_OUTPUT: output } });
+    return { status, output: readFileSync(output, 'utf8') };
+  };
+
+  it('いちばん新しい main だけを公開する。古い実行のやり直しと、別のブランチは、公開せずに終わる', () => {
+    expect(run(latest)).toEqual({ status: 0, output: 'publish=true\n' });
+    expect([old, other].map((sha) => run(sha))).toEqual([{ status: 0, output: '' }, { status: 0, output: '' }]);
+  });
+
+  it('問い合わせに失敗したら、公開せずに失敗する', () => {
+    const { status, output } = run(latest, join(work, 'nowhere'));
+    expect([status === 0, output]).toEqual([false, '']);
+  });
+});
+
 describe('dist の確かめ（REL-01・REL-02、docs/architecture.md 5.15）', () => {
   const work = mkdtempSync(join(tmpdir(), 'engine-lens-dist-'));
   afterAll(() => rmSync(work, { recursive: true }));
@@ -67,7 +115,9 @@ describe('dist の確かめ（REL-01・REL-02、docs/architecture.md 5.15）', (
   const original = (name: string): string => readFileSync(join(root, 'node_modules', name, 'LICENSE'), 'utf8');
   const own = readFileSync(join(root, 'LICENSE'), 'utf8');
   const license = (name: string): string => `## ${name} - 1.0.0 (MIT)\n\n${original(name)}\n\n`;
-  const PAGE = '<!doctype html><link rel="icon" href="/engine-lens/favicon.svg" /><script type="module" crossorigin src="/engine-lens/assets/index-a_B-1.js"></script><link rel="stylesheet" href="/engine-lens/assets/index-c.css">';
+  const HEAD = '<meta charset="UTF-8" /><meta name="viewport" content="width=device-width" /><link rel="icon" type="image/svg+xml" href="/engine-lens/favicon.svg" /><title>題 A</title>';
+  const LOADS = '<script type="module" crossorigin src="/engine-lens/assets/index-a_B-1.js"></script><link rel="stylesheet" crossorigin href="/engine-lens/assets/index-c.css">';
+  const PAGE = `<!doctype html>\n<html lang="ja"><head>${HEAD}${LOADS}</head><body><div id="root"></div></body></html>\n`;
   mkdirSync(join(good, 'assets'), { recursive: true });
   const files = {
     'index.html': PAGE,
@@ -98,29 +148,51 @@ describe('dist の確かめ（REL-01・REL-02、docs/architecture.md 5.15）', (
     expect(run(good)).toEqual({ status: 0, stderr: '' });
   });
 
+  /** 読む場所か、その印が違うもの */
+  const ELSEWHERE = '決めた場所にないものを読んでいる';
+  /** 決めたタグの形でないもの */
+  const UNKNOWN = '決めていない書き方がある';
+  const APP = '/engine-lens/assets/index-a_B-1.js';
   it.each([
     ['index.html', null, 'index.html が無い'],
-    ['index.html', PAGE.replaceAll('/engine-lens/', '/'), '/engine-lens/ の下でない'],
-    ['index.html', PAGE.replace('/engine-lens/assets/index-c.css', 'https://example.com/a.css'), '/engine-lens/ の下でない'],
-    ['index.html', PAGE.replace(' type="module"', ''), 'スクリプトを読んでいない'],
+    ['index.html', PAGE.replaceAll('/engine-lens/', '/'), ELSEWHERE],
+    ['index.html', PAGE.replace('/engine-lens/assets/index-c.css', 'https://example.com/a.css'), ELSEWHERE],
+    ['index.html', PAGE.replace('/engine-lens/favicon.svg', '/engine-lens/../good/favicon.svg'), ELSEWHERE],
+    ['index.html', PAGE.replace('/engine-lens/favicon.svg', '//example.com/engine-lens/favicon.svg'), ELSEWHERE],
+    ['index.html', PAGE.replace('/engine-lens/favicon.svg', '/ENGINE-LENS/favicon.svg'), ELSEWHERE],
+    ['index.html', PAGE.replace(' type="module"', ''), ELSEWHERE],
+    ['index.html', PAGE.replace('type="module"', 'type="text/plain"'), ELSEWHERE],
+    ['index.html', PAGE.replace('rel="stylesheet"', 'rel="preload"'), ELSEWHERE],
+    ['index.html', PAGE.replace('rel="stylesheet"', 'rel="constructor"'), ELSEWHERE],
+    // 別の種類のファイルを読む（1E-03）
+    ['index.html', PAGE.replace(APP, '/engine-lens/favicon.svg'), ELSEWHERE],
+    ['index.html', PAGE.replace(APP, '/engine-lens/assets/index-c.css'), ELSEWHERE],
+    ['index.html', PAGE.replace('/engine-lens/assets/index-c.css', APP), ELSEWHERE],
+    ['index.html', PAGE.replace('/engine-lens/favicon.svg', '/engine-lens/license.txt'), ELSEWHERE],
+    ['index.html', PAGE.replace(/<script.*<\/script>/, ''), 'スクリプトを読んでいない'],
     ['index.html', PAGE.replace(/<link rel="stylesheet"[^>]*>/, ''), 'スタイルを読んでいない'],
-    ['index.html', `${PAGE}<script>1</script>`, '読むファイルの分からないタグ'],
-    ['index.html', PAGE.replace(/<script.*<\/script>/, '<!-- $& -->'), 'スクリプトを読んでいない'],
-    ['index.html', PAGE.replace('rel="stylesheet"', 'rel="preload"'), 'スタイルを読んでいない'],
-    ['index.html', PAGE.replace('/engine-lens/favicon.svg', '/engine-lens/../good/favicon.svg'), '/engine-lens/ の下でない'],
-    ['index.html', PAGE.replace('/engine-lens/favicon.svg', '//example.com/engine-lens/favicon.svg'), '/engine-lens/ の下でない'],
-    ['index.html', `${PAGE}<img src="https://example.com/a.png">`, '/engine-lens/ の下でない'],
-    ['index.html', `${PAGE}<img src='https://example.com/a.png'>`, '読むファイルの分からないタグ'],
-    ['index.html', `${PAGE}<img src="https://">`, '/engine-lens/ の下でない'],
-    ['index.html', `${PAGE}<link rel="preload" href="/engine-lens/">`, '/engine-lens/ が無い'],
-    ['index.html', `${PAGE}<img srcset="https://example.com/a.png 2x">`, '確かめていないタグ'],
-    ['index.html', `${PAGE}<iframe srcdoc="x"></iframe>`, '確かめていないタグ'],
+    ['index.html', PAGE.replace('id="root"', 'id="app"'), '画面を描く場所'],
+    // 決めたもののほかは、読み解かずに断る。引用符の中の `>` で、読み違えない（1E-03）
+    ['index.html', PAGE.replace('</body>', '<img alt=">" src="https://example.org/a"></body>'), UNKNOWN],
+    ['index.html', PAGE.replace('</body>', '<img src="https://example.com/a.png"></body>'), UNKNOWN],
+    ['index.html', PAGE.replace('</body>', '<iframe srcdoc="x"></iframe></body>'), UNKNOWN],
+    ['index.html', PAGE.replace('</body>', '<SCRIPT src="https://example.com/a.js"></SCRIPT></body>'), UNKNOWN],
+    ['index.html', PAGE.replace('</body>', '<script>1</script></body>'), UNKNOWN],
+    ['index.html', PAGE.replace('<div id="root">', "<div id='root'>"), UNKNOWN],
+    ['index.html', PAGE.replace(/<script.*<\/script>/, '<!-- $& -->'), UNKNOWN],
+    ['index.html', PAGE.replace('</head>', '<!--x--></head>'), UNKNOWN],
+    ['index.html', PAGE.replace(/<script.*<\/script>/, '<title>$&</title>'), UNKNOWN],
+    ['index.html', PAGE.replace('<div ', '<div onclick="1" '), '決めていない属性がある'],
+    ['index.html', PAGE.replace('<div ', '<div id="other" '), '決めていない属性がある'],
+    ['index.html', PAGE.replace('</head>', '<meta http="1" /></head>'), '決めていない属性がある'],
+    ['index.html', PAGE.replace('</head>', '<meta http-equiv="refresh" content="0" /></head>'), UNKNOWN],
     ['assets/index-c.css', 'a{background:url(https://example.com/a.png)}', 'ほかのファイルを読んでいる'],
     ['assets/index-c.css', '@import "https://example.com/a.css";', 'ほかのファイルを読んでいる'],
     ['license.txt', null, 'Engine Lens の表示が無い'],
     ['license.txt', own.replace('rex0220', 'someone'), 'Engine Lens の表示が無い'],
     ['tailwindcss-license.txt', null, 'tailwindcss の表示が無い'],
     ['tailwindcss-license.txt', original('tailwindcss').slice(0, 400), 'tailwindcss の表示が無い'],
+    ['favicon.svg', null, 'favicon.svg が無い'],
     ['assets/index-a_B-1.js', null, 'index-a_B-1.js が無い'],
     ['assets/index-c.css', '', 'index-c.css が無い'],
     ['third-party-licenses.md', null, 'react の表示が無い'],
@@ -133,6 +205,10 @@ describe('dist の確かめ（REL-01・REL-02、docs/architecture.md 5.15）', (
     const { status, stderr } = broken(name, content);
     expect(status).toBe(1);
     expect(stderr).toContain(message);
+  });
+
+  it('ライセンスの表示に出ない、Vite の互換の処理を足さない（1E-05）', () => {
+    expect((config as UserConfig).build?.modulePreload).toEqual({ polyfill: false });
   });
 
   it('別の場所のために作ったものは通さない', () => {

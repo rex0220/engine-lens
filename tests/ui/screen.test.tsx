@@ -150,7 +150,7 @@ describe('動かす（UI-02・UI-05）', () => {
   it('古い記録が捨てられた後だけ、戻れるいちばん古い番号も出す（STP-06、1D-04）', () => {
     const player = createPlayer(sampleEngine('idle-1'), { limit: 20 });
     const shown = (language: 'ja' | 'en'): readonly string[] => {
-      const { unmount } = render(<ControlPanel player={player} act={() => {}} text={TEXTS[language]} />);
+      const { unmount } = render(<ControlPanel player={player} act={() => {}} runButton={null} text={TEXTS[language]} />);
       const range = slider(TEXTS[language].controls.history);
       const seen = [range.getAttribute('aria-valuetext')!, range.nextElementSibling!.textContent, range.min];
       unmount();
