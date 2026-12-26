@@ -12,25 +12,33 @@ export const LAYOUTS = {
   6: { delays: [0, 480, 240, 600, 120, 360], scale: 0.5503212081491045 },
 };
 
-/** 1 気筒の定義を、総排気量を変えずに、並びの気筒へ分ける */
-export function engineOf(json, layout = '1') {
+/**
+ * 1 気筒の定義を、総排気量を変えずに、並びの気筒へ分ける。絞りの面積は、合計を同じにする。
+ * `throttle` は 1 気筒あたりの絞りの面積の割合、`wall` は壁の面積に掛ける数（どちらも check-split.mjs の比べに使う）。
+ */
+export function engineOf(json, layout = '1', { throttle = 1 / LAYOUTS[layout].delays.length, wall = 1 } = {}) {
   const { delays, scale: k } = LAYOUTS[layout];
   const [c] = json.cylinders;
   const single = compileEngine({
     ...json,
     cylinders: [{ ...c, bore: c.bore * k, stroke: c.stroke * k, rod: c.rod * k, reciprocatingMass: c.reciprocatingMass / delays.length }],
-    intake: { ...json.intake, area: json.intake.area * k * k, throttleArea: json.intake.throttleArea * k * k },
+    intake: { ...json.intake, area: json.intake.area * k * k, throttleArea: json.intake.throttleArea * throttle },
     exhaust: { ...json.exhaust, area: json.exhaust.area * k * k },
   });
-  return { ...single, chambers: delays.map((delay) => ({ ...single.chambers[0], delay })) };
+  const [chamber] = single.chambers;
+  const shapeAt = wall === 1 ? chamber.shapeAt : (angle) => { const shape = chamber.shapeAt(angle); return { ...shape, wallArea: shape.wallArea * wall }; };
+  return { ...single, chambers: delays.map((delay) => ({ ...chamber, shapeAt, delay })) };
 }
 
 // 途中の値は、数の並びで持つ。足し上げの式を、項目ごとに書かずに済む
 const [ANGLE, OMEGA, RESIST, HEAD] = [0, 1, 2, 3];
 const [MASS, ENERGY, FUEL, WORK, BURN, WALL, ENTHALPY, EACH] = [0, 1, 2, 3, 4, 5, 6, 7];
 const NOTCH = 15;
-/** 気筒の角度。遅れ 0 なら、角度をそのまま返す（720 も） */
-export const localOf = (angle, delay) => angle - delay + (angle < delay ? CYCLE : 0);
+/**
+ * 気筒の角度。遅れ 0 なら、角度をそのまま返す。720 も、逆向きに 0° へ着く刻みの途中で出る、ごく小さい負の角度も直さない。
+ * 720 を足すと、ピストンの式の丸めが変わり、仕事の最後の桁が製品と違うことがある（付録 D.1）
+ */
+export const localOf = (angle, delay) => (delay === 0 ? angle : angle - delay + (angle < delay ? CYCLE : 0));
 
 export const gasTorque = ({ gas, chambers }, { angle, chambers: contents }) =>
   chambers.reduce((sum, { shapeAt, delay }, i) => {
@@ -237,7 +245,7 @@ export function advance(engine, state, limits = STANDARD) {
   const chambers = engine.chambers.map(({ shapeAt, delay }, i) => {
     const at = HEAD + i * EACH;
     const change = shapeAt(localOf(now[ANGLE], delay)).volume - shapeAt(localOf(start[ANGLE], delay)).volume;
-    return { gasWork: now[at + WORK], error: now[at + ENTHALPY] + now[at + BURN] - now[at + WALL] - now[at + WORK] - AMBIENT.pressure * change - (now[at + ENERGY] - start[at + ENERGY]), scale: start[at + ENERGY] };
+    return { gasWork: now[at + WORK], burnHeat: now[at + BURN], wallHeat: now[at + WALL], enthalpy: now[at + ENTHALPY], error: now[at + ENTHALPY] + now[at + BURN] - now[at + WALL] - now[at + WORK] - AMBIENT.pressure * change - (now[at + ENERGY] - start[at + ENERGY]), scale: start[at + ENERGY] };
   });
   return { type: 'moved', next, events, balance: { mechanical, chambers, resistanceWork: now[RESIST] } };
 }
