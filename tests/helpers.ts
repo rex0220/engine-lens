@@ -9,7 +9,7 @@ import { divide, LAYOUT_IDS, type LayoutId, LAYOUTS } from '../src/share/layout'
 export type Json = any;
 
 export { SAMPLE_IDS } from '../src/samples';
-/** 1 気筒の実験。共有 URL と案内の多気筒は、設計書 6.10 の 4 で足すので、それまで、これらのテストは 1 気筒に限る */
+/** 1 気筒の実験。多気筒の 3 つは、名前に `multi` の付いたテストで確かめる */
 export const SINGLES = MODELS.single;
 /** 見本の定義 JSON。2 気筒以上なら、分けた後のもの。呼ぶたびに新しい値なので、書き換えてよい。 */
 export function sample(id: SampleId): Json {

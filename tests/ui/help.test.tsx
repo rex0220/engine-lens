@@ -79,7 +79,7 @@ describe('`?` のボタンと中身（HLP-01・02・05）', () => {
     const seen = new Set<string>();
     const look = (): void => {
       for (const each of document.querySelectorAll('body *')) {
-        for (const text of [each.textContent, each.getAttribute('aria-label') ?? '', ...[...each.childNodes].map(({ textContent }) => textContent ?? '')]) seen.add(text.trim().replace(/^[▶⏸■◀] | ▶$|:$/g, ''));
+        for (const text of [each.textContent, each.getAttribute('aria-label') ?? '', ...[...each.childNodes].map(({ textContent }) => textContent ?? '')]) seen.add(text.trim().replace(/^[▶⏸■◀] | ▶$|:$|\u200b/g, ''));
       }
     };
     show();
@@ -113,6 +113,18 @@ describe('`?` のボタンと中身（HLP-01・02・05）', () => {
     press(t.tabs.names.compare);
     fireEvent.click(document.querySelector('input[type="checkbox"]')!);
     look();
+    // 2 気筒以上の画面。並びの図と、どの値の欄も
+    choose('twin-1', language);
+    press(t.tabs.names.rebuild);
+    select(t.settings.names.layout, '2-180');
+    press(t.rebuild.apply);
+    press(t.figures.names.row);
+    press(t.controls.step);
+    settle();
+    for (const name of Object.values(t.tabs.names)) {
+      press(name);
+      look();
+    }
     const names = new Set(JSON.stringify(HELP_TEXTS[language]).match(NAME)!.map((name) => name.slice(1, -1)));
     expect(names.size).toBeGreaterThan(50);
     expect([...names].filter((name) => !seen.has(name))).toEqual([]);
@@ -538,6 +550,33 @@ describe('手順（HLP-06 のうち、画面の文字で分かるところ）', 
     press('前と後');
     const rows = [...region('値の欄').querySelectorAll('tr')].map(({ textContent }) => textContent);
     expect(rows.find((row) => row.startsWith(T.compare.zero.name))).toMatch(/で逆転（点火の前）なっていない$/);
+
+    // 1 気筒の結果を残して、4 気筒と比べる
+    const compared = (name: string): readonly string[] => {
+      press('前と後');
+      const row = [...region('値の欄').querySelectorAll('tr')].find(({ children }) => children[0]?.textContent === name);
+      return row === undefined ? [] : [...row.children].slice(1).map(({ textContent }) => textContent);
+    };
+    choose('idle-1' satisfies SampleId);
+    step('10 サイクル');
+    expect([meter('角度'), heading().startsWith('10 サイクル目')]).toEqual(['0°', true]);
+    expect(compared(T.compare.swing)).toEqual([]); // まだ、組み替えていない
+    press('組み替え');
+    select(T.settings.names.layout, '4');
+    press(T.rebuild.apply);
+    expect(screen.getAllByRole('button', { name: /^\d 番$/ })).toHaveLength(4);
+    step('10 サイクル');
+    const [one, four] = compared(T.compare.swing).map((text) => Number(/^([\d.]+)%$/.exec(text)![1]));
+    expect(Math.round(one! / four!)).toBe(3);
+    expect(steps[9]).toContain('1 気筒の 3 分の 1 ほど');
+    // 並びを替え続けても、前の結果は残る。実験を選び直すと、消える（動かし方の「並びを比べる」）
+    press('組み替え');
+    select(T.settings.names.layout, '6');
+    press(T.rebuild.apply);
+    expect(compared(T.settings.names.layout)).toEqual([T.settings.layouts['4'], T.settings.layouts['6']]);
+    choose('six-1' satisfies SampleId);
+    expect(compared(T.settings.names.layout)).toEqual([]);
+    expect(region('値の欄').textContent).toContain(T.compare.none);
   });
 });
 

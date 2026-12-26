@@ -1,59 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { type Controls, createSession, initialState, type State, withControls } from '../src/engine';
-import { type SampleId } from '../src/samples';
-import { decodeShare, encodeShare, MAX_LENGTH, type Shared } from '../src/share';
-import { build, type Build, BUILD_RANGES, differing, sampleEngine, SETTING_KEYS, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
+import { decodeShare, encodeShare, MAX_LENGTH } from '../src/share';
+import { BUILD_RANGES, sampleEngine, SETTING_KEYS, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
 import { figuresFor, FIRST_LOOK, TABS, WAVES } from '../src/share/look';
 import { TEXTS, tellStory } from '../src/text';
 import { createComparer } from '../src/ui/model/compare';
-import { openStart, openText, type Opened, textOf } from '../src/ui/model/opened';
-import { createPlayer, type Player } from '../src/ui/model/player';
+import { openStart, textOf } from '../src/ui/model/opened';
+import { createPlayer } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
 import { move, picker, randomNumbers, SINGLES, withState } from './helpers';
+import { bits, built, checkRecord, opened, problem, read, start, swapped, written } from './shared';
 
-const start = (sample: SampleId): string => `v=1&e=${sample}`;
-const built = (sample: SampleId, changes: Partial<Settings> = {}): Build => build(sample, { ...settingsOf(sample), ...changes });
-const written = (shared: Partial<Shared> & Pick<Shared, 'engine' | 'opening'>): string => {
-  const text = encodeShare({ sample: 'idle-1', settings: STANDARD, look: FIRST_LOOK, ...shared });
-  if (text === null) throw new Error('URL にできない');
-  return text;
-};
-const read = (text: string): Shared => {
-  const result = decodeShare(text);
-  if (!result.ok) throw new Error(`${result.problem}: ${text}`);
-  return result.shared;
-};
-const problem = (text: string): string => {
-  const result = decodeShare(text);
-  return result.ok ? 'ok' : result.problem;
-};
-const opened = (text: string): Opened => {
-  const result = openText(text);
-  if (typeof result === 'string') throw new Error(`${result}: ${text}`);
-  return result;
-};
-/** `,` でつないだ値の、`index` 番目を書き換える。 */
-const swapped = (list: string, index: number, value: string): string => list.split(',').map((each, i) => (i === index ? value : each)).join();
-/** 状態の数を、ビットまで比べられる文字にする。`JSON` では、-0 と 0 が同じになる */
-const bits = (state: State): string => JSON.stringify(state, (_, value: unknown) => (Object.is(value, -0) ? '-0' : value));
-
-/** 記録 `position` の URL を開き、同じ記録になるかを見る。 */
-function checkRecord(player: Player, sample: SampleId, settings: Settings = settingsOf(sample)): void {
-  const text = textOf({ sample, settings, player, look: FIRST_LOOK });
-  if (text === null) throw new Error('URL にできない');
-  const { record, oldest } = player;
-  const { player: other, settings: read, notice, look } = opened(text);
-  const before = record.position > oldest ? player.recordAt(record.position - 1) : null;
-  const same =
-    notice === null &&
-    bits(other.record.state) === bits(record.state) &&
-    JSON.stringify([other.record.events, other.latest, other.engine.definition, look]) === JSON.stringify([record.events, before === null ? 0 : 1, player.engine.definition, FIRST_LOOK]) &&
-    differing(read, settings).length === 0 &&
-    (before === null || (other.record.cause.type === record.cause.type && bits(other.recordAt(0).state) === bits(before.state))) &&
-    textOf({ sample, settings: read, player: other, look }) === text; // 読んだ URL を書き直すと、一字ずつ同じ
-  if (!same) throw new Error(`違う: ${text}`);
-}
+// 共有 URL の書き方・検査・開いた画面（docs/architecture.md 5.12）。1 気筒の実験で確かめる。2 気筒以上は share-multi.test.ts。
 
 describe('共有 URL の往復（SHR-01・SHR-04）', () => {
   it.each(SINGLES)('%s のすべての記録が、直前の記録とできごとも含めて、ビットまで同じに戻る', (id) => {
@@ -260,13 +219,14 @@ describe('他人の作った URL の検査（SHR-02）', () => {
     expect(problem(text)).toBe(expected);
   });
 
-  it('`now` を省けるのに書いてあれば、断る（1R-07）', () => {
+  it('初めの状態と同じ値の `now` が書いてあっても、開く。書き直すと、省かれる（6.7）', () => {
     const player = createPlayer(sampleEngine('idle-1'));
     player.control({ load: 3 });
     player.control({ load: 0 });
-    const text = textOf({ sample: 'idle-1', settings: STANDARD, player: player, look: FIRST_LOOK })!;
-    expect(problem(text)).toBe('ok');
-    expect(problem(text.replace(/&last=.*/, ''))).toBe('unreadable');
+    const text = textOf({ sample: 'idle-1', settings: STANDARD, player: player, look: FIRST_LOOK })!.replace(/&last=.*/, '');
+    expect(text).toContain('&now=');
+    const other = opened(text);
+    expect([other.player.record.cause, bits(other.player.record.state), textOf(other)]).toEqual([{ type: 'initial' }, bits(initialState(player.engine)), start('idle-1')]);
   });
 
   it.each(['', ' 1', '1.0', '+1', '-0', '01', '1e3', '0x10', '1_0', '１', 'NaN', 'Infinity', '-Infinity', '.5', '5.', 'null', '0.1000000000000000055'])('数の書き方 `%s` を、どこにあっても断る', (wrong) => {

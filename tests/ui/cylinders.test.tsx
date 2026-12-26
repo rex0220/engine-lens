@@ -10,7 +10,7 @@ import { createPlayer } from '../../src/ui/model/player';
 import { button, choose, figure, history, meter, part, pass, press, region, select, settle, show, slide } from './page';
 import { frame } from './setup';
 
-// 多気筒の画面（UI-11〜15、docs/architecture.md 6.4・6.5・6.9）。解説・値の欄・共有 URL は、6.10 の 3 と 4 で足す。
+// 多気筒の画面（UI-11〜15、docs/architecture.md 6.4・6.5・6.9）。値の欄は cylinder-values.test.tsx、共有 URL は share-multi.test.tsx。
 
 const APPLY = 'この値で、始めからやり直す';
 const ROW = /^並び/;

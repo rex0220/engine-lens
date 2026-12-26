@@ -21,14 +21,14 @@ export function Header({ text, language, onLanguage, sample, onSample, children 
   return (
     <header className="flex flex-wrap items-center gap-x-3 gap-y-1 max-md:gap-x-2 max-[32rem]:gap-x-1.5">
       <h1 className="text-lg leading-7 font-bold whitespace-nowrap max-md:text-base max-[32rem]:text-[0.9375rem]">{text.title}</h1>
-      {/* いちばん長い名前が入らなければ、次の行に送る。名前を切らないため（1D-06） */}
+      {/* 名前が入らなければ、次の行に送る。名前を切らないため（1D-06）。狭い窓では、欄の幅を、選んだ名前に合わせる。合わせないと、`<optgroup>` の字下げのぶん広がり、幅 390 で 1 行に収まらない（6.5） */}
       <label className="flex min-w-0 items-center gap-1.5 text-sm text-muted">
         {/* 狭い窓では、題名と言語と 1 行に収めるため、読み上げだけに残す */}
         <span className="max-md:sr-only">{text.sample}</span>
         <select
           value={sample}
           onChange={({ target }) => onSample(target.value as SampleId)}
-          className="min-w-0 rounded border border-line bg-raised px-1.5 py-0.5 text-sm font-semibold text-ink"
+          className="min-w-0 rounded border border-line bg-raised px-1.5 py-0.5 text-sm font-semibold text-ink max-[32rem]:field-sizing-content"
         >
           {(Object.keys(MODELS) as Model[]).map((model) => (
             <optgroup key={model} label={text.models[model]}>

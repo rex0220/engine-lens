@@ -1,10 +1,10 @@
-import { type Engine, initialState, type Opening, restoreState, type State } from '../engine';
-import { isSampleId } from '../samples';
-import { type Build, buildEngine, differing, SETTING_KEYS, type SettingKey, type Settings, settingsOf } from './experiment';
+import { type ChamberState, type Engine, initialState, mapCylinders, type Opening, type PerCylinder, restoreState, type State } from '../engine';
+import { isSampleId, type SampleId } from '../samples';
+import { type Build, buildEngine, canDivide, CONTROL_KEYS, differing, SETTING_KEYS, type SettingKey, type Settings, settingsOf } from './experiment';
 import { isLayoutId } from './layout';
 import { FIGURES, figuresFor, FIRST_LOOK, type Look, TABS, WAVES } from './look';
 
-// 共有 URL の `#` の後ろ（docs/architecture.md 5.12、SHR-01〜04）。
+// 共有 URL の `#` の後ろ（docs/architecture.md 5.12・6.7、SHR-01〜06）。
 //
 // 同じ記録と見え方からは、いつも同じ文字ができる。読むときは、他人が作ったものとして検査する。
 
@@ -23,55 +23,58 @@ export type ShareProblem = 'unreadable' | 'newer' | 'unknown-sample' | 'out-of-r
 export type ShareResult = { readonly ok: true; readonly shared: Shared } | { readonly ok: false; readonly problem: ShareProblem };
 
 const VERSION = '1';
-/** これより長い文字は読まない */
+/** これより長い文字は読まず、書かない（SHR-06） */
 export const MAX_LENGTH = 2000;
 /** 書く順 */
-const KEYS = ['v', 'e', 'set', 'now', 'last', 'fig', 'wave', 'tab'] as const;
+const KEYS = ['v', 'e', 'set', 'now', 'last', 'fig', 'wave', 'tab', 'cyl'] as const;
 type Key = (typeof KEYS)[number];
 
 const write = (value: number | boolean | string): string => String(typeof value === 'boolean' ? Number(value) : value);
-const readBoolean = (text: string): boolean | null => (text === '1' ? true : text === '0' ? false : null);
+const readBoolean = (text: string | undefined): boolean | null => (text === '1' ? true : text === '0' ? false : null);
 /** 数を読む。同じ値の書き方を 1 通りにするため、書き戻して同じ文字になるものだけを読む。 */
-function readNumber(text: string): number | null {
+function readNumber(text = ''): number | null {
   const value = Number(text);
   return Number.isFinite(value) && String(value) === text ? value : null;
 }
 
-/** 状態の値と、書く順 */
-const STATE_KEYS = [
-  'cycle', 'angle', 'omega', 'time', 'cycleEnergy', 'mass', 'energy', 'fuel', 'fired', 'age', 'duration', 'throttle', 'load', 'advance', 'spark',
-] as const;
-type StateKey = (typeof STATE_KEYS)[number];
+/** 状態の値と、書く順。気筒の中身は、1 番から順に、気筒の数だけ続ける。操作の値は、その後ろ */
+const WHOLE_KEYS = ['cycle', 'angle', 'omega', 'time', 'cycleEnergy'] as const;
+const CONTENT_KEYS = ['mass', 'energy', 'fuel', 'fired', 'age', 'duration'] as const;
 
 /** 状態を `,` でつなぐ。燃えていなければ、`age` と `duration` は空。`String()` は、読み戻すとビットまで同じになる、いちばん短い十進で書く。 */
-function writeState({ cycle, angle, omega, time, cycleEnergy, chambers: [{ mass, energy, fuel, fired, burn }], controls }: State): string {
-  const values: Readonly<Record<StateKey, number | boolean | string>> = {
-    cycle, angle, omega, time, cycleEnergy, mass, energy, fuel, fired, age: burn?.age ?? '', duration: burn?.duration ?? '', ...controls,
-  };
-  return STATE_KEYS.map((key) => write(values[key])).join();
+function writeState(state: State): string {
+  const contents = state.chambers.flatMap(({ burn, ...content }) => {
+    const values = { ...content, age: burn?.age ?? '', duration: burn?.duration ?? '' };
+    return CONTENT_KEYS.map((key) => values[key]);
+  });
+  return [...WHOLE_KEYS.map((key) => state[key]), ...contents, ...CONTROL_KEYS.map((key) => state.controls[key])].map(write).join();
 }
-/** `writeState()` の書いたものを読む。ありうる状態かどうかは調べない。 */
-function readState(text: string): State | null {
-  const parts = text.split(',');
-  const at = (key: StateKey): string => parts[STATE_KEYS.indexOf(key)] ?? '';
-  const isBurning = at('age') !== '' || at('duration') !== '';
-  const isReadable = (key: StateKey): boolean => {
-    if (key === 'fired' || key === 'spark') return readBoolean(at(key)) !== null;
-    return (!isBurning && (key === 'age' || key === 'duration')) || readNumber(at(key)) !== null;
-  };
-  if (parts.length !== STATE_KEYS.length || !STATE_KEYS.every(isReadable)) return null;
 
-  const [number, boolean] = [(key: StateKey) => Number(at(key)), (key: StateKey) => at(key) === '1'];
-  const burn = isBurning ? { age: number('age'), duration: number('duration') } : null;
-  return {
-    cycle: number('cycle'),
-    angle: number('angle'),
-    omega: number('omega'),
-    time: number('time'),
-    cycleEnergy: number('cycleEnergy'),
-    chambers: [{ mass: number('mass'), energy: number('energy'), fuel: number('fuel'), fired: boolean('fired'), burn }],
-    controls: { throttle: number('throttle'), load: number('load'), advance: number('advance'), spark: boolean('spark') },
-  };
+/** 読んだ値。書き方の違うものは null */
+type Read<T> = { readonly [K in keyof T]: T[K] | null };
+const isRead = <T extends object>(values: Read<T>): values is T & Read<T> => !Object.values(values).includes(null);
+
+function readContent([mass, energy, fuel, fired, age, duration]: readonly string[]): ChamberState | null {
+  const content: Read<Omit<ChamberState, 'burn'>> = { mass: readNumber(mass), energy: readNumber(energy), fuel: readNumber(fuel), fired: readBoolean(fired) };
+  const burn: Read<NonNullable<ChamberState['burn']>> | null = age === '' && duration === '' ? null : { age: readNumber(age), duration: readNumber(duration) };
+  return isRead(content) && (burn === null || isRead(burn)) ? { ...content, burn } : null;
+}
+/** `writeState()` の書いたものを読む。値の数が合わなければ null。ありうる状態かどうかは調べない。 */
+function readState(text: string, { chambers }: Engine): State | null {
+  const parts = text.split(',');
+  const end = WHOLE_KEYS.length + CONTENT_KEYS.length * chambers.length;
+  if (parts.length !== end + CONTROL_KEYS.length) return null;
+
+  const [cycle, angle, omega, time, cycleEnergy] = parts;
+  const whole: Read<Pick<State, (typeof WHOLE_KEYS)[number]>> = { cycle: readNumber(cycle), angle: readNumber(angle), omega: readNumber(omega), time: readNumber(time), cycleEnergy: readNumber(cycleEnergy) };
+  const [throttle, load, advance, spark] = parts.slice(end);
+  const controls: Read<State['controls']> = { throttle: readNumber(throttle), load: readNumber(load), advance: readNumber(advance), spark: readBoolean(spark) };
+  const contents = mapCylinders(chambers, (_, i) => {
+    const from = WHOLE_KEYS.length + CONTENT_KEYS.length * i;
+    return readContent(parts.slice(from, from + CONTENT_KEYS.length));
+  });
+  const areRead = (list: PerCylinder<ChamberState | null>): list is PerCylinder<ChamberState> => !list.includes(null);
+  return isRead(whole) && areRead(contents) && isRead(controls) ? { ...whole, chambers: contents, controls } : null;
 }
 
 function readSetting(key: SettingKey, text: string): Settings[SettingKey] | null {
@@ -81,12 +84,13 @@ function readSetting(key: SettingKey, text: string): Settings[SettingKey] | null
 }
 const isSettingKey = (name: string): name is SettingKey => (SETTING_KEYS as readonly string[]).includes(name);
 
-/** `set` を読む。知らない名前、重なった名前、見本と同じ値は断る。 */
-function readSettings(text: string, usual: Settings): Settings | null {
+/** `set` を読む。知らない名前、重なった名前、見本と同じ値、並びを組み替えられない実験の `layout` は断る。 */
+function readSettings(text: string, sample: SampleId): Settings | null {
+  const usual = settingsOf(sample);
   const changes = new Map<SettingKey, Settings[SettingKey]>();
   for (const item of text.split(',')) {
     const [name = '', written = '', ...rest] = item.split(':');
-    if (!isSettingKey(name) || changes.has(name) || rest.length > 0) return null;
+    if (!isSettingKey(name) || changes.has(name) || rest.length > 0 || (name === 'layout' && !canDivide(sample))) return null;
     const value = readSetting(name, written);
     if (value === null || value === usual[name]) return null;
     changes.set(name, value);
@@ -100,27 +104,30 @@ function readChoice<T extends string>(text: string | undefined, choices: readonl
   return text === undefined ? first : (others.find((each) => each === text) ?? null);
 }
 
-/** まだ URL にできないエンジンか。2 気筒以上の書き方は、設計書 6.10 の 4 で足す */
-const isUnready = ({ chambers }: Engine): boolean => chambers.length > 1;
-
-/** `#` の後ろに書く文字を作る。読んだときに断られる状態（時刻が大きすぎるときなど）なら null。 */
+/**
+ * `#` の後ろに書く文字を作る。読んだときに断られる状態（時刻が大きすぎるときなど）なら null。
+ * 2,000 文字を超えるときは、直前の記録が無いものとして書く（SHR-04・SHR-06）。
+ */
 export function encodeShare({ sample, settings, engine, opening: { state, before }, look }: Shared): string | null {
-  if (isUnready(engine)) return null;
   if ([state, before].some((each) => each !== undefined && restoreState(engine, each) === null)) return null;
   const now = writeState(state);
-  const isStart = before === undefined && now === writeState(initialState(engine));
   /** 省けるものは空 */
-  const values: Readonly<Record<Key, string>> = {
-    v: VERSION,
-    e: sample,
-    set: differing(settingsOf(sample), settings).map((key) => `${key}:${write(settings[key])}`).join(),
-    now: isStart ? '' : now,
-    last: before === undefined ? '' : writeState(before),
-    fig: look.figure === FIRST_LOOK.figure ? '' : look.figure,
-    wave: look.wave === FIRST_LOOK.wave ? '' : look.wave,
-    tab: look.tab === FIRST_LOOK.tab ? '' : look.tab,
+  const textWith = (last: string): string => {
+    const values: Readonly<Record<Key, string>> = {
+      v: VERSION,
+      e: sample,
+      set: differing(settingsOf(sample), settings).map((key) => `${key}:${write(settings[key])}`).join(),
+      now: last === '' && now === writeState(initialState(engine)) ? '' : now,
+      last,
+      fig: look.figure === FIRST_LOOK.figure ? '' : look.figure,
+      wave: look.wave === FIRST_LOOK.wave ? '' : look.wave,
+      tab: look.tab === FIRST_LOOK.tab ? '' : look.tab,
+      cyl: look.cylinder === FIRST_LOOK.cylinder ? '' : String(look.cylinder + 1),
+    };
+    return KEYS.flatMap((key) => (values[key] === '' ? [] : [`${key}=${values[key]}`])).join('&');
   };
-  return KEYS.flatMap((key) => (values[key] === '' ? [] : [`${key}=${values[key]}`])).join('&');
+  const text = textWith(before === undefined ? '' : writeState(before));
+  return text.length > MAX_LENGTH ? textWith('') : text;
 }
 
 /** `#` の後ろを読む（SHR-02）。例外は出さない。`last` が `now` につながるかどうかは、履歴を作るときに調べる。 */
@@ -143,27 +150,26 @@ export function decodeShare(text: string): ShareResult {
   const sample = values.get('e');
   if (sample === undefined) return no('unreadable');
   if (!isSampleId(sample)) return no('unknown-sample');
-  const usual = settingsOf(sample);
   const set = values.get('set');
-  const settings = set === undefined ? usual : readSettings(set, usual);
+  const settings = set === undefined ? settingsOf(sample) : readSettings(set, sample);
   if (settings === null) return no('unreadable');
 
   const built = buildEngine(sample, settings);
   if (!built.ok) return no('out-of-range');
   const { engine } = built;
-  if (isUnready(engine)) return no('unknown-sample');
 
-  const start = initialState(engine);
   const [now, last] = [values.get('now'), values.get('last')];
-  if (now === undefined ? last !== undefined : last === undefined && now === writeState(start)) return no('unreadable');
-  const given = now === undefined ? start : readState(now);
-  const givenBefore = last === undefined ? undefined : readState(last);
+  if (now === undefined && last !== undefined) return no('unreadable');
+  // 初めの状態と同じ値の `now` は、省けるはずでも断らない。初めの状態の最後の桁は CPU で違い、書いた機械では省けなかったことがある（6.7）
+  const given = now === undefined ? initialState(engine) : readState(now, engine);
+  const givenBefore = last === undefined ? undefined : readState(last, engine);
   if (given === null || givenBefore === null) return no('unreadable');
   const state = restoreState(engine, given);
   const before = givenBefore === undefined ? undefined : restoreState(engine, givenBefore);
   if (state === null || before === null) return no('impossible');
 
   const [figure, wave, tab] = [readChoice(values.get('fig'), FIGURES), readChoice(values.get('wave'), WAVES), readChoice(values.get('tab'), TABS)];
-  if (figure === null || wave === null || tab === null || !figuresFor(engine.chambers.length).includes(figure)) return no('unreadable');
-  return { ok: true, shared: { sample, settings, engine, opening: { state, before }, look: { ...FIRST_LOOK, figure, wave, tab } } };
+  const cylinder = readChoice(values.get('cyl'), mapCylinders(engine.chambers, (_, i) => String(i + 1)));
+  if (figure === null || wave === null || tab === null || cylinder === null || !figuresFor(engine.chambers.length).includes(figure)) return no('unreadable');
+  return { ok: true, shared: { sample, settings, engine, opening: { state, before }, look: { figure, wave, tab, cylinder: Number(cylinder) - 1 } } };
 }

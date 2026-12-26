@@ -10,7 +10,7 @@ import {
   arranged, engineOf, ENOUGH, isBalanced, isDeepFrozen, type Json, move, MULTI, randomNumbers, rpmOf, run, totalAngle, untilZero, withState,
 } from './helpers';
 
-// 多気筒（docs/architecture.md 6.3・6.9）。画面と共有 URL は、6.10 の 2 から後で足す。
+// 多気筒（docs/architecture.md 6.3・6.9）。画面は tests/ui/cylinders.test.tsx、共有 URL は share-multi.test.ts。
 
 const engines = new Map(LAYOUT_IDS.map((name) => [name, engineOf(arranged(name))]));
 const engine = (name: LayoutId): Engine => engines.get(name)!;
