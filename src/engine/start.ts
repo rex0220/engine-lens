@@ -1,4 +1,4 @@
-import { mapCylinders } from './cylinders';
+import { mapCylinders, type PerCylinder } from './cylinders';
 import type { Chamber, Engine } from './definition/compile';
 import { AMBIENT, RESIDUAL_TEMPERATURE } from './gas';
 import { advance } from './section';
@@ -16,20 +16,20 @@ function filled({ gas }: Engine, { shapeAt }: Chamber, angle: number, temperatur
 
 /**
  * 1 番より後の気筒の、初めの中身（AD-27）。自分の吸気の上死点に、1 番と同じガスが入ったところから、
- * 初めの回転数のまま、いまの角度まで回してきたものとする。
+ * 初めの回転数のまま、いまの角度まで回してきたものとする。刻みの上限までに計算できなければ null。
  */
-function turned(engine: Engine, chamber: Chamber, from: State): ChamberState {
+function turned(engine: Engine, chamber: Chamber, from: State): ChamberState | null {
   const alone: Engine = { ...engine, inertia: HEAVY, chambers: [{ ...chamber, delay: 0 }], valveStops: engine.valveStops.filter(({ cylinder }) => cylinder === 0) };
   let state = from;
   while (state.angle !== CYCLE - chamber.delay) {
     const result = advance(alone, state);
-    if (result.type !== 'moved') throw new Error(`${chamber.delay}° 遅れの気筒の、初めの状態を作れません`);
+    if (result.type !== 'moved') return null;
     state = result.next;
   }
   return state.chambers[0];
 }
 
-function start(engine: Engine): State {
+function start(engine: Engine): State | null {
   const { from, rpm, throttle, load, advance: advanced, spark } = engine.definition.start;
   const isRunning = from === 'running';
   const angle = isRunning ? 0 : 180;
@@ -46,15 +46,25 @@ function start(engine: Engine): State {
     chambers: [first],
     controls: { throttle, load, advance: advanced, spark },
   };
-  return freezeState({ ...state, chambers: mapCylinders(engine.chambers, (chamber, i) => (i === 0 ? first : turned(engine, chamber, state))) });
+  const chambers = mapCylinders(engine.chambers, (chamber, i) => (i === 0 ? first : turned(engine, chamber, state)));
+  return chambers.includes(null) ? null : freezeState({ ...state, chambers: chambers as PerCylinder<ChamberState> });
 }
 
 /** 前に作った、初めの状態。6 気筒では 20 ミリ秒ほどかかり、共有 URL を書くたびに要る（6.3） */
-const made = new WeakMap<Engine, State>();
+const made = new WeakMap<Engine, State | null>();
+
+/** 初めの状態。2 番から後の気筒のものを計算できなければ null。定義の検査（parse.ts）が、先に調べて断る（2aC-01） */
+export function firstState(engine: Engine): State | null {
+  const known = made.get(engine);
+  if (known !== undefined) return known;
+  const state = start(engine);
+  made.set(engine, state);
+  return state;
+}
 
 /** 初めの状態（DEF-06・DEF-11）。中まで凍結してあり、同じエンジンには、いつも同じものを返す。 */
 export function initialState(engine: Engine): State {
-  const state = made.get(engine) ?? start(engine);
-  made.set(engine, state);
+  const state = firstState(engine);
+  if (state === null) throw new Error('初めの状態を作れません。エンジンは parseEngine() で作ってください');
   return state;
 }

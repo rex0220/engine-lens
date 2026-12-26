@@ -64,7 +64,7 @@ export const helpEn: HelpTexts = {
         ['[Meters]', '[Angle], [Speed], [Pressure], [Temperature], [Net torque] and [Energy left] at the same moment as the figures. The speed is negative while the crank turns backward. [Energy left] compares the energy now with the start of this cycle, in percent. With two or more cylinders, the values of the selected one have its number in their names.'],
         ['[Values]', 'For each stroke, how much energy the gas added and how much friction and load used. The gas torque, the volume, the masses of gas and fuel and more are shown too. With two or more cylinders, the rows follow the strokes of the selected one, and the energy from the gas is split into [This cyl.] and [Other cyl.].'],
         ['[Rebuild]', 'Change how the engine is built and how it starts.'],
-        ['[Before/after]', 'Puts the results from before the last rebuild next to the current ones: the speed, the highest pressure, the speed fluctuation, where the speed reached zero and more.'],
+        ['[Before/after]', 'Puts the results from before the last rebuild next to the current ones: the speed, the highest pressure, the speed fluctuation, where the speed reached zero and more. If you rebuild again without moving the engine, the [Before] column keeps the results from the last time you moved it.'],
         ['[Vibration]', 'The force that shakes the mount of the engine. While this is chosen, an arrow in the cutaway shows the force at that moment. With two or more cylinders, the size of the couple is shown too.'],
       ],
     },
@@ -187,7 +187,7 @@ export const helpEn: HelpTexts = {
       rows: [
         ['First order', 'Shaking that comes once per turn, because the piston moves up and down. It is gone when the [Counterweight] and the [Balancer shaft] are both at 50%. In the inline four and the inline six, the cylinders cancel each other’s.'],
         ['Second order', 'A smaller shaking that comes twice per turn, because the connecting rod tilts. Weights that turn at the speed of the crank cannot cancel it.'],
-        ['Couple', 'Shaking that tilts the mount, as if one end of the cylinder row were pushed up and the other end down. Even when the forces add up to zero, it remains if they act at different places. It is measured in N·m.'],
+        ['Couple', 'Shaking that tilts the mount, as if one end of the cylinder row were pushed up and the other end down. Even when the forces add up to zero, it can remain, like the [First-order couple] of the [Inline twin (180°)]. It is measured in N·m.'],
         ['Speed fluctuation', 'Not shaking of the mount, but unevenness of the rotation: the difference between the fastest and the slowest moment of a cycle, divided by the average speed.'],
       ],
     },

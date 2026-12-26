@@ -2,14 +2,15 @@
 //
 // 純粋な TypeScript だけを置く。React・DOM・ブラウザーの API・時計・乱数を使わない（要件 ENG-01・ENG-02）。
 export type * from './definition/types';
-export { FORMAT, parseEngine, type ParseResult, RANGES, type Span, VERSION } from './definition/parse';
+export { FORMAT, parseEngine, type ParseResult, RANGES, VERSION } from './definition/parse';
+export type { Span } from './definition/ranges';
 export type { Chamber, Engine } from './definition/compile';
 export { crankAngle, cylinderAngle, mapCylinders, type PerCylinder } from './cylinders';
 export { AMBIENT, valveAreaAt } from './gas';
 export { type ChamberState, type State, withControls } from './state';
 export { initialState } from './start';
 export { advance, type Advance, type Balance, type ChamberBalance, type EngineEvent, type EventKind, type FailureReason, type Point, type Residual, sparkAngle } from './section';
-export { inspect, type Reading, type Stroke, strokeAt } from './inspect';
+export { inspect, type Reading, type Stroke, strokeAt, strokeBetween } from './inspect';
 export { trace, type Trace } from './trace';
 export { CYCLE, RADIANS_PER_SECOND_PER_RPM } from './units';
 export { shake, type Shake, shakeOrders, type ShakeOrders, type Sway } from './vibration';

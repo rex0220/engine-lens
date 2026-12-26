@@ -465,7 +465,11 @@ describe('案内の中身（HLP-02）', () => {
       const numbered = (layout: LayoutId, separator: string): string => firingOrder(layout).join(separator);
       expectWords(word(0, 2), [`直列 4 気筒の 3 番なら、${LAYOUTS['4'].delays[2]}° の遅れ`, '吸気の初めを 0°', '1 番はクランクの角度と同じ'], [`cylinder 3 of the inline four is ${LAYOUTS['4'].delays[2]}° behind`, 'from 0° at the start of intake of that cylinder', 'For cylinder 1, it is the same as the crank angle']);
       expectWords(word(0, 3), [`直列 4 気筒では ${numbered('4', '・')} 番の順に ${intervalOf('4')}° ごと`, `直列 6 気筒では ${numbered('6', '・')} 番の順に ${intervalOf('6')}° ごと`], [`In the inline four, it is ${numbered('4', ', ')}, every ${intervalOf('4')}°`, `In the inline six, it is ${numbered('6', ', ')}, every ${intervalOf('6')}°`]);
-      expectWords(word(3, 2), ['力を足すと 0 になっても'], ['Even when the forces add up to zero', 'as if one end of the cylinder row were pushed up']);
+      // 偶力は、力が打ち消し合っても残る並び（2 気筒の 180°）と、残らない並び（4・6 気筒）がある（2aD-01）
+      const halfTurn = ordersOf(playerOf('idle-1', { layout: '2-180' }), 3000);
+      expect([halfTurn.first < 1e-6, halfTurn.couple > 1]).toEqual([true, true]);
+      expect([ordersOf(four, 3000).couple, gone.couple].map((value) => value < 1e-6)).toEqual([true, true]);
+      expectWords(word(3, 2), ['力を足すと 0 になっても、残ることがあります', '[直列 2 気筒（180°）] の [一次の偶力]'], ['Even when the forces add up to zero, it can remain, like the [First-order couple] of the [Inline twin (180°)]', 'as if one end of the cylinder row were pushed up']);
     },
 
     '並びを比べる手順と、並びの違い（UI-08・15、DEF-10・11、2aR-07）': () => {
@@ -484,6 +488,9 @@ describe('案内の中身（HLP-02）', () => {
       expectWords(word(3, 3), ['1 サイクルの間の、いちばん速いときと遅いときの差を、平均で割ったもの'], ['the difference between the fastest and the slowest moment of a cycle, divided by the average speed']);
       expectWords(step(8), [`[${cycles} サイクル] を押す`, `1 気筒のまま、${cycles} サイクル先まで進みます`], [`press [${cycles} cycles]`, `goes ${cycles} cycles ahead, still with one cylinder`]);
       expectWords(step(9), ['[直列 4 気筒]', `もう一度 [${cycles} サイクル] を押す`, `${count} つの気筒に分けた`, `1 気筒の ${times} 分の 1 ほど`], [`press [${cycles} cycles] again`, `among ${NUMBERS[count]} cylinders`, 'is about one third of that with one cylinder', 'While one cylinder compresses its gas, another is expanding and adds energy']);
+
+      // 動きは tests/ui/experiment.test.tsx の「動かさずに続けて組み替えたときは」で確かめる（2aD-04）
+      expectWords((texts) => texts.screen.flatMap(({ rows }) => rows).find(([name]) => name === '[前と後]' || name === '[Before/after]')!.join(), ['動かさずに続けて組み替えたときは、最後に動かした結果が [前] に残ります'], ['If you rebuild again without moving the engine, the [Before] column keeps the results from the last time you moved it']);
 
       // 並びを替えられるのは、標準のアイドルと、多気筒の 3 つ。バランサー軸とキックは、1 気筒だけ
       expect(SAMPLE_IDS.filter(canDivide)).toEqual(['idle-1', ...MODELS.multi]);

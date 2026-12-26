@@ -30,11 +30,18 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 function account({ extent, isPrevious, start, end, before, after, gas, others, resistance, ...words }: AccountWords): string {
   const name = `the ${isPrevious ? 'previous ' : ''}${strokeName(words)}`;
   const shared = ({ seat, work }: NonNullable<AccountWords['others']>): string => {
-    const amount = `${gas.isNet ? 'a net ' : ''}${gas.amount}`;
-    const own = gas.type === 'gain' ? `added ${amount} ${{ expand: 'as its gas expanded', atmosphere: 'as atmospheric pressure pushed it' }[gas.way]}` : `used ${amount} ${COSTS[gas.way]}`;
-    return `cylinder ${seat.number} ${own}, ${theOthers(seat)} ${did(work)}, and friction and load used ${resistance}.`;
+    const own = (): string => {
+      if (gas.type === 'none') return did(gas);
+      const amount = `${gas.isNet ? 'a net ' : ''}${gas.amount}`;
+      return gas.type === 'gain' ? `added ${amount} ${{ expand: 'as its gas expanded', atmosphere: 'as atmospheric pressure pushed it' }[gas.way]}` : `used ${amount} ${COSTS[gas.way]}`;
+    };
+    return `cylinder ${seat.number} ${own()}, ${theOthers(seat)} ${did(work)}, and friction and load used ${resistance}.`;
   };
-  const spent = others !== null ? shared(others) : `${gas.type === 'gain' ? `${GAINS[gas.way]} added` : `${COSTS[gas.way]} used`}${gas.isNet ? ' a net' : ''} ${gas.amount}, and friction and load used ${resistance}.`;
+  const alone = (): string => {
+    if (gas.type === 'none') return `the gas ${did(gas)}`;
+    return `${gas.type === 'gain' ? `${GAINS[gas.way]} added` : `${COSTS[gas.way]} used`}${gas.isNet ? ' a net' : ''} ${gas.amount}`;
+  };
+  const spent = others !== null ? shared(others) : `${alone()}, and friction and load used ${resistance}.`;
   if (before === null) return `Starting from zero speed${isPrevious ? ` in ${name}` : ''}, ${spent} ${after === null ? 'The speed is zero again.' : `The energy is now ${after}.`}`;
   if (after === null) return `The moving parts had ${before} at ${extent === 'part' ? start : `the start of ${name}`}. ${capital(spent)} Nothing is left.`;
   const scope = { whole: `During ${name}`, 'so-far': `So far in ${name}`, part: `From ${start} to ${end}` }[extent];

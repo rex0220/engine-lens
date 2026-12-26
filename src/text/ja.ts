@@ -23,8 +23,14 @@ const COSTS: Readonly<Record<Cost, string>> = {
 };
 const GAINS: Readonly<Record<Gain, string>> = { expand: 'ガスが膨らんで押したぶんの', atmosphere: '大気圧に押されたぶんの' };
 
+const LESS = '未満';
+/**
+ * 勢いや仕事の量に、語を続ける。「3.1 J 使い」のように、単位の後には空白を置く。
+ * 「0.01 J 未満を使い」のように、「未満」の後には置かず、要るときは助詞 `particle` をはさむ（5.9）
+ */
+const joined = (amount: string, rest: string, particle = ''): string => (amount.endsWith(LESS) ? `${amount}${particle}${rest}` : `${amount} ${rest}`);
 /** 1 つの気筒の仕事。ちょうど 0 なら、「渡した」「使った」とは書かない（2aR-06） */
-const did = ({ type, amount }: Work): string => `${amount} ${{ gain: '渡し', cost: '使い', none: 'で' }[type]}`;
+const did = ({ type, amount }: Work): string => (type === 'none' ? joined(amount, 'で') : joined(amount, { gain: '渡し', cost: '使い' }[type], 'を'));
 /** 書くトルクが全気筒の合計なら、そう書く */
 const allGas = (isTotal: boolean, particle: string): string => (isTotal ? `全気筒のガス${particle}、合わせて` : `ガス${particle}`);
 
@@ -36,25 +42,29 @@ function account({ extent, isPrevious, start, end, before, after, gas, others, r
   const name = `${isPrevious ? '1 つ前の' : ''}${strokeName(words)}`;
   const since = extent === 'part' ? `${start} で` : `${name}の初めに`;
   const scope = { whole: `${name}では、`, 'so-far': `${name}の初めからここまでに、`, part: `${start} から ${end} までに、` }[extent];
-  const isGain = gas.type === 'gain';
-  const amount = `${gas.isNet ? '差し引き' : ''} ${gas.amount}`;
+  const net = gas.type !== 'none' && gas.isNet ? '差し引き ' : ' ';
+  const used = (verb: string): string => `摩擦と負荷に ${joined(resistance, verb, 'を')}`;
+  const isNow = after === null ? 'また速さが 0 になりました。' : `勢いは ${joined(after, 'になりました。')}`;
   if (others !== null) {
     // 勢いは全体に 1 つなので、この気筒とほかの気筒に分ける（6.6）
-    const own = isGain ? `${{ expand: 'ガスが膨らんで押して', atmosphere: '大気圧に押されて' }[gas.way]}${amount} 渡し` : `${COSTS[gas.way]}${amount} 使い`;
-    const works = `${others.seat.number} 番は${own}、ほかの気筒は ${did(others.work)}、摩擦と負荷に ${resistance} `;
-    if (before === null) return `${isPrevious ? `${name}では、` : ''}速さ 0 から、${works}使い、${after === null ? 'また速さが 0 に' : `勢いは ${after} に`}なりました。`;
-    if (after === null) return `${since}、勢いは ${before} ありました。${works}使って、無くなりました。`;
-    return `${scope}${works}使い、勢いは ${before} から ${after} になりました。`;
+    const why = gas.type === 'none' ? '' : gas.type === 'gain' ? { expand: 'ガスが膨らんで押して', atmosphere: '大気圧に押されて' }[gas.way] : COSTS[gas.way];
+    const works = `${others.seat.number} 番は${why}${net}${did(gas)}、ほかの気筒は ${did(others.work)}、`;
+    if (before === null) return `${isPrevious ? `${name}では、` : ''}速さ 0 から、${works}${used('使い')}、${isNow}`;
+    if (after === null) return `${since}、勢いは ${joined(before, 'ありました')}。${works}${used('使って')}、無くなりました。`;
+    return `${scope}${works}${used('使い')}、勢いは ${joined(before, 'から')} ${joined(after, 'になりました')}。`;
   }
-  const taken = isGain ? `${GAINS[gas.way]}${amount} を受け取り、` : `${COSTS[gas.way]}${amount}、`;
-  const spent = `${taken}摩擦と負荷に ${resistance} 使い、`;
-  if (before === null) return `${isPrevious ? `${name}では、` : ''}速さ 0 から、${spent}${after === null ? 'また速さが 0 に' : `勢いは ${after} に`}なりました。`;
-  if (after !== null) return `${scope}${spent}勢いは ${before} から ${after} になりました。`;
-  return `${since} ${before} あった勢いは、${isGain ? `${GAINS[gas.way]}${amount} を足しても、` : taken}摩擦と負荷に ${resistance} 使われて、無くなりました。`;
+  /** `kept` は、受け取ったぶんの続け方 */
+  const taken = (kept: string): string => {
+    if (gas.type === 'none') return `ガスの仕事が ${joined(gas.amount, 'で')}、`;
+    return gas.type === 'gain' ? `${GAINS[gas.way]}${net}${joined(gas.amount, kept)}、` : `${COSTS[gas.way]}${net}${gas.amount}、`;
+  };
+  if (before === null) return `${isPrevious ? `${name}では、` : ''}速さ 0 から、${taken('を受け取り')}${used('使い')}、${isNow}`;
+  if (after !== null) return `${scope}${taken('を受け取り')}${used('使い')}、勢いは ${joined(before, 'から')} ${joined(after, 'になりました')}。`;
+  return `${since} ${joined(before, 'あった')}勢いは、${taken('を足しても')}${used('使われて')}、無くなりました。`;
 }
 
 /** 1 区間の、気筒ごとの仕事 */
-const works = ({ seat, degrees, own, others, resistance }: WorksWords): string => `この ${degrees} で、${seat.number} 番は ${did(own)}、ほかの気筒は ${did(others)}、摩擦と負荷に ${resistance} 使いました。`;
+const works = ({ seat, degrees, own, others, resistance }: WorksWords): string => `この ${degrees} で、${seat.number} 番は ${did(own)}、ほかの気筒は ${did(others)}、摩擦と負荷に ${joined(resistance, '使いました', 'を')}。`;
 
 function section({ place, start, end, isBackward, isBurning, ending, stroke }: SectionWords): string {
   const name = `${place}${STROKES[stroke]}行程`;
@@ -166,7 +176,7 @@ export const ja = {
       after: (angle: string | null, highest: string) => `${angle === null ? '' : `${angle} での`}点火の後です。圧力は ${highest} まで上がりました。`,
     },
     worst: (words: StrokeWords, ago: string, among: string, before: string, lost: string | null) =>
-      `直近の ${among} つの行程で、いちばん勢いを失ったのは、${ago} つ前の${strokeName(words)}です。${before} ${lost === null ? 'を、すべて' : `のうち、${lost} を`}失いました。`,
+      `直近の ${among} つの行程で、いちばん勢いを失ったのは、${ago} つ前の${strokeName(words)}です。${lost === null ? joined(before, 'を、すべて') : `${joined(before, 'のうち')}、${joined(lost, 'を')}`}失いました。`,
     changed: {
       names: { throttle: '絞り', load: '負荷', advance: '進角', spark: '点火' } satisfies Record<keyof Controls, string>,
       spark: { on: 'オン', off: 'オフ' },
@@ -214,11 +224,11 @@ export const ja = {
       /** 2 気筒以上のとき。`works` の後に、`whole` が続く */
       works,
       whole: (changed: string) => `動く部品の全体の勢いは${changed}。`,
-      gained: (amount: string, after: string) => ` ${amount} 増え、${after} になりました`,
-      paid: (amount: string, after: string) => ` ${amount} 減り、${after} になりました`,
-      same: (_: string, after: string) => `変わらず、${after} のままでした`,
+      gained: (amount: string, after: string) => ` ${joined(amount, '増え', 'だけ')}、${joined(after, 'になりました')}`,
+      paid: (amount: string, after: string) => ` ${joined(amount, '減り', 'だけ')}、${joined(after, 'になりました')}`,
+      same: (_: string, after: string) => `変わらず、${joined(after, 'のままでした')}`,
     },
-    standing: (speed: string, energy: string) => `回転数は ${speed}、勢い（運動エネルギー）は ${energy} です。`,
+    standing: (speed: string, energy: string) => `回転数は ${speed}、勢い（運動エネルギー）は ${joined(energy, 'です')}。`,
     provisional: '2 番から後の気筒は、仮の状態から始めています。落ち着くまで、何十サイクルもかかります。',
     guide: '「Step ▶」を押すと、クランクが 15° 進みます。',
     latest: {
@@ -227,7 +237,7 @@ export const ja = {
       stopped: (place: string, angle: string) => `直近に止まったのは、${place} ${angle} です。`,
     } satisfies Record<Milestone, (place: string, angle: string) => string>,
     firstStroke: '動かし始めてから、1 つ目の行程です。',
-    less: (amount: string) => `${amount} 未満`,
+    less: (amount: string) => `${amount} ${LESS}`,
     events: (list: readonly string[]) => `できごと: ${list.join('、')}`,
     event: (angle: string, name: string) => `${angle} ${name}`,
     /** ほかの気筒の点火。角度は、気筒によって違うので書かない */

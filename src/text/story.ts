@@ -19,7 +19,7 @@ export interface SectionWords extends StrokeWords {
   readonly isBurning: boolean;
   readonly ending: 'reversed' | 'stopped' | null;
 }
-/** 行程の収支に書くこと。勢いが 0 なら null */
+/** 行程の収支に書くこと。勢いが 0 なら null。ガスの仕事がちょうど 0 なら、理由も「差し引き」も書かない（2aD-02） */
 export interface AccountWords extends StrokeWords {
   readonly extent: Extent;
   readonly isPrevious: boolean;
@@ -27,7 +27,9 @@ export interface AccountWords extends StrokeWords {
   readonly end: string;
   readonly before: string | null;
   readonly after: string | null;
-  readonly gas: ({ readonly type: 'gain'; readonly way: Gain } | { readonly type: 'cost'; readonly way: Cost }) & { readonly amount: string; readonly isNet: boolean };
+  readonly gas:
+    | (({ readonly type: 'gain'; readonly way: Gain } | { readonly type: 'cost'; readonly way: Cost }) & { readonly amount: string; readonly isNet: boolean })
+    | { readonly type: 'none'; readonly amount: string };
   /** 2 気筒以上のときの、見ている気筒と、ほかの気筒の仕事。1 気筒なら null */
   readonly others: { readonly seat: Seat; readonly work: Work } | null;
   readonly resistance: string;
@@ -117,7 +119,7 @@ function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
         end: f.degrees(end),
         before: before === 0 ? null : energy(before),
         after: after === 0 ? null : energy(after),
-        gas: isGain(way) ? { type: 'gain', way, ...spent } : { type: 'cost', way, ...spent },
+        gas: gas === 0 ? { type: 'none', amount: spent.amount } : isGain(way) ? { type: 'gain', way, ...spent } : { type: 'cost', way, ...spent },
         others: seat === null || others === null ? null : { seat, work: work(others) },
         resistance: energy(resistance),
       });

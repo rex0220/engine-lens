@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cylinderAngle, type Engine, inspect, type State, strokeAt } from '../src/engine';
-import { explain, explainRun, type Passage, type Story, type Topic } from '../src/explain';
+import { accountsOf, explain, explainRun, type Passage, type Story, type Topic } from '../src/explain';
 import { MODELS, SAMPLE_IDS, type SampleId } from '../src/samples';
 import { build, sampleEngine, type Settings, settingsOf } from '../src/share/experiment';
 import { tellStory, TEXTS } from '../src/text';
@@ -59,6 +59,41 @@ describe('見出しと、始まり（UI-11、DEF-11）', () => {
     }
     expect(words(player, 2)).toMatch(/^2 サイクル目、3 番の気筒の排気行程（645° → 660°）\n/);
     expect(words(player, 2, 'en')).toMatch(/^Cycle 2, cylinder 3, exhaust \(645° → 660°\)\n/);
+  });
+
+  it.each(MODELS.multi)('%s: 行程の境目のごく手前で開いた状態から進めても、見出し・波形・収支の行程が、手前の行程になる（2aC-02・03）', (id) => {
+    const { engine, record: { state: start } } = started(id);
+    const view = new DataView(new ArrayBuffer(8));
+    const before = (value: number, steps: number): number => {
+      view.setFloat64(0, value);
+      view.setBigInt64(0, view.getBigInt64(0) - BigInt(steps));
+      return view.getFloat64(0);
+    };
+    const strokes = ['intake', 'compression', 'expansion', 'exhaust'] as const;
+    let count = 0;
+    engine.chambers.forEach(({ delay }, cylinder) => {
+      for (const [i, stroke] of strokes.entries()) {
+        for (const steps of [1, 2, 3]) {
+          const angle = before((delay + (i + 1) * 180) % 720 || 720, steps);
+          // 速さ 0 から動き出すように、ほかの気筒に、ガスを多く入れる。どれが押すかは角度で違うので、順に試す
+          for (const other of all(engine).filter((each) => each !== cylinder)) {
+            const { mass, energy: heat } = start.chambers[other]!;
+            const player = createPlayer(engine, { opening: { state: withState(start, { angle, omega: 0 }, { mass: 5 * mass, energy: 5 * heat }, other) } });
+            player.step();
+            if (player.record.cause.type !== 'section') continue;
+            const { headline } = storyOf(player, cylinder);
+            const [section] = sectionsOf(player, cylinder).slice(-1);
+            const label = `${cylinder + 1} 番の ${(i + 1) * 180}° の ${steps} つ手前（クランク ${angle}°）`;
+            expect(headline, label).toMatchObject({ kind: 'section', stroke });
+            expect([(section as unknown as { stroke: string }).stroke, accountsOf(engine, sectionsOf(player, cylinder), cylinder).at(-1)!.stroke], label).toEqual([stroke, stroke]);
+            expect(words(player, cylinder), label).not.toMatch(/undefined|NaN/);
+            count += 1;
+          }
+        }
+      }
+    });
+    // 2・4 気筒では、すべての気筒が同時に境目へ来るので、押すトルクが無く、止まったまま
+    expect(count > 20, `${count}`).toBe(id === 'six-1');
   });
 
   it('気筒の 0° に着く区間は、クランクの途中でも、720° と書く', () => {

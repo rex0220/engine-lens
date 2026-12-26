@@ -119,6 +119,9 @@ describe('並びの図（UI-12）', () => {
     fireEvent.click(figure(ROW).querySelector('[data-row="2"]')!);
     expect(chosen()).toBe('2');
     expect(meter('2 番の角度')).toBe('240°');
+    // 行に重なる縦線は、押す操作を受けない（2aD-03）。happy-dom は当たりを調べないので、Chrome でも確かめる
+    const above = [...figure(ROW).querySelectorAll('[data-row] ~ *')].filter(({ tagName }) => tagName !== 'g' && tagName !== 'text');
+    expect(above.map((each) => [each.getAttribute('data-part'), each.getAttribute('pointer-events')])).toEqual([['now', 'none']]);
   });
 
   it('燃えている間も行程の名前を出し、燃えていることは、別の印と色で示す（2aB-06）', () => {

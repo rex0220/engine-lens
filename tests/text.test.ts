@@ -75,6 +75,10 @@ const TOPICS: readonly Topic[] = [
   })),
   { kind: 'account', extent: 'whole', isPrevious: false, account: account({ start: 327.8, end: 180, gas: 0.001, way: 'expand' }) },
   { kind: 'partial', why: 'only' },
+  { kind: 'account', extent: 'whole', isPrevious: false, account: account({ gas: 0, way: 'atmosphere', after: 1.5 }) },
+  { kind: 'account', extent: 'so-far', isPrevious: false, account: account({ gas: 0.001, way: 'expand', resistance: 0.002, before: 0.003, after: 0.001 }) },
+  { kind: 'worst', account: account({ before: 0.004, after: 0.001 }), ago: 1, among: 2 },
+  { kind: 'standing', rpm: 0, energy: 0.001 },
   { kind: 'partial', why: 'lost' },
   { kind: 'partial', why: 'first' },
   { kind: 'ignition', phase: 'off' },
@@ -154,7 +158,7 @@ describe('解説の文（UI-04・UI-07、GEN-04）', () => {
   it('細かい書き方', () => {
     const tell = (topic: Topic, language: Language = 'ja'): string => linesOf({ seat: null, headline: HEADLINES[0]!, topics: [topic], events: [] }, language)[1]!;
     // 書ける、いちばん小さいエネルギーより小さい
-    expect(tell({ kind: 'energy', degrees: 12.8, change: -0.0049, after: 0.005, works: null })).toBe('この 12.8° で、動く部品の全体の勢いは 0.01 J 未満 減り、0.01 J になりました。');
+    expect(tell({ kind: 'energy', degrees: 12.8, change: -0.0049, after: 0.005, works: null })).toBe('この 12.8° で、動く部品の全体の勢いは 0.01 J 未満だけ減り、0.01 J になりました。');
     expect(tell({ kind: 'energy', degrees: 15, change: 2.996, after: 3, works: null })).toBe('この 15° で、動く部品の全体の勢いは 3.00 J 増え、3.0 J になりました。');
     expect(tell({ kind: 'energy', degrees: 15, change: -3.8, after: 2452.1, works: null }, 'en')).toBe('Over these 15°, the energy of all the moving parts fell by 3.8 J, to 2,452.1 J.');
     // 書いた桁で変わらない圧力
@@ -188,7 +192,7 @@ describe('解説の文（UI-04・UI-07、GEN-04）', () => {
       'Over these 15°, cylinder 2 added 0.03 J, the other cylinder added 0.34 J, and friction and load used 0.50 J. The energy of all the moving parts fell by 0.13 J, to 200.0 J.',
     ]);
     // どちらも使う。片方は、ほぼ 0
-    expect(works(-0.001, -2, 0.5, 100)[0]).toBe('この 15° で、2 番は 0.01 J 未満 使い、ほかの気筒は 2.00 J 使い、摩擦と負荷に 0.50 J 使いました。動く部品の全体の勢いは 2.50 J 減り、100.0 J になりました。');
+    expect(works(-0.001, -2, 0.5, 100)[0]).toBe('この 15° で、2 番は 0.01 J 未満を使い、ほかの気筒は 2.00 J 使い、摩擦と負荷に 0.50 J 使いました。動く部品の全体の勢いは 2.50 J 減り、100.0 J になりました。');
     // ちょうど 0
     expect(works(0, 0.5, 0.5, 100)).toEqual([
       'この 15° で、2 番は 0 J で、ほかの気筒は 0.50 J 渡し、摩擦と負荷に 0.50 J 使いました。動く部品の全体の勢いは変わらず、100.0 J のままでした。',
@@ -213,6 +217,38 @@ describe('解説の文（UI-04・UI-07、GEN-04）', () => {
       expect.stringMatching(/^逆向きの圧縮行程の初めに、勢いは 5\.0 J ありました。2 番は.* 3\.1 J 使い、ほかの気筒は 1\.38 J 使い、摩擦と負荷に 0\.50 J 使って、無くなりました。$/),
       expect.stringMatching(/^The moving parts had 5\.0 J at the start of the backward compression stroke\. Cylinder 2 used 3\.1 J .* used 1\.38 J, and friction and load used 0\.50 J\. Nothing is left\.$/),
     ]);
+  });
+
+  it('行程の仕事が、差し引きでちょうど 0 なら、理由も「渡し」「差し引き」も書かない（2aD-02）', () => {
+    const tell = (changes: Partial<StrokeAccount>, seat: Seat | null): readonly string[] =>
+      BOTH.map((language) => linesOf({ seat, headline: HEADLINES[0]!, topics: [{ kind: 'account', extent: 'whole', isPrevious: false, account: account({ end: 360, gas: 0, way: 'atmosphere', isNet: true, resistance: 1, before: 10, after: 11, ...changes }) }], events: [] }, language)[1]!);
+    const four = { number: 2, count: 4 };
+    expect(tell({ others: 2 }, four)).toEqual([
+      '圧縮行程では、2 番は 0 J で、ほかの気筒は 2.00 J 渡し、摩擦と負荷に 1.00 J 使い、勢いは 10.0 J から 11.0 J になりました。',
+      'During the compression stroke, cylinder 2 did 0 J of work, the other cylinders added 2.00 J, and friction and load used 1.00 J. The energy went from 10.0 J to 11.0 J.',
+    ]);
+    // 引き算の答えが -0 でも同じ
+    expect(tell({ others: 2, gas: -0, way: 'compress' }, four)).toEqual(tell({ others: 2 }, four));
+    expect(tell({ others: -9, after: 0 }, four)).toEqual([
+      '圧縮行程の初めに、勢いは 10.0 J ありました。2 番は 0 J で、ほかの気筒は 9.0 J 使い、摩擦と負荷に 1.00 J 使って、無くなりました。',
+      'The moving parts had 10.0 J at the start of the compression stroke. Cylinder 2 did 0 J of work, the other cylinders used 9.0 J, and friction and load used 1.00 J. Nothing is left.',
+    ]);
+    expect(tell({ after: 9 }, null)).toEqual([
+      '圧縮行程では、ガスの仕事が 0 J で、摩擦と負荷に 1.00 J 使い、勢いは 10.0 J から 9.0 J になりました。',
+      'During the compression stroke, the gas did 0 J of work, and friction and load used 1.00 J. The energy went from 10.0 J to 9.0 J.',
+    ]);
+    expect(tell({ before: 1, after: 0 }, null)[0]).toBe('圧縮行程の初めに 1.00 J あった勢いは、ガスの仕事が 0 J で、摩擦と負荷に 1.00 J 使われて、無くなりました。');
+  });
+
+  it('日本語では、「未満」の後に空白を置かない（5.9）', () => {
+    const lines = SEATS.flatMap((seat) => storiesOf(seat).flatMap((story) => linesOf(story, 'ja')));
+    expect(lines.filter((line) => line.includes('未満')).length).toBeGreaterThan(30);
+    expect(lines.filter((line) => /未満 |  /.test(line))).toEqual([]);
+    const tell = (topic: Topic, seat: Seat | null = null): string => linesOf({ seat, headline: HEADLINES[0]!, topics: [topic], events: [] }, 'ja')[1]!;
+    const small = { gas: 0.001, way: 'expand', isNet: true, resistance: 0.002, before: 0.003, after: 0.002, end: 360 } as const;
+    expect(tell({ kind: 'account', extent: 'whole', isPrevious: false, account: account(small) })).toBe('圧縮行程では、ガスが膨らんで押したぶんの差し引き 0.01 J 未満を受け取り、摩擦と負荷に 0.01 J 未満を使い、勢いは 0.01 J 未満から 0.01 J 未満になりました。');
+    expect(tell({ kind: 'account', extent: 'whole', isPrevious: false, account: account({ ...small, others: 0.001 }) }, { number: 2, count: 4 })).toBe('圧縮行程では、2 番はガスが膨らんで押して差し引き 0.01 J 未満を渡し、ほかの気筒は 0.01 J 未満を渡し、摩擦と負荷に 0.01 J 未満を使い、勢いは 0.01 J 未満から 0.01 J 未満になりました。');
+    expect(tell({ kind: 'standing', rpm: 0, energy: 0.001 })).toMatch(/は 0\.01 J 未満です。$/);
   });
 
   it.each(SAMPLE_IDS)('%s: 動かした記録のすべてで、2 つの言語の文が、同じ数を書く', (id) => {

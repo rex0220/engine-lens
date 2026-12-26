@@ -1,4 +1,4 @@
-import { CYCLE, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeAt, trace, type Trace } from '../../engine';
+import { CYCLE, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeBetween, trace, type Trace } from '../../engine';
 import { angleIn, cylinderCycle, type Passage } from '../../explain';
 import type { Player } from './player';
 import { travelled } from './reel';
@@ -99,7 +99,7 @@ function readSection(engine: Engine, { position, from, result }: Traced, cylinde
     highestPressure: highestPressures[cylinder] as number,
     burn: burnIn(engine, result, cylinder),
     cycle,
-    stroke: strokeAt(((first?.angle ?? 0) + (last?.angle ?? 0)) / 2),
+    stroke: strokeBetween(first?.angle ?? 0, last?.angle ?? 0),
     samples,
     elapsed,
     highestOfAll: highestPressure,

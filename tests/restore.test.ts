@@ -131,6 +131,42 @@ describe('渡された状態の検査（SHR-02、設計書 5.3）', () => {
     expect(restoreState(idle, withState(start, { angle: 123.456, omega: 0 }))).not.toBeNull();
   });
 
+  it('圧力と温度がちょうど端の状態は、三角関数の最後の桁が違う CPU でも開ける（2aC-04）', () => {
+    const { heatAtVolume } = idle.gas;
+    const at = (mass: number, energy: number): State => withState(start, { angle: 45, omega: 100 }, { mass, energy, fuel: 0 });
+    /** 圧力か温度が、ちょうど `goal` になるエネルギー */
+    const energyFor = (mass: number, key: 'pressure' | 'temperature', goal: number): number => goal / inspect(idle, at(mass, 1))[key];
+    const edges = [
+      [1.6e-10, energyFor(1.6e-10, 'pressure', 1), 'pressure', 1],
+      [1, energyFor(1, 'pressure', 1e9), 'pressure', 1e9],
+      [1e-4, 1e-4 * heatAtVolume * 50, 'temperature', 50],
+      [1e-4, 1e-4 * heatAtVolume * 20_000, 'temperature', 20_000],
+    ] as const;
+    const real = { cos: Math.cos, sin: Math.sin };
+    /** 答えの最後の桁を `steps` だけずらす。0 は、どの CPU でもちょうど 0 */
+    const shifted = (of: (angle: number) => number, steps: number) => (angle: number): number => {
+      if (of(angle) === 0) return 0;
+      const view = new DataView(new ArrayBuffer(8));
+      view.setFloat64(0, of(angle));
+      view.setBigInt64(0, view.getBigInt64(0) + BigInt(steps));
+      return view.getFloat64(0);
+    };
+    for (const [mass, energy, key, goal] of edges) {
+      expect(inspect(idle, at(mass, energy))[key] / goal).toBeCloseTo(1, 12);
+      for (const [cos, sin] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        Object.assign(Math, { cos: shifted(real.cos, cos), sin: shifted(real.sin, sin) });
+        try {
+          expect(restoreState(idle, at(mass, energy)), `${key} ${goal}、cos ${cos}、sin ${sin}`).not.toBeNull();
+        } finally {
+          Object.assign(Math, real);
+        }
+      }
+      // 広げるのは、割合で 1e-9 だけ
+      const out = goal === 1 || goal === 50 ? -1 : 1;
+      expect([1e-10, 1e-6].map((share) => restoreState(idle, at(mass, energy * (1 + out * share))) !== null), `${key} ${goal}`).toEqual([true, false]);
+    }
+  });
+
   it('燃料が上限いっぱいでも、燃え終わるまで、すべて通る（1E-01）', () => {
     const { heatAtVolume } = idle.gas;
     const mass = 1e-3;

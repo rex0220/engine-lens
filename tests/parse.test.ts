@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { initialState, parseEngine } from '../src/engine';
+import { advance, initialState, parseEngine } from '../src/engine';
 import { LAYOUT_IDS, LAYOUTS } from '../src/share/layout';
 import { arranged, changed, engineOf, isDeepFrozen, type Json, MULTI, problems, sample, SAMPLE_IDS } from './helpers';
 
@@ -206,6 +206,23 @@ describe('気筒の一覧と「未対応」（DEF-04・DEF-08）', () => {
     six.start.from = 'kick';
     six.cylinders[5].delay = 0;
     expect(problems(six)).toEqual(['unsupported cylinders', 'unsupported cylinders', 'unsupported start.from']);
+  });
+
+  it('値がどれも範囲の中でも、初めの状態を計算できない多気筒は「未対応」で、例外は出ない（2aC-01）', () => {
+    // 小さい気筒に、範囲いっぱいの弁を付け、長く重ねて開ける
+    const extreme = (name: (typeof LAYOUT_IDS)[number], close: number) => {
+      const json = arranged(name);
+      for (const cylinder of json.cylinders) Object.assign(cylinder, { bore: 70, stroke: 20, rod: 80, compressionRatio: 25 });
+      Object.assign(json.intake, { open: -60, area: 1000, throttleArea: 1000 });
+      Object.assign(json.exhaust, { close, area: 1000 });
+      Object.assign(json.start, { rpm: 100, throttle: 1 });
+      return json;
+    };
+    expect(problems(extreme('6', 780))).toEqual(['unsupported cylinders']);
+    expect(problems(extreme('6', 730))).toEqual([]);
+    // 1 気筒は、検査を通り、動かすと「計算できない」で止まる（v1.0.0 と同じ）
+    const alone = engineOf(extreme('1', 780));
+    expect(advance(alone, initialState(alone))).toEqual({ type: 'failed', reason: 'step-limit' });
   });
 
   it('気筒の数と、1 番の気筒の遅れ', () => {

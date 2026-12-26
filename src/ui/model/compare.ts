@@ -1,4 +1,4 @@
-import { type Controls, CYCLE, RADIANS_PER_SECOND_PER_RPM, type Shake, shakeOrders, type Stroke, strokeAt } from '../../engine';
+import { type Controls, CYCLE, RADIANS_PER_SECOND_PER_RPM, type Shake, shakeOrders, type Stroke, strokeBetween } from '../../engine';
 import { cycleOf, endsOf, type Ignition, ignitionOf } from '../../explain';
 import { CONTROL_KEYS, differing, type SettingKey, type Settings } from '../../share/experiment';
 import type { Player } from './player';
@@ -65,7 +65,7 @@ function zeroAt(player: Player, position: number): Zero {
   return {
     kind: events.some(({ kind }) => kind === 'reversed') ? 'reversed' : 'stopped',
     cycle: cycleOf({ from, next }),
-    stroke: strokeAt((start + end) / 2),
+    stroke: strokeBetween(start, end),
     angle: end,
     isBackward: end < start,
     ignition: ignitionOf(player.engine, { from, next }, FIRST),

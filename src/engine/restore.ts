@@ -1,6 +1,6 @@
 import { crankAngle, cylinderAngle, mapCylinders } from './cylinders';
 import type { Chamber, Engine } from './definition/compile';
-import { CONTROL_RANGES } from './definition/parse';
+import { CONTROL_RANGES } from './definition/ranges';
 import type { Controls } from './definition/types';
 import { pressureOf, temperatureOf } from './gas';
 import { advance, type EngineEvent, MAX_OMEGA, NOTCH, sparkAngle } from './section';
@@ -21,6 +21,9 @@ const areAllowed = ({ throttle, load, advance: advanced, spark }: Controls): boo
   CONTROL_RANGES.advance.accepts(advanced) &&
   typeof spark === 'boolean';
 
+/** CPU が違うと、三角関数の最後の桁が違う。ちょうど端の値が外れないように、割合で少し広げる（2aC-04） */
+const isNearlyWithin = (value: number, min: number, max: number): boolean => isWithin(value, min * (1 - 1e-9), max * (1 + 1e-9));
+
 /** 気筒の中身が、ありうるものか。`angle` はクランクの角度。数であることは、先に調べておく。 */
 function isPossible({ gas, fuel: { share } }: Engine, { delay, shapeAt }: Chamber, angle: number, content: ChamberState): boolean {
   const { mass, energy, fuel, burn } = content;
@@ -28,7 +31,7 @@ function isPossible({ gas, fuel: { share } }: Engine, { delay, shapeAt }: Chambe
   if (!isWithin(fuel, 0, mass * share * (1 + 1e-9))) return false;
   if (burn !== null && (burn.age < 0 || burn.age >= burn.duration || !isWithin(burn.duration, 1e-4, 0.1))) return false;
   // 質量とエネルギーが正であることも、この 2 つの範囲で決まる
-  return isWithin(pressureOf(gas, energy, shapeAt(cylinderAngle(angle, delay)).volume), 1, 1e9) && isWithin(temperatureOf(gas, content), 50, 20_000);
+  return isNearlyWithin(pressureOf(gas, energy, shapeAt(cylinderAngle(angle, delay)).volume), 1, 1e9) && isNearlyWithin(temperatureOf(gas, content), 50, 20_000);
 }
 
 /**

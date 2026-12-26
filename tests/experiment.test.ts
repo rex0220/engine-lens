@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { type Controls, type Engine, type EngineDefinition, parseEngine, RANGES } from '../src/engine';
+import { type Controls, type Engine, type EngineDefinition, initialState, parseEngine, RANGES } from '../src/engine';
 import { MODELS, type SampleId, SAMPLES } from '../src/samples';
 import { BUILD_KEYS, BUILD_RANGES, buildEngine, changesFrom, CONTROL_KEYS, differing, type NumberKey, sampleEngine, SETTING_KEYS, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
+import { LAYOUT_IDS, LAYOUTS } from '../src/share/layout';
 import { longestOf, readNumber, rangeOf, TEXTS, unitOf, writeNumber, writeSetting } from '../src/text';
 import { randomNumbers, sample, SAMPLE_IDS } from './helpers';
 
@@ -71,6 +72,23 @@ describe('画面で変えられる値（UI-08、AD-24）', () => {
     // 進角だけを標準に戻しても、初めの値は違ったまま。Reset すると 40° に戻る
     expect(list('early-spark-1', { advance: 10 })).toEqual(['setting from', 'setting rpm', 'control throttle', 'start advance']);
     expect(list('idle-1', { load: 2, spark: false })).toEqual(['control load', 'control spark']);
+  });
+});
+
+describe('組み替えられる値の端（DEF-12、6.3）', () => {
+  it.each(LAYOUT_IDS)('並び %s: どの端の組み合わせでも、初めの状態を作れる（2aC-01）', (layout) => {
+    let count = 0;
+    for (const ratio of [BUILD_RANGES.ratio.min, BUILD_RANGES.ratio.max]) {
+      for (const rpm of [BUILD_RANGES.rpm.min, BUILD_RANGES.rpm.max]) {
+        for (const throttle of [0, 1]) {
+          const result = buildEngine('idle-1', { ...STANDARD, layout, ratio, rpm, throttle });
+          if (!result.ok) throw new Error(JSON.stringify([ratio, rpm, throttle, result.diagnostics]));
+          expect(initialState(result.engine).chambers).toHaveLength(LAYOUTS[layout].delays.length);
+          count += 1;
+        }
+      }
+    }
+    expect(count).toBe(8);
   });
 });
 

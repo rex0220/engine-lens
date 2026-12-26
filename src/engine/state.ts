@@ -1,6 +1,6 @@
 import { cylinderAngle, type PerCylinder } from './cylinders';
 import type { Chamber, Engine } from './definition/compile';
-import { CONTROL_RANGES } from './definition/parse';
+import { CONTROL_RANGES } from './definition/ranges';
 import type { Controls } from './definition/types';
 import { AMBIENT, type Gas, pressureOf } from './gas';
 

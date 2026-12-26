@@ -1,4 +1,4 @@
-import { type ChamberState, type Controls, CYCLE, type Engine, type EngineEvent, type EventKind, type Halt, type HistoryRecord, inspect, sparkAngle, type State, strokeAt } from '../engine';
+import { type ChamberState, type Controls, CYCLE, type Engine, type EngineEvent, type EventKind, type Halt, type HistoryRecord, inspect, sparkAngle, type State, strokeAt, strokeBetween } from '../engine';
 import { angleIn, gasWorkOf, othersWorkOf } from './cylinder';
 import { accountsOf, cycleOf, endsOf, isWhole, type Passed, type StrokeAccount } from './strokes';
 import type { Change, Headline, Milestone, Passing, Relation, Remaining, Seat, Story, Topic, Works } from './topics';
@@ -77,7 +77,7 @@ export function ignitionOf(engine: Engine, section: Pick<Passage, 'from' | 'next
   const { controls, chambers } = section.next;
   const { fired } = chambers[cylinder] as ChamberState;
   const [start, end] = endsOf(engine, section, cylinder);
-  if (end < start || strokeAt((start + end) / 2) !== 'compression') return null;
+  if (end < start || strokeBetween(start, end) !== 'compression') return null;
   if (fired) return 'after';
   if (!controls.spark) return 'off';
   // 進角を途中で大きくすると、点火の角度を通り過ぎていることがある。ちょうどその角度から出る区間も、点火しない（1C-06）
@@ -159,7 +159,7 @@ function tellSection(engine: Engine, sections: readonly Passage[], urgent: reado
   const headline: Headline = {
     kind: 'section',
     cycle: cycleOf(section),
-    stroke: strokeAt((start + end) / 2),
+    stroke: strokeBetween(start, end),
     start,
     end,
     isBackward: end < start,

@@ -9,6 +9,11 @@ const STROKES: readonly Stroke[] = ['intake', 'compression', 'expansion', 'exhau
 
 /** 気筒の角度（度。0 以上 720 未満）の行程。ちょうど 180° は圧縮とする。 */
 export const strokeAt = (angle: number): Stroke => STROKES[Math.floor(angle / 180)] as Stroke;
+/**
+ * 1 区間の行程。`start` と `end` は、区間の両端の気筒の角度（度。0 以上 720 以下）。区間は、行程の境目をまたがない。
+ * 両端の平均で決めると、境目のごく手前から始まる区間では、丸めで境目そのものになる（2aC-02）。
+ */
+export const strokeBetween = (start: number, end: number): Stroke => strokeAt(Math.min(start, end));
 
 /** 状態から読み取った値。SI 単位で、回転数だけ rpm。行程・圧力・温度・容積・燃えているかは、選んだ気筒のもの。 */
 export interface Reading {

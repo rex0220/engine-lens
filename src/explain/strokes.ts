@@ -1,4 +1,4 @@
-import { type Balance, CYCLE, type Engine, inspect, type State, type Stroke, strokeAt } from '../engine';
+import { type Balance, CYCLE, type Engine, inspect, type State, type Stroke, strokeBetween } from '../engine';
 import { angleIn, cylinderCycle, gasWorkOf, othersWorkOf } from './cylinder';
 import { isGain, type Way, wayOf } from './way';
 
@@ -73,7 +73,7 @@ export function accountsOf(engine: Engine, sections: readonly Passed[], cylinder
     const [, end] = endsOf(engine, last, cylinder);
     const gas = parts.reduce((sum, { balance }) => sum + gasWorkOf(balance, cylinder), 0);
     return {
-      stroke: strokeAt((start + middle) / 2),
+      stroke: strokeBetween(start, middle),
       start,
       end,
       before: energyAt(first.from),

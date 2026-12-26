@@ -1,7 +1,8 @@
+import { firstState } from '../start';
 import { compileEngine, type Engine } from './compile';
+import { between, CONTROL_RANGES, type Range, type Span } from './ranges';
 import type {
   BalancerDefinition,
-  Controls,
   CrankshaftDefinition,
   CylinderDefinition,
   Diagnostic,
@@ -21,22 +22,6 @@ export type ParseResult =
 
 type Fields = Readonly<Record<string, unknown>>;
 
-/** 数の範囲。どれも、計算が続けられると確かめた範囲（DEF-07、設計書 付録 A.4）。 */
-interface Range {
-  readonly accepts: (value: number) => boolean;
-  readonly expected: string;
-}
-/** 最小と最大で決まる範囲。画面で、範囲を示すのにも使う */
-export interface Span extends Range {
-  readonly min: number;
-  readonly max: number;
-}
-const between = (min: number, max: number): Span => ({
-  min,
-  max,
-  accepts: (value) => value >= min && value <= max,
-  expected: `${min} 以上 ${max} 以下`,
-});
 const POSITIVE: Range = { accepts: (value) => value > 0, expected: '0 より大きい数' };
 
 const CRANKSHAFT: Readonly<Record<keyof CrankshaftDefinition, Span>> = {
@@ -69,12 +54,6 @@ const EXHAUST: Readonly<Record<keyof ValveDefinition, Range>> = {
   area: POSITIVE,
 };
 const START_RPM = between(100, 6000);
-/** 運転中に変えられる数の範囲。 */
-export const CONTROL_RANGES: Readonly<Record<Exclude<keyof Controls, 'spark'>, Range>> = {
-  throttle: between(0, 1),
-  load: between(0, 1000),
-  advance: between(-20, 60),
-};
 /** 画面で組み替えられる数の範囲（設計書 5.11）。往復する部品の質量は、全気筒の合計（6.4）。 */
 export const RANGES = Object.freeze({
   inertia: CRANKSHAFT.inertia,
@@ -243,5 +222,9 @@ export function parseEngine(input: unknown): ParseResult {
   // 誤りが無ければ、すべての項目がそろっている
   const definition = { name, crankshaft, balancer, cylinders, intake, exhaust, fuel, start } as EngineDefinition;
   const unsupported = unsupportedIn(definition);
-  return unsupported.length > 0 ? failed(unsupported) : { ok: true, engine: compileEngine(definition) };
+  if (unsupported.length > 0) return failed(unsupported);
+  const engine = compileEngine(definition);
+  // 値がどれも範囲の中でも、組み合わせが極端だと、2 番から後の気筒を初めの角度まで回せない（2aC-01）
+  if (firstState(engine) === null) return failed([{ kind: 'unsupported', where: 'cylinders', message: 'この値の組み合わせでは、2 番から後の気筒の、初めの状態を計算できません。' }]);
+  return { ok: true, engine };
 }

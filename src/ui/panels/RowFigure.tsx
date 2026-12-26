@@ -130,7 +130,7 @@ export function RowFigure({ engine, layout, shown: { state }, cylinder: chosen, 
                 <PhaseRow bars={barsOf(engine.chambers[i] ?? engine.chambers[0])} spark={spark} number={i + 1} isChosen={i === chosen} y={chart.top + i * chart.rowHeight} chart={chart} x={x} text={text} />
               </g>
             ))}
-            <path data-part="now" d={`M${x(state.angle)} ${chart.top - 3}V${floor + 3}`} className="stroke-here" strokeWidth={2} />
+            <path data-part="now" d={`M${x(state.angle)} ${chart.top - 3}V${floor + 3}`} className="stroke-here" strokeWidth={2} pointerEvents="none" />
             {[0, 180, 360, 540, 720].map((angle) => (
               <text key={angle} x={angle === CYCLE ? chart.right + 6 : x(angle)} y={floor + FONT + 2} textAnchor={angle === CYCLE ? 'end' : 'middle'}>
                 {degrees(angle)}

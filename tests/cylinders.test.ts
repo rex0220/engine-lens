@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, createSession, cylinderAngle, type Engine, type EngineEvent, initialState, inspect, restoreState, shake, shakeOrders, type State, strokeAt, trace } from '../src/engine';
+import { advance, createSession, cylinderAngle, type Engine, type EngineEvent, initialState, inspect, restoreState, shake, shakeOrders, type State, strokeAt, strokeBetween, trace } from '../src/engine';
 import { pistonAt } from '../src/engine/crank';
 import { crankAngle } from '../src/engine/cylinders';
 import * as motion from '../src/engine/motion';
@@ -60,6 +60,33 @@ describe('気筒の角度（AD-26、TST-06）', () => {
         return inspect(engine(name), state!, cylinder).stroke;
       });
       expect(strokes, `${delay}°`).toEqual(['exhaust', 'exhaust', 'exhaust', 'intake', 'intake', 'intake']);
+    }
+  });
+
+  it.each(MULTI)('並び %s: ほかの行程の境目でも、直前は前の行程、ちょうどから次の行程（2aC-03）', (name) => {
+    for (const [cylinder, delay] of delaysOf(name).entries()) {
+      for (const [edge, before, after] of [[180, 'intake', 'compression'], [360, 'compression', 'expansion'], [540, 'expansion', 'exhaust']] as const) {
+        const crank = (delay + edge) % 720;
+        const strokeOf = (angle: number) => {
+          const local = cylinderAngle(angle, delay);
+          expect(Math.abs(local - edge), `${angle}° の ${delay}° 遅れ`).toBeLessThan(1e-12);
+          return strokeAt(local);
+        };
+        // クランクの 0° の手前は、720° の手前
+        expect([-6, -3, -2, -1].map((steps) => strokeOf(neighbor(crank || 720, steps))), `${cylinder + 1} 番の ${edge}°`).toEqual(Array(4).fill(before));
+        expect([0, 1, 2, 3].map((steps) => strokeOf(neighbor(crank, steps))), `${cylinder + 1} 番の ${edge}°`).toEqual(Array(4).fill(after));
+        expect(cylinderAngle(crank, delay)).toBe(edge);
+      }
+    }
+  });
+
+  it('区間の行程は、低い側の角度で決まる。両端の平均が、丸めで境目になっても変わらない（2aC-02）', () => {
+    const strokes = ['intake', 'compression', 'expansion', 'exhaust'];
+    for (const [i, stroke] of strokes.entries()) {
+      const [from, to] = [i * 180, (i + 1) * 180] as const;
+      for (const [start, end] of [[from, to], [from, from + 15], [to - 15, to], [neighbor(to, -1), to], [neighbor(to, -3), to], [from, neighbor(from, 1)]] as const) {
+        expect([strokeBetween(start, end), strokeBetween(end, start)], `${start}〜${end}`).toEqual([stroke, stroke]);
+      }
     }
   });
 
