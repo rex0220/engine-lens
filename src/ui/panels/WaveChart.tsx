@@ -3,7 +3,7 @@ import { type Controls, CYCLE, type Engine, type State } from '../../engine';
 import type { Text } from '../../text';
 import { degrees, UNITS } from '../../text/format';
 import type { Size } from '../hooks/use-size';
-import type { Wave } from '../model/look';
+import type { Wave } from '../../share/look';
 import { areaOf, lineOf, partOf, strandsOf, ticksOf } from '../model/plot';
 import { type Sample, sampleOf, type Span } from '../model/recent';
 import type { Shown } from '../model/reel';

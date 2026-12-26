@@ -1,4 +1,4 @@
-import { type Controls, createSession, CYCLE, type Engine, type Halt, type HistoryRecord, type State, trace } from '../../engine';
+import { type Controls, createSession, CYCLE, type Engine, type Halt, type HistoryRecord, initialState, type Opening, type State, trace } from '../../engine';
 import { createLandmarks, type Landmark } from './landmarks';
 import { elapsedOf, type Leg, type Shown, shownIn, travelled } from './reel';
 
@@ -65,6 +65,10 @@ export interface Player {
   readonly firstZero: number | null;
   /** 初めて操作した記録の番号。その記録が捨てられた後も残る。操作していなければ null */
   readonly firstControl: number | null;
+  /** 途中の状態から始めたか（共有 URL）。それより前の記録は、初めから無い。`Reset` すると偽になる */
+  readonly isOpened: boolean;
+  /** 渡された直前の記録を、使わなかったか */
+  readonly droppedBefore: boolean;
 
   run(): void;
   /** `Run` なら、見せている区間の終わりで止める。まとめて進めているなら、そこまでの記録で終わる */
@@ -99,6 +103,8 @@ export interface Player {
 export interface PlayerOptions {
   /** 履歴の上限 */
   readonly limit?: number;
+  /** 履歴を始める状態。省けば、定義の初めの状態（STP-10、SHR-04） */
+  readonly opening?: Opening;
 }
 
 export function createPlayer(engine: Engine, options: PlayerOptions = {}): Player {
@@ -118,7 +124,14 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
   let carry = 0;
   /** 見せている区間は、`Run` で計算したばかりで、まだ見せ終えたことが無いか */
   let isFresh = false;
-  let firstControl: number | null = null;
+  let isOpened = session.record(session.oldest).cause.type === 'opened';
+  let firstControl = ((): number | null => {
+    // 開いた状態の操作の値が、定義の初めの値と違えば、それより前に変えている
+    const { controls } = session.record(session.oldest).state;
+    const { controls: usual } = initialState(engine);
+    if ((Object.keys(usual) as (keyof Controls)[]).some((key) => controls[key] !== usual[key])) return session.oldest;
+    return session.current.cause.type === 'control' ? session.current.position : null;
+  })();
   /** まとめて進めている間の、進んだ角度と、進める角度（度） */
   let skipping = { done: 0, whole: 0 };
   /** `wait` は、記録にするまでの秒数。つかんでいる間は null */
@@ -286,6 +299,10 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     get firstControl() {
       return firstControl;
     },
+    get isOpened() {
+      return isOpened;
+    },
+    droppedBefore: session.droppedBefore,
 
     run() {
       if (begin()) motion = 'run';
@@ -364,6 +381,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       draft = null;
       halt = null;
       firstControl = null;
+      isOpened = false;
       session.reset();
       landmarks.forgetLater();
       settle();

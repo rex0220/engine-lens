@@ -7,7 +7,7 @@ import { createRecent } from '../../src/ui/model/recent';
 import { createTeller } from '../../src/ui/model/teller';
 import { ControlPanel } from '../../src/ui/panels/ControlPanel';
 import { StoryPanel } from '../../src/ui/panels/StoryPanel';
-import { button, choose, figure, history, meter, part, pass, press, settle, show, slide, slider } from './page';
+import { button, choose, figure, history, meter, part, pass, press, reason, settle, show, slide, slider } from './page';
 import { frame, isBooked, setCalm, setCost } from './setup';
 
 const OTHERS = ['◀ Step Back', 'Step ▶', '次の行程', '10 サイクル', '100 サイクル'];
@@ -16,13 +16,14 @@ describe('画面の部品（UI-01・UI-02・UI-10）', () => {
   it('操作には、すべて名前と役割がある', () => {
     show();
     expect(screen.getAllByRole('button').map((each) => each.textContent)).toEqual([
-      'JA', 'EN', '▶ Run', '◀ Step Back', 'Step ▶', '次の行程', 'ほかの操作', '10 サイクル', '100 サイクル', 'Reset', '1/10', '1/50', '1/200', '止まった', '逆転', '点火',
+      'URL をコピーコピーしました', 'JA', 'EN', '▶ Run', '◀ Step Back', 'Step ▶', '次の行程', 'ほかの操作', '10 サイクル', '100 サイクル', 'Reset', '1/10', '1/50', '1/200', '止まった', '逆転', '点火',
       '断面図', '波形', 'PV 線図', '値', '組み替え', '前と後', '振動',
     ]);
     expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label'))).toEqual(['言語', '速さ', '直前へ', '大きく見る図', '値の欄']);
     expect(screen.getAllByRole('slider')).toEqual(['履歴', '絞り', '負荷', '進角'].map(slider));
-    // 動いている間に読み上げが続かないように、知らせる場所は、進めないわけの 1 か所だけ
-    expect(screen.getAllByRole('status')).toHaveLength(1);
+    // 動いている間に読み上げが続かないように、知らせる場所は、コピーできたことと、進めないわけの 2 か所だけ
+    expect(screen.getAllByRole('status')).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '点火する' }).checked).toBe(true);
     expect(screen.getByRole('combobox', { name: /^実験/ })).toBeDefined();
     expect(screen.getAllByRole('region').map((each) => each.getAttribute('aria-label'))).toEqual(['操作', '解説', '断面図', '標準と違う値', '波形', 'PV 線図', '計測', '値の欄']);
@@ -128,16 +129,16 @@ describe('動かす（UI-02・UI-05）', () => {
   it('止まったら、進めないわけを出す。戻ると消える', () => {
     show();
     choose('light-flywheel-1');
-    expect(screen.getByRole('status').textContent).toBe('');
-    for (let count = 0; screen.getByRole('status').textContent === ''; count += 1) {
+    expect(reason()).toBe('');
+    for (let count = 0; reason() === ''; count += 1) {
       if (count > 200) throw new Error('止まりません');
       press('Step ▶');
     }
-    expect(screen.getByRole('status').textContent).toMatch(/^止まっています。ガスがクランクを回すトルクは 0\.6 N·m で、/);
+    expect(reason()).toMatch(/^止まっています。ガスがクランクを回すトルクは 0\.6 N·m で、/);
     settle();
     expect(meter('回転数')).toBe('0 rpm');
     press('◀ Step Back');
-    expect(screen.getByRole('status').textContent).toBe('');
+    expect(reason()).toBe('');
   });
 
   it.each(['step-limit', 'out-of-range'] as const)('計算できないわけ（%s）を書く', (halt) => {

@@ -40,6 +40,8 @@ export const history = (): string => slider('履歴').getAttribute('aria-valuete
 export const figure = (name: RegExp = /^断面図/): SVGSVGElement => screen.getByRole('img', { name }) as unknown as SVGSVGElement;
 /** 図の部品。断面図のほかは、図の名前を渡す */
 export const part = (name: string, of?: RegExp): Element | null => figure(of).querySelector(`[data-part="${name}"]`);
+/** 進めないわけ。読み上げで知らせるもの */
+export const reason = (): string => within(region('解説')).getByRole('status').textContent;
 /** 欄 */
 export const region = (name: string): HTMLElement => screen.getByRole('region', { name });
 export const select = (name: string | RegExp, value: string): void => void fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });

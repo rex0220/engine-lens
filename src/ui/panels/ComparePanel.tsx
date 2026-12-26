@@ -25,7 +25,7 @@ export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 
       const name = { setting: s.names[key], start: s.start(s.names[key]), end: s.end(s.names[key]) }[kind];
       return rowOf(name, ({ settings, controls }) => writeSetting(text, key, kind === 'end' ? { ...settings, ...controls }[key] : settings[key]));
     }),
-    ...(both.some(({ isControlled }) => isControlled) ? [rowOf(t.controlled.name, ({ isControlled }) => (isControlled ? t.controlled.yes : t.controlled.no))] : []),
+    ...(both.some(({ isControlled }) => isControlled) ? [rowOf(t.controlled.name, ({ isControlled, isOpened }) => (isControlled ? t.controlled.yes : isOpened ? t.controlled.noKept : t.controlled.no))] : []),
     rowOf(t.zero.name, (outcome) => zeroText(outcome, text)),
     rowOf(t.speed, ({ average }) => known(average.rpm, speed)),
     rowOf(t.pressure, ({ highestPressure }) => known(highestPressure, pressure)),

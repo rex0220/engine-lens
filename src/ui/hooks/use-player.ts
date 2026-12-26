@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
-import type { Engine } from '../../engine';
 import { type Comparer, createComparer } from '../model/compare';
-import { createPlayer, type Player } from '../model/player';
+import type { Player } from '../model/player';
 import { createRecent, type Recent } from '../model/recent';
 import type { Shown } from '../model/reel';
 import { createTeller, type Teller } from '../model/teller';
@@ -26,8 +25,8 @@ export interface PlayerHandle {
   readonly comparer: Comparer;
   /** 操作する。動きが始まれば、描画のたびに進める */
   readonly act: (change: (player: Player) => void) => void;
-  /** 別のエンジンで、始めからやり直す。速さは保つ */
-  readonly open: (engine: Engine) => void;
+  /** 別の再生に替える。速さは保つ */
+  readonly open: (next: Player) => void;
   /** 図に見せる瞬間が変わりうるときに、呼んでもらう */
   readonly watch: (tell: () => void) => () => void;
 }
@@ -37,8 +36,8 @@ function begin(player: Player): Pick<PlayerHandle, 'player' | 'recent' | 'teller
   return { player, recent, teller: createTeller(player, recent), comparer: createComparer(player) };
 }
 
-export function usePlayer(first: () => Engine): PlayerHandle {
-  const [{ player, recent, teller, comparer }, setPlaying] = useState(() => begin(createPlayer(first())));
+export function usePlayer(first: Player): PlayerHandle {
+  const [{ player, recent, teller, comparer }, setPlaying] = useState(() => begin(first));
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const watchers = useRef(new Set<() => void>());
   /** 予約した描画の番号。替わっていたら、前の描画は何もしない */
@@ -81,8 +80,7 @@ export function usePlayer(first: () => Engine): PlayerHandle {
   );
 
   const open = useCallback(
-    (engine: Engine): void => {
-      const next = createPlayer(engine);
+    (next: Player): void => {
       next.setSlowness(player.slowness);
       setPlaying(begin(next));
     },

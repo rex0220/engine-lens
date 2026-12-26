@@ -1,6 +1,7 @@
 import type { Controls, EventKind, FailureReason, Stroke } from '../engine';
 import type { Cost, Gain, Milestone, Passing } from '../explain';
 import type { SampleId } from '../samples';
+import type { ShareProblem } from '../share';
 import type { SettingKey, Settings } from '../share/experiment';
 import type { Quantity } from './format';
 import type { AccountWords, SectionWords, StrokeWords } from './story';
@@ -59,6 +60,25 @@ export const ja = {
     'early-spark-1': '早すぎる点火',
     'balancer-1': 'バランサーの有無',
   } satisfies Record<SampleId, string>,
+  share: {
+    copy: 'URL をコピー',
+    copyNote: 'いまの状態を、図の見え方ごと開ける URL をコピーします。',
+    copied: 'コピーしました',
+    manual: '自動でコピーできませんでした。この URL を、選んでコピーしてください。',
+    address: 'コピーする URL',
+    tooFar: 'この状態は URL にできません。始めてからの時間かサイクルの数が、扱える範囲を超えています。',
+    problems: {
+      unreadable: '共有 URL を読めませんでした。途中で切れているか、書き換わっています。',
+      newer: 'この共有 URL は、新しい版の Engine Lens で作られています。ページを読み直すと、開けることがあります。',
+      'unknown-sample': 'この共有 URL の実験は、この版の Engine Lens にはありません。',
+      'out-of-range': 'この共有 URL は、組み替えの値が範囲の外なので、開けません。',
+      impossible: 'この共有 URL は、ありえない状態を指しているので、開けません。',
+    } satisfies Record<ShareProblem, string>,
+    /** 開けなかったときに、代わりに出しているもの */
+    instead: { start: '標準のアイドルを出しています。', same: '画面は、そのままです。' },
+    dropped: '共有 URL の 1 つ前の記録は、いまの状態とつながらないので、使えませんでした。いまの状態だけを開きました。',
+    close: '閉じる',
+  },
   strokes: STROKES,
   burning: '燃焼中',
   controls: {
@@ -169,7 +189,7 @@ export const ja = {
       reversed: (cycle: string, angle: string) => `直近の逆転は、${cycle}の ${angle} です。`,
       stopped: (cycle: string, angle: string) => `直近に止まったのは、${cycle}の ${angle} です。`,
     } satisfies Record<Milestone, (cycle: string, angle: string) => string>,
-    firstStroke: '始めてから、1 つ目の行程です。',
+    firstStroke: '動かし始めてから、1 つ目の行程です。',
     less: (amount: string) => `${amount} 未満`,
     events: (list: readonly string[]) => `できごと: ${list.join('、')}`,
     event: (angle: string, name: string) => `${angle} ${name}`,
@@ -284,7 +304,7 @@ export const ja = {
     title: '組み替えの前と後',
     none: 'まだ組み替えていません。「組み替え」で値を変えると、前と後の結果が、ここに並びます。',
     columns: { item: '項目', before: '前', after: '後' },
-    controlled: { name: '途中で操作を変えたか', yes: '変えた', no: '変えていない' },
+    controlled: { name: '途中で操作を変えたか', yes: '変えた', no: '変えていない', noKept: '残っている記録では、変えていない' },
     zero: {
       name: '速さが 0 になったか',
       none: 'なっていない',

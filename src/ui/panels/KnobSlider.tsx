@@ -38,9 +38,10 @@ export function KnobSlider({ player, act, name, label, min, max, step, disabled,
         onPointerUp={release}
         onPointerCancel={release}
         onChange={({ target }) => act((p) => p.adjust(name, Number(target.value), isHeld.current))}
-        className="w-22 accent-accent disabled:cursor-not-allowed disabled:opacity-50"
+        className="w-20 accent-accent disabled:cursor-not-allowed disabled:opacity-50"
       />
-      <span aria-hidden="true" className="min-w-13 font-mono text-ink tabular-nums">
+      {/* 桁が変わっても、隣がずれない幅。進角は短い（-19°） */}
+      <span aria-hidden="true" className={`${name === 'advance' ? 'min-w-9' : 'min-w-13'} font-mono text-ink tabular-nums`}>
         {write(value)}
       </span>
     </label>

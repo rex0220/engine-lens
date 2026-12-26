@@ -1,4 +1,4 @@
-// 見え方（docs/architecture.md 5.6・5.12）。どれも左の端が、初めの見え方。記録にも、動いている図にも関わらない。
+// 見え方（docs/architecture.md 5.6・5.12、SHR-03）。どれも左の端が、初めの見え方。共有 URL にも、この文字で書く。
 
 /** 図。断面図・波形・PV 線図 */
 export const FIGURES = ['section', 'wave', 'pv'] as const;

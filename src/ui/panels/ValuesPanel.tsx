@@ -4,7 +4,7 @@ import type { Text } from '../../text';
 import { degrees, fixed, mass, signed, time, torque, volume } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
-import { type Tab, TABS } from '../model/look';
+import { type Tab, TABS } from '../../share/look';
 import { Segments } from './Button';
 import { ComparePanel } from './ComparePanel';
 import { Panel } from './Panel';

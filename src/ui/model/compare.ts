@@ -29,8 +29,10 @@ export interface Outcome {
   readonly isControlled: boolean;
   /** 初めて速さが 0 になったところ。残っている記録の中に無ければ null */
   readonly zero: Zero | null;
-  /** 古い記録が捨てられているか */
+  /** 始めからの記録が、そろっていないか。古い記録が捨てられたか、共有 URL で途中から始めたとき */
   readonly isCut: boolean;
+  /** 共有 URL で途中から始めたか。`isControlled` が偽でも、それより前に変えて戻したかもしれない */
+  readonly isOpened: boolean;
   /** 何サイクル目の値か */
   readonly cycle: number;
   /** 直近の 720° ぶん */
@@ -70,7 +72,7 @@ export function createComparer(player: Player): Comparer {
   const recent = createRecent(player);
   return {
     get outcome() {
-      const { engine, oldest, seen: position, firstZero, firstControl } = player;
+      const { engine, oldest, seen: position, firstZero, firstControl, isOpened } = player;
       const { state } = player.recordAt(position);
       const { near } = recent.at(position);
       const settings = settingsOf(engine.definition);
@@ -80,7 +82,8 @@ export function createComparer(player: Player): Comparer {
         controls: state.controls,
         isControlled: firstControl !== null && firstControl <= position,
         zero: firstZero === null || firstZero > position ? null : zeroAt(player, firstZero),
-        isCut: oldest > 0,
+        isCut: isOpened || oldest > 0,
+        isOpened,
         cycle: near.at(-1)?.cycle ?? state.cycle,
         average: averageOf(near),
         highestPressure: most(near.map(({ highestPressure }) => highestPressure)),

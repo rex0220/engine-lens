@@ -18,6 +18,7 @@ export const SAMPLES = Object.freeze({
 });
 export type SampleId = keyof typeof SAMPLES;
 export const SAMPLE_IDS = Object.freeze(Object.keys(SAMPLES) as SampleId[]);
+export const isSampleId = (value: string): value is SampleId => Object.hasOwn(SAMPLES, value);
 
 /** 見本のエンジン。 */
 export function sampleEngine(id: SampleId): Engine {

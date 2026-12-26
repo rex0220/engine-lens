@@ -30,11 +30,18 @@ export function setCalm(next: boolean): void {
   });
 }
 
+// happy-dom は、`history.replaceState()` の後にも、遅れて `hashchange` を出す。本物のブラウザーは出さないので、止める。
+// テストは、ただの `Event` で知らせる（share.test.tsx の goTo）
+addEventListener('hashchange', (event) => {
+  if (event instanceof HashChangeEvent) event.stopImmediatePropagation();
+});
+
 beforeEach(() => {
   Object.assign(clock, { now: 0, cost: 0 });
   frames = [];
   isCalm = false;
   localStorage.clear();
+  history.replaceState(null, '', '/');
   vi.spyOn(navigator, 'language', 'get').mockReturnValue('ja-JP');
   vi.spyOn(performance, 'now').mockImplementation(() => (clock.now += clock.cost));
   vi.stubGlobal('requestAnimationFrame', (draw: FrameRequestCallback): number => frames.push(draw));

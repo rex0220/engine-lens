@@ -1,6 +1,6 @@
 import { cleanup, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { button, choose, history, meter, pass, press, region, select, settle, show, slide, slider } from './page';
+import { button, choose, history, meter, pass, press, reason, region, select, settle, show, slide, slider } from './page';
 import { frame } from './setup';
 
 const KEY = 'engine-lens-language';
@@ -111,7 +111,7 @@ describe('解説の欄（UI-04）', () => {
     expect(lines).toHaveLength(4);
     expect([lines[0], lines[3]]).toEqual(['350° で点火しました。6.5 ms かけて燃えます。', 'できごと: 360° 上死点']);
     // 進めないわけのほかは、読み上げで知らせない
-    expect(screen.getByRole('status').textContent).toBe('');
+    expect(reason()).toBe('');
   });
 
   it('止まったわけは、いちばん上に出し、1 回だけ書く', () => {
@@ -119,9 +119,8 @@ describe('解説の欄（UI-04）', () => {
     choose('light-flywheel-1');
     press('▶ Run');
     settle();
-    const reason = screen.getByRole('status').textContent;
-    expect(reason).toMatch(/^止まっています。/);
-    expect(story().split(reason)).toHaveLength(2);
+    expect(reason()).toMatch(/^止まっています。/);
+    expect(story().split(reason())).toHaveLength(2);
   });
 
   it('まとめて進めている間は、進んだサイクルの数だけを出す', () => {

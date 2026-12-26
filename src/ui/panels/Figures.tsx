@@ -3,7 +3,7 @@ import type { Text } from '../../text';
 import { pressure, UNITS } from '../../text/format';
 import { type PlayerHandle, useShown } from '../hooks/use-player';
 import { useSize } from '../hooks/use-size';
-import { type Figure, FIGURES, type Look, type Wave, WAVES } from '../model/look';
+import { type Figure, FIGURES, type Look, type Wave, WAVES } from '../../share/look';
 import { Segments } from './Button';
 import { Cutaway, GAS, gasName } from './Cutaway';
 import { Panel } from './Panel';

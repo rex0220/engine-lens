@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { inspect, shake, strokeAt } from '../src/engine';
+import { initialState, inspect, shake, type State, strokeAt, withControls } from '../src/engine';
 import { type SampleId, sampleEngine } from '../src/samples';
 import { createComparer, differencesBetween, type Outcome } from '../src/ui/model/compare';
 import { createPlayer, type Player, type PlayerOptions } from '../src/ui/model/player';
 import { averageOf, createRecent, lastCycleOf } from '../src/ui/model/recent';
-import { SAMPLE_IDS, totalAngle } from './helpers';
+import { move, SAMPLE_IDS, totalAngle } from './helpers';
 
 const always = (): boolean => true;
 function settle(player: Player): void {
@@ -160,6 +160,39 @@ describe('動かした結果（UI-08、5.11）', () => {
     expect([again.firstControl, again.latest]).toEqual([1, 1]);
     again.reset();
     expect([again.firstControl, outcomeOf(again).isControlled]).toEqual([null, false]);
+  });
+
+  it('共有 URL で途中から始めたら、始めからの記録がそろっていないと分かる。Reset すると、そろう（SHR-04）', () => {
+    const player = playerOf('idle-1');
+    player.step();
+    const { state: before } = player.record;
+    player.step();
+    const from = (state: State, last?: State): Player => playerOf('idle-1', { opening: { state, before: last } });
+    const other = from(player.record.state, before);
+    expect(outcomeOf(other)).toMatchObject({ isOpened: true, isCut: true, isControlled: false, zero: null });
+    other.control({ load: 3 });
+    expect([other.firstControl, outcomeOf(other).isControlled]).toEqual([2, true]);
+    other.reset();
+    expect(outcomeOf(other)).toMatchObject({ isOpened: false, isCut: false, isControlled: false });
+    // 直前の記録が「始まり」なら、すべてそろっている
+    expect(outcomeOf(from(before, initialState(other.engine)))).toMatchObject({ isOpened: false, isCut: false });
+    expect(outcomeOf(from(initialState(other.engine)))).toMatchObject({ isOpened: false, isCut: false });
+  });
+
+  it('途中から始めた記録の操作の値が、初めの値と違えば、もう操作を変えている（SHR-04）', () => {
+    const start = initialState(sampleEngine('idle-1'));
+    const from = (state: State, before?: State): number | null => playerOf('idle-1', { opening: { state, before } }).firstControl;
+    for (const changes of [{ throttle: 0.5 }, { load: 3 }, { advance: 0 }, { spark: false }]) {
+      const changed = withControls(start, changes);
+      expect([from(changed), from(changed, start), from(withControls(changed, { load: 7 }), changed), from(start, changed)]).toEqual([0, 1, 0, 0]);
+    }
+    expect([from(start), from(move(sampleEngine('idle-1'), start).next, start)]).toEqual([null, null]);
+    // それより前へ戻って操作しても、初めから変えてあったことは変わらない
+    const player = playerOf('idle-1', { opening: { state: withControls(start, { load: 3 }) } });
+    player.control({ load: 0 });
+    expect([player.firstControl, outcomeOf(player).isControlled]).toEqual([0, true]);
+    player.reset();
+    expect(player.firstControl).toBeNull();
   });
 
   it('`Run` の間は、図が見せ終えた記録まで。逆転を、図より先に知らせない', () => {
