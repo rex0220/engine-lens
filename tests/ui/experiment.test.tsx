@@ -124,6 +124,17 @@ describe('組み替え（UI-08、5.11）', () => {
     expect([part('shaft') === null, field('はずみ車の慣性').value, button(APPLY).disabled]).toEqual([false, '0.2', true]);
   });
 
+  it('12 文字で書いた値が、当てはめて 13 文字になっても、同じ欄に書き直せる（1S-03）', () => {
+    show();
+    press('組み替え');
+    write('釣り合いおもり', '.12345678901');
+    expect(field('釣り合いおもり').maxLength).toBe(12);
+    press(APPLY);
+    expect([field('釣り合いおもり').value, field('釣り合いおもり').maxLength, field('バランサー軸').maxLength]).toEqual(['0.12345678901', 13, 12]);
+    write('釣り合いおもり', '0.5');
+    expect(field('釣り合いおもり').maxLength).toBe(13); // 書きかけの間も、いまの値の長さまで
+  });
+
   it('範囲の外の値と、数でないものは、その場で理由を出す。ほかの値が正しくても押せない', () => {
     show();
     press('組み替え');

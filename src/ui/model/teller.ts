@@ -56,8 +56,10 @@ export function createTeller(player: Player, recent: Recent): Teller {
       }
       const { engine, shown, finished: position } = player;
       const before = seen ?? position;
-      seen = position;
       age += seconds;
+      // 「視差効果を減らす」を切り替えると、図は、区間の終わりから途中へ戻ることがある。追いつくまで、書き換えない（1S-02）
+      if (position < before) return;
+      seen = position;
       const write = (story: Story, key: string): void => {
         written = { story, key };
         age = 0;

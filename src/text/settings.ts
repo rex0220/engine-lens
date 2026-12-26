@@ -42,13 +42,15 @@ export const rangeOf = (key: NumberKey): readonly [min: string, max: string] => 
   const { min, max } = BUILD_RANGES[key];
   return [comma(plain(key, min)), comma(plain(key, max))];
 };
-/** 欄に書いてよい文字の数 */
-export const LONGEST_NUMBER = 12;
+/** 欄に書いてよい文字の数。いまの値 `now` を書いた文字のほうが長ければ、それも書き直せるようにする（1S-03） */
+export const longestOf = (key: NumberKey, now: number): number => Math.max(12, writeNumber(key, now).length);
 /** 3 桁ごとの区切りは、正しいところにあるときだけ読む。`0,5` の `,` は、小数点のつもりかもしれない（1C-05） */
 const NUMBER = /^(?:(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d*)?|\.\d+)$/;
-/** 欄に書いた数を、定義の値にする。数でないか、範囲の外なら null。全角の数字も読む */
+/** 全角の数字・小数点・区切りを、半角にする。`²` や `①` も数にする NFKC は使わない（1S-04） */
+const narrow = (written: string): string => written.replace(/[０-９．，]/g, (wide) => String.fromCharCode(wide.charCodeAt(0) - 0xfee0));
+/** 欄に書いた数を、定義の値にする。数でないか、範囲の外なら null */
 export function readNumber(key: NumberKey, written: string): number | null {
-  const text = written.normalize('NFKC').trim();
+  const text = narrow(written).trim();
   if (!NUMBER.test(text)) return null;
   const value = Number(`${text.replaceAll(',', '')}e-${UNITS[key].shift}`);
   return BUILD_RANGES[key].accepts(value) ? value : null;

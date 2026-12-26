@@ -138,6 +138,35 @@ describe('解説を書き換えるとき（UI-04、GEN-04）', () => {
     expect(due).toBeGreaterThan(3);
   });
 
+  it('過去の記録をたどる `Run` でも、図が着くまで、逆転を書かない', () => {
+    const { player, teller, act, frame } = start('light-flywheel-1', 50, 24);
+    const zero = 22;
+    act((p) => p.seek(zero - 2));
+    act((p) => p.run());
+    while (player.finished < zero) {
+      expect(endingOf(teller.story)).toBeNull();
+      frame();
+    }
+    expect([player.latest, endingOf(teller.story)]).toEqual([24, 'reversed']);
+  });
+
+  it('「視差効果を減らす」を入れて切り、図が区間の途中に戻ったら、図が着くまで、逆転の解説のままにする（1S-02）', () => {
+    const { player, teller, act, frame } = start('light-flywheel-1', 200, 21);
+    const zero = 22; // 327.8° で逆転した記録
+    frame();
+    expect([player.shown.position, player.finished, endingOf(teller.story)]).toEqual([zero, zero - 1, null]);
+    act((p) => p.setAnimated(false));
+    expect(endingOf(teller.story)).toBe('reversed');
+    act((p) => p.setAnimated(true));
+    let count = 0;
+    for (; player.finished < zero; count += 1) {
+      expect(endingOf(teller.story)).toBe('reversed');
+      frame();
+    }
+    expect(count * FRAME).toBeGreaterThan(KEEP_SECONDS); // 解説を書き換えてよいときが、途中にある
+    expect(teller.story?.headline).toMatchObject({ kind: 'stroke', isBackward: true }); // 1 秒はもうたっているので、着いたら次へ
+  });
+
   it('同じ記録のままでも、進めなかった理由が変われば、書き直す', () => {
     const player = createPlayer(sampleEngine('idle-1'));
     let halt: Player['halt'] = null;

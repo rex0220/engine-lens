@@ -236,6 +236,30 @@ describe('動かした結果（UI-08、5.11）', () => {
     expect([player.latest, player.seen]).toEqual([latest + 1, latest]);
   });
 
+  it('`Run` の途中で「視差効果を減らす」を入れて切っても、もう見せた逆転は消えない。次の区間からは、また図を待つ（1S-02）', () => {
+    const player = playerOf('early-spark-1');
+    const zero = untilHalt(playerOf('early-spark-1')).firstZero!;
+    while (player.record.position < zero - 1) player.step();
+    settle(player);
+    const comparer = createComparer(player);
+    player.run();
+    player.advance(0.001, always);
+    expect([player.seen, comparer.outcome.zero]).toEqual([zero - 1, null]);
+    player.setAnimated(false);
+    const { outcome } = comparer;
+    expect([player.seen, outcome.zero?.kind]).toEqual([zero, 'reversed']);
+    player.setAnimated(true);
+    expect([player.shown.elapsed, player.finished]).toEqual([expect.any(Number), zero - 1]); // 図は、区間の途中に戻る
+    expect([player.seen, comparer.outcome]).toEqual([zero, outcome]);
+    while (player.shown.position === zero) {
+      expect(player.seen).toBe(zero);
+      player.advance(1 / 60, always);
+    }
+    expect([player.record.position, player.seen]).toEqual([zero + 1, zero]);
+    player.pause(); // `Run` が終われば、解説と同じく、すぐいちばん新しい記録の値にする
+    expect([player.motion, player.finished, player.seen]).toEqual(['follow', zero, zero + 1]);
+  });
+
   it('点火の角度を過ぎてから進角を変えた逆転は、点火の前と分ける（1C-06）', () => {
     const player = playerOf('light-flywheel-1');
     while (player.record.state.angle < 315) player.step();

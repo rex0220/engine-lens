@@ -245,6 +245,16 @@ describe('Run と Pause（UI-02）', () => {
     expect(recordsOf(player)).toEqual(direct('balancer-1', player.latest));
   });
 
+  it('追いつかなかった描画の残りの時間を、次の描画へ繰り越さない（1S-01）', () => {
+    const player = playerOf('idle-1');
+    player.run();
+    player.advance(0.05, atMost(1)); // 1 件も計算できない
+    expect(player.latest).toBe(0);
+    player.advance(0.05, always);
+    expect([player.latest, player.shown.position]).toEqual([1, 1]);
+    expect(player.shown.elapsed).toBeCloseTo(0.05 / 50, 12);
+  });
+
   it('「視差効果を減らす」では、途中を見せず、記録の角度だけを出す（UI-10）', () => {
     const player = playerOf('idle-1');
     player.setAnimated(false);
@@ -570,6 +580,89 @@ describe('操作が重なったとき（5.5 の表）', () => {
       player.advance(KEY_SECONDS, always);
       expect([player.record.cause.type, player.record.position], String(shift)).toEqual(['control', at + 2]);
     }
+  });
+
+  describe('区間の切れ目のすぐ後で、描画を何度切っても、過ぎた時間が同じなら、記録の列は同じ（1S-01）', () => {
+    const NANO = 1e-9;
+    /** 1/50 の `Run` で、初めからの区間を、1 つずつ見せ終える時刻（秒） */
+    const ends: readonly number[] = (() => {
+      const player = playerOf('idle-1');
+      const times: number[] = [];
+      for (let state = player.record.state; times.length < 12; ) {
+        const next = trace(player.engine, state)!;
+        times.push((times.at(-1) ?? 0) + next.elapsed * 50);
+        state = next.next;
+      }
+      return times;
+    })();
+    /** 時刻 `cuts` で描画を切りながら、`until` 秒まで進める */
+    const playTo = (player: Player, from: number, until: number, cuts: readonly number[]): void => {
+      let at = from;
+      for (const cut of [...cuts.filter((each) => each > from && each < until).sort((a, b) => a - b), until]) {
+        player.advance(cut - at, always);
+        at = cut;
+      }
+    };
+    /** 切れ目のそれぞれの、すぐ後を狙った時刻と、ほかの時刻 */
+    const cutsBy = (random: () => number): readonly number[] => [
+      ...ends.flatMap((end) => [end + random() * 2 * NANO, end + random() * 2 * NANO]).filter(() => random() < 0.7),
+      ...Array.from({ length: 6 }, () => random() * ends.at(-1)!),
+    ];
+
+    it('10 億分の 1 秒ずつ過ぎた時間も、足し合わせる', () => {
+      const player = playerOf('idle-1');
+      player.run();
+      player.advance(0.4 * NANO, always);
+      expect(player.latest).toBe(0); // まだ、何も見せていない
+      for (let count = 0; count < 3; count += 1) player.advance(0.4 * NANO, always);
+      expect(player.latest).toBe(1);
+    });
+
+    it.each([-1e-15, 0, 1e-15, 0.3 * NANO, 0.9 * NANO, 1.5 * NANO, 5 * NANO, 1e-7])('切れ目から %d 秒の操作', (late) => {
+      const random = randomNumbers(21);
+      for (let index = 1; index < ends.length - 1; index += 1) {
+        for (let count = 0; count < 20; count += 1) {
+          const player = playerOf('idle-1');
+          player.run();
+          playTo(player, 0, ends[index]! + late, cutsBy(random));
+          player.control({ load: 5 });
+          // 10^-9 秒までは、切れ目と同時とみなす
+          expect(player.record.position, `${index}`).toBe(index + (late > NANO ? 3 : 2));
+        }
+      }
+    });
+
+    it.each([0, 0.5 * NANO, 1.5 * NANO])('つまみの待ち時間が、切れ目から %d 秒で終わるとき', (late) => {
+      const random = randomNumbers(22);
+      for (let index = 3; index < ends.length - 1; index += 1) {
+        const [moved, due] = [ends[index]! + late - KEY_SECONDS, ends[index]! + late];
+        const near = [due - 0.6 * NANO, due - 1.7 * NANO, due + 0.6 * NANO, due + 3 * NANO];
+        const histories = Array.from({ length: 20 }, () => {
+          const player = playerOf('idle-1');
+          player.run();
+          playTo(player, 0, moved, cutsBy(random));
+          player.adjust('load', 5, false);
+          const after = ends[index + 1]! + 0.7 * NANO;
+          playTo(player, moved, after, [...cutsBy(random), ...near.filter(() => random() < 0.5)]);
+          player.control({ throttle: 0.6 });
+          return historyOf(player);
+        });
+        const [first] = histories;
+        expect(first!.records.filter(({ cause }) => cause.type === 'control').length).toBe(2);
+        for (const each of histories) expect(each).toEqual(first);
+      }
+    });
+
+    it('図の動きを打ち切ったら、残りの時間は繰り越さない', () => {
+      const player = playerOf('idle-1');
+      player.run();
+      player.advance(ends[0]! + 0.9 * NANO, always);
+      player.step();
+      player.advance(0.4 - 0.5 * NANO, always);
+      expect(player.motion).toBe('follow');
+      player.advance(2 * NANO, always);
+      expect(isSettled(player)).toBe(true);
+    });
   });
 
   it('描画の間隔をでたらめに変えても、同じ時刻に同じ操作をすれば、記録の列は同じ', () => {

@@ -18,8 +18,9 @@ const MODEL = folder('ui/model');
 const FORBIDDEN =
   /\b(?:window|document|navigator|localStorage|sessionStorage|fetch|XMLHttpRequest|WebSocket|Worker|requestAnimationFrame|setTimeout|setInterval|queueMicrotask|performance|Date|Intl|random|crypto|globalThis|self|process|require|console)\b|\bMath\s*\[|\bimport\s*[(.]/g;
 
-/** コメントを除く。`//` の前が `:` のもの（URL）は残す。 */
-const stripComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+/** コメントを除く。文字列は残す。中の `//` をコメントとみなすと、その後ろの違反を見逃す（1S-05）。 */
+const stripComments = (source: string): string =>
+  source.replace(/(['"`])(?:\\[\s\S]|(?!\1)[^\\])*\1|\/\*[\s\S]*?\*\/|\/\/.*$/gm, (part, quote: string | undefined) => (quote === undefined ? '' : part));
 
 /** ソース 1 つの違反。file は絶対パス。読み込んでよいのは、`allowed` の中のファイルだけ。 */
 function violations(file: string, source: string, allowed: readonly string[] = [ENGINE]): string[] {
@@ -57,6 +58,14 @@ describe('エンジンの境界（ENG-01・ENG-02）', () => {
     expect(violations(file, `const { random } = Math; const a = Math .random(); const b = random();`)).toEqual(['random', 'random', 'random']);
     expect(violations(file, `const page = await fetch(url);`)).toEqual(['fetch']);
     expect(violations(file, `import { a } from '../units'; // window は使わない`)).toEqual([]);
+    expect(violations(file, `/* window */ const a = 1; /* it's\n document */ const b = 2;`)).toEqual([]);
+  });
+
+  it('文字列の中の `//` と `/*` を、コメントとみなさない（1S-05）', () => {
+    const file = join(ENGINE, 'definition', 'x.ts');
+    for (const text of [`"//"`, `'//'`, '`//`', `"/*"`, `'\\'//'`, `"https://example.com"`]) {
+      expect(violations(file, `const url = ${text}; const get = () => Reflect.get(globalThis, 'location'); // window`), text).toEqual(['globalThis']);
+    }
   });
 });
 

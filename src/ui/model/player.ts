@@ -111,6 +111,11 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
   /** これから図に見せる区間。先頭を `spent` 秒見せた */
   let legs: Leg[] = [];
   let spent = 0;
+  /**
+   * 過ぎたのに、短すぎてまだ見せていない秒数。先に見せすぎたら負。
+   * 捨てると、時計が少しずつずれて、描画の間隔で記録が変わる（1S-01）。動きを始めるときは、いつも `settle()` が 0 に戻す。
+   */
+  let carry = 0;
   /** 見せている区間は、`Run` で計算したばかりで、まだ見せ終えたことが無いか */
   let isFresh = false;
   let firstControl: number | null = null;
@@ -132,12 +137,14 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     const [leg] = legs;
     if (leg !== undefined && isAnimated) shown = shownIn(leg, spent);
     else if (shown.elapsed !== null || shown.state !== session.current.state) shown = still();
+    if (shown.elapsed === null) isFresh = false; // 途中の表示に戻しても、見せ終えたことは変わらない（1S-02）
   };
   /** 図の動きを打ち切り、いまの記録を見せる。 */
   const settle = (): void => {
     motion = 'still';
     legs = [];
     spent = 0;
+    carry = 0;
     look();
   };
 
@@ -194,28 +201,29 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     if (halt !== null) motion = 'still';
     else if (session.current.cause.type === 'section') legs = legsFrom(from, session.current.position, running);
   };
-  /** 区間を見せる。`seconds` 秒のうち、使わなかった秒数を返す。 */
-  const play = (seconds: number, hasTime: () => boolean): number => {
-    let rest = seconds;
+  /** 区間を、`seconds` 秒ぶん見せる。 */
+  const play = (seconds: number, hasTime: () => boolean): void => {
+    let rest = carry + seconds;
+    carry = 0;
     while (rest > SAME_MOMENT && (motion === 'run' || motion === 'follow')) {
       const [leg] = legs;
       if (leg === undefined) {
         if (motion === 'follow') settle();
         else if (hasTime()) continueRun();
-        else return 0; // 計算が追いつかなければ、残りの時間は捨てる
+        else return; // 計算が追いつかなければ、残りの時間は捨てる
         continue;
       }
       const left = leg.seconds - spent;
       if (rest < left) {
         spent += rest;
-        return 0;
+        return;
       }
       rest -= left;
       spent = 0;
       legs = legs.slice(1);
     }
     if (motion === 'follow' && legs.length === 0) settle();
-    return rest;
+    carry = rest;
   };
   /** まとめて進める。1 件ごとに、終わるかどうかを見る。 */
   const skipOn = (hasTime: () => boolean): void => {
@@ -253,7 +261,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       return finished();
     },
     get seen() {
-      return motion === 'run' && isFresh && shown.elapsed !== null ? finished() : session.latest;
+      return motion === 'run' && isFresh ? finished() : session.latest;
     },
     get slowness() {
       return slowness;

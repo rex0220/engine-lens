@@ -1,6 +1,6 @@
 import { type FormEvent, useId } from 'react';
 import { BUILD_KEYS, type BuildKey, type BuildSettings, type NumberKey, settingsOf } from '../../share/experiment';
-import { LONGEST_NUMBER, rangeOf, readNumber, type Text, unitOf, writeNumber } from '../../text';
+import { longestOf, rangeOf, readNumber, type Text, unitOf, writeNumber } from '../../text';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import { Button } from './Button';
@@ -11,12 +11,14 @@ const FIELD = 'rounded border border-line bg-raised px-1 leading-5 text-ink';
 interface NumberFieldProps {
   readonly name: NumberKey;
   readonly value: string;
+  /** 書いてよい文字の数 */
+  readonly longest: number;
   readonly onWrite: (text: string) => void;
   readonly text: Text;
 }
 
 /** 数を書く欄。範囲をいつも添え、外れたら、そのわけに替える。 */
-function NumberField({ name, value, onWrite, text: { rebuild: t, settings: s } }: NumberFieldProps) {
+function NumberField({ name, value, longest, onWrite, text: { rebuild: t, settings: s } }: NumberFieldProps) {
   const id = useId();
   const isWrong = readNumber(name, value) === null;
   const range = rangeOf(name);
@@ -30,7 +32,7 @@ function NumberField({ name, value, onWrite, text: { rebuild: t, settings: s } }
         type="text"
         inputMode="decimal"
         autoComplete="off"
-        maxLength={LONGEST_NUMBER}
+        maxLength={longest}
         value={value}
         aria-invalid={isWrong}
         aria-describedby={`${id}-range`}
@@ -86,7 +88,7 @@ export function RebuildPanel({ player: { engine, motion }, drafts, write, rebuil
               </select>
             </div>
           ) : (
-            <NumberField key={key} name={key} value={writtenOf(key)} onWrite={(written) => write(key, written)} text={text} />
+            <NumberField key={key} name={key} value={writtenOf(key)} longest={longestOf(key, now[key])} onWrite={(written) => write(key, written)} text={text} />
           ),
         )}
       </div>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type Controls, type Engine, type EngineDefinition, parseEngine, RANGES } from '../src/engine';
 import { SAMPLES, sampleEngine } from '../src/samples';
 import { BUILD_KEYS, BUILD_RANGES, buildEngine, changesFrom, CONTROL_KEYS, differing, type NumberKey, SETTING_KEYS, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
-import { readNumber, rangeOf, TEXTS, unitOf, writeNumber, writeSetting } from '../src/text';
+import { longestOf, readNumber, rangeOf, TEXTS, unitOf, writeNumber, writeSetting } from '../src/text';
 import { engineOf, randomNumbers, sample, SAMPLE_IDS } from './helpers';
 
 const NUMBERS = BUILD_KEYS.filter((key): key is NumberKey => key !== 'from');
@@ -112,6 +112,22 @@ describe('組み替える値の書き方と読み方（5.11）', () => {
     expect(['1,2', '1,200'].map((text) => readNumber('ratio', text))).toEqual([null, null]);
     expect(['0,5', '0,05', '5,0', '0.5'].map((text) => readNumber('weight', text))).toEqual([null, null, null, 0.005]);
     expect(['1,200', '１，２００', '1,200.5', '12,00', '1,2000', '0,500', ',500', '1,,200', '1200,', '1.200,5', '500.1,2'].map((text) => readNumber('rpm', text))).toEqual([1200, 1200, 1200.5, ...Array.from({ length: 8 }, () => null)]);
+  });
+
+  it('数字に似た文字と、数の途中の空白は断る。全角の数字・小数点・区切りは読む（1S-04）', () => {
+    expect(['1²', '1₂', '①', '⑩', '1½', '10％', '𝟏𝟎', '1 2', '1　2', '1\t2', '1. 5', '٣'].map((text) => readNumber('weight', text))).toEqual(Array.from({ length: 12 }, () => null));
+    expect(['１０', '１．５', '　１０　', '０９'].map((text) => readNumber('weight', text))).toEqual([0.1, 0.015, 0.1, 0.09]);
+    expect(readNumber('rpm', '１，２３４．５')).toBe(1234.5);
+  });
+
+  it('書いてよいのは 12 文字まで。いまの値がそれより長ければ、その長さまで。いつでも同じ値を書き直せる（1S-03）', () => {
+    expect([longestOf('weight', 0.5), longestOf('rpm', 1234.5678901), longestOf('mass', 0.1 + 0.2)]).toEqual([12, 12, '0.30000000000000004'.length]);
+    for (const [key, text] of [['weight', '.00000000001'], ['weight', '.12345678901'], ['inertia', '.12345678901'], ['weight', '99.999999999']] as const) {
+      const value = readNumber(key, text)!;
+      const written = writeNumber(key, value);
+      expect([text.length, written.length <= longestOf(key, value)], text).toEqual([12, true]);
+      expect(readNumber(key, written.slice(0, longestOf(key, value)))).toBe(value);
+    }
   });
 
   it('組み替えた定義は、`parseEngine()` を通る JSON と同じ値になる', () => {
