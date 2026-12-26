@@ -46,7 +46,7 @@ Everything runs in your browser. The state and settings of the engine are never 
 
 ## Development
 
-You need Node.js 22.12 or later (except 23).
+You need Node.js 22.12 or later (except 23 and 25).
 
 ```sh
 npm install

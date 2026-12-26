@@ -303,9 +303,9 @@ describe('README と LICENSE（REL-02、UI-07）', () => {
     for (const word of ['15°', `${limit} 件`, `${SLOWNESSES[0]} 分の 1 から ${SLOWNESSES.at(-1)} 分の 1`]) expect(read('ja')).toContain(word);
     for (const word of ['15°', `last ${limit} records`, `1/${SLOWNESSES[0]} to 1/${SLOWNESSES.at(-1)}`]) expect(read('en')).toContain(word);
     const { engines, license } = JSON.parse(readFileSync(place('package.json'), 'utf8')) as { engines: { node: string }; license: string };
-    expect([engines.node, license]).toEqual(['^22.12.0 || >=24.0.0', 'MIT']);
-    expect(read('ja')).toContain('Node.js 22.12 以上（23 を除く）');
-    expect(read('en')).toContain('Node.js 22.12 or later (except 23)');
+    expect([engines.node, license]).toEqual(['^22.12.0 || ^24.0.0 || >=26.0.0', 'MIT']);
+    expect(read('ja')).toContain('Node.js 22.12 以上（23 と 25 を除く）');
+    expect(read('en')).toContain('Node.js 22.12 or later (except 23 and 25)');
     expect(readFileSync(place('LICENSE'), 'utf8')).toMatch(/^MIT License\n\nCopyright \(c\) 2026 rex0220\n/);
   });
 });
