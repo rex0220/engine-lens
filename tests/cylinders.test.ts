@@ -80,6 +80,30 @@ describe('気筒の角度（AD-26、TST-06）', () => {
     }
   });
 
+  it.each(MULTI)('並び %s: 境目の前後で、クランクの角度が増えたとき、気筒の角度は減らない（2aS-01）', (name) => {
+    let rounded = 0;
+    for (const delay of delaysOf(name)) {
+      for (const edge of [180, 360, 540, 720]) {
+        const crank = (delay + edge) % 720;
+        let last = 0;
+        // クランクの 0° と 720° は、続きの数ではないので、手前だけを見る。気筒の 720° の後は 0° に戻る
+        const until = crank === 0 || edge === 720 ? -1 : 300;
+        for (let steps = -300; steps <= until; steps += 1) {
+          const angle = neighbor(crank || 720, steps);
+          const local = cylinderAngle(angle, delay);
+          if (local < last) throw new Error(`${delay}° 遅れの ${edge}° の ${steps} 個となりで、${last}° から ${local}° に戻った`);
+          last = local;
+          // 引き算の丸めで境目に着く所は、境目の 1 つ手前の数
+          if (steps < 0 && angle < delay && angle - delay + 720 === edge) {
+            expect(local, `${angle}° の ${delay}° 遅れ`).toBe(neighbor(edge, -1));
+            rounded += 1;
+          }
+        }
+      }
+    }
+    expect(rounded).toBeGreaterThan(0);
+  });
+
   it('区間の行程は、低い側の角度で決まる。両端の平均が、丸めで境目になっても変わらない（2aC-02）', () => {
     const strokes = ['intake', 'compression', 'expansion', 'exhaust'];
     for (const [i, stroke] of strokes.entries()) {

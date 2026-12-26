@@ -5,15 +5,15 @@ export type PerCylinder<T> = readonly [T, ...T[]];
 
 export const mapCylinders = <T, U>(list: PerCylinder<T>, make: (item: T, cylinder: number) => U): PerCylinder<U> => list.map(make) as [U, ...U[]];
 
-/** 行程の境目の、すぐ手前（度）。720 から引くと、720 より小さい、いちばん大きい数になる */
-const JUST_BEFORE = 1e-13;
+/** 行程の境目（180・360・540・720°）に掛けると、1 つ手前の数になる。それより多く戻すと、角度が逆に進む所ができる（2aS-01） */
+const JUST_BEFORE = 1 - Number.EPSILON / 2;
 
 /**
  * クランクの角度から、気筒の角度（度）を求める（AD-26）。`delay` は、1 番の気筒からの遅れ。
  *
  * 遅れが 0 なら、角度に何も足し引きしない。720 も、逆向きに 0° へ着く刻みの途中で出る、ごく小さい負の角度も直さない。
  * 直すと、ピストンの式の丸めが変わり、最後の桁が v1.0.0 と違うことがある（付録 D.1）。
- * 行程の境目のごく手前では、720 を足すと、丸めで境目ちょうどになる。まだ着いていないので、すぐ手前の数にする（2aR-01・2aC-03）。
+ * 行程の境目のごく手前では、720 を足すと、丸めで境目ちょうどになる。まだ着いていないので、1 つ手前の数にする（2aR-01・2aC-03）。
  * 遅れより大きい角度からの引き算には、丸めが出ない。
  */
 export function cylinderAngle(angle: number, delay: number): number {
@@ -21,7 +21,7 @@ export function cylinderAngle(angle: number, delay: number): number {
   if (angle >= delay) return angle - delay;
   const local = angle - delay + CYCLE;
   // 境目に当たるクランクの角度は、整数どうしの足し算と引き算なので、ちょうど求まる
-  return local % 180 === 0 && angle < local + delay - CYCLE ? local - JUST_BEFORE : local;
+  return local % 180 === 0 && angle < local + delay - CYCLE ? local * JUST_BEFORE : local;
 }
 /** 気筒の角度から、クランクの角度（度。0 以上 720 未満）を求める。できごとの角度の格子（AD-14）に乗せる。 */
 export const crankAngle = (angle: number, delay: number): number => (delay === 0 ? foldAngle(angle) : snapAngle(foldAngle(angle + delay)));
