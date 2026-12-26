@@ -101,7 +101,7 @@ export const helpEn: HelpTexts = {
       heading: 'What is lost when you reload',
       rows: [
         ['When you reload', 'If you close or reload the page, you return to the start of [Standard idle]. If you opened a shared URL and have not chosen an experiment or rebuilt the engine since, you return to the state in that URL. To keep a state, make a URL with [Copy URL].'],
-        ['Kept in the URL', 'The experiment, the rebuilt values, the current state with the one record before it, and the view of the figures. After opening the URL, you can go back only once with [Step Back]. A URL of the initial state has no record before it, so you cannot go back.'],
+        ['Kept in the URL', 'The experiment, the rebuilt values, the current state and the view of the figures. If there is an earlier record when you copy the URL, the one just before is kept too, and you can go back only once with [Step Back] after opening the URL. If there is none, as at the initial state, you cannot go back.'],
         ['Not kept even in the URL', 'The history before that, and the [Before] results in [Before/after].'],
         ['Kept without a URL', 'Your choice of Japanese or English, if the browser allows the page to store it.'],
       ],

@@ -124,6 +124,21 @@ describe('共有 URL の往復（SHR-01・SHR-04）', () => {
     checkRecord(player, 'idle-1');
   });
 
+  it('URL を開いて 1 つ戻ったところの URL には、直前の記録が無い。知らせを出さずに開き、戻れない（SHR-04、1T-04）', () => {
+    const player = createPlayer(sampleEngine('idle-1'));
+    player.step();
+    player.step();
+    const { player: other } = opened(textOf('idle-1', player, FIRST_LOOK)!);
+    other.stepBack();
+    expect([other.record.state.angle, other.record.position, other.oldest]).toEqual([15, 0, 0]);
+    const text = textOf('idle-1', other, FIRST_LOOK)!;
+    expect(text).toMatch(/^v=1&e=idle-1&now=[^&]+$/);
+    const { player: again, notice } = opened(text);
+    const before = again.record;
+    again.stepBack();
+    expect([notice, before.state, again.record === before]).toEqual([null, other.record.state, true]);
+  });
+
   it('残っている、いちばん古い記録の URL には、直前の記録が無い', () => {
     const player = createPlayer(sampleEngine('idle-1'), { limit: 5 });
     for (let i = 0; i < 20; i += 1) player.step();

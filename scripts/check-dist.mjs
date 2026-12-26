@@ -31,9 +31,13 @@ const ATTRIBUTES = {
 const SCRIPT = /^assets\/[\w-]+\.js$/;
 /** @type {Readonly<Record<string, RegExp>>} */
 const LINKS = { icon: /^favicon\.svg$/, stylesheet: /^assets\/[\w-]+\.css$/ };
-const ATTRIBUTE = /\s+([a-z]+)(?:="([^"]*)")?/g;
+/** HTML の空白。`\s` は U+00A0 なども含むが、それで区切ったタグを、ブラウザーは別の名前のタグとして読む（1T-02） */
+const SPACE = '[ \t\n\f\r]';
+const ATTRIBUTE = new RegExp(`${SPACE}+([a-z]+)(?:="([^"]*)")?`, 'g');
+/** タグの名前の後ろ、`>` の手前まで */
+const REST = `(?:${SPACE}+[a-z]+(?:="[^"]*")?)*${SPACE}*`;
 /** Vite の書き出す形のタグ。題とスクリプトは、中に別のタグを書けるので、閉じるところまでを 1 つとみなす */
-const TAG = /<title>[^<]*<\/title>|<(script)(?:\s+[a-z]+(?:="[^"]*")?)*\s*><\/script>|<(html|head|meta|link|body|div)(?:\s+[a-z]+(?:="[^"]*")?)*\s*\/?>|<\/(?:html|head|body|div)>/g;
+const TAG = new RegExp(`<title>[^<]*</title>|<(script)${REST}></script>|<(html|head|meta|link|body|div)${REST}/?>|</(?:html|head|body|div)>`, 'g');
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { base: { type: 'string', default: '/' } } });
 const dir = positionals[0] ?? 'dist';

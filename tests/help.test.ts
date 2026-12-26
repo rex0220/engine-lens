@@ -5,7 +5,7 @@ import { advance, CYCLE, DEFAULT_HISTORY_LIMIT, inspect, shakeOrders, trace } fr
 import { NOTCH } from '../src/engine/section';
 import { SAMPLE_IDS, type SampleId, sampleEngine } from '../src/samples';
 import { buildEngine, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
-import { FIRST_LOOK } from '../src/share/look';
+import { FIGURES, FIRST_LOOK } from '../src/share/look';
 import { LANGUAGES, type Language, TEXTS } from '../src/text';
 import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, README_URLS } from '../src/text/help';
 import { type Opened, openText, textOf } from '../src/ui/model/opened';
@@ -156,6 +156,13 @@ const word = (section: number, row: number): Pick => (texts) => texts.words[sect
 /** 英語の、数の言葉 */
 const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five'];
 const TIMES = ['never', 'once', 'twice'];
+const ORDINALS = ['zeroth', 'first', 'second', 'third'];
+/** 速さが 0 になったのが、何回目の圧縮か。圧縮の途中でなければ、落とす */
+function compressionOf(player: Player): number {
+  const { cycle, angle, omega } = untilTurnedState(player);
+  expect([omega, angle > 180, angle < 360]).toEqual([0, true, true]);
+  return cycle + 1;
+}
 
 describe('案内の中身（HLP-02）', () => {
   it('タブは 5 つ。5 つの実験の見どころが、選ぶ欄と同じ順にある', () => {
@@ -234,9 +241,8 @@ describe('案内の中身（HLP-02）', () => {
       const { slowness } = createPlayer(sampleEngine('light-flywheel-1'));
       const near = SLOWNESSES.filter((each) => Math.abs(secondsAt(each) - 15) < 2.5);
       expect(near).toEqual([slowness]);
-      const { cycle: first, angle: turned } = untilTurnedState(playerOf('light-flywheel-1'));
-      expect([first, turned > 180, turned < 360]).toEqual([0, true, true]);
-      expectWords(step(6), ['1 回目の圧縮の途中', `[速さ] が 1/${slowness} なら、15 秒ほど`], ['partway through the first compression', `about 15 seconds if the [Speed] is 1/${slowness}`]);
+      const nth = compressionOf(playerOf('light-flywheel-1'));
+      expectWords(step(6), [`${nth} 回目の圧縮の途中`, `[速さ] が 1/${slowness} なら、15 秒ほど`], [`partway through the ${ORDINALS[nth]} compression`, `about 15 seconds if the [Speed] is 1/${slowness}`]);
 
       // 8: はずみ車を標準に戻すと、回り続ける
       expect(untilTurned(playerOf('light-flywheel-1', { inertia: STANDARD.inertia })).angle).toBeUndefined();
@@ -263,13 +269,14 @@ describe('案内の中身（HLP-02）', () => {
       idle.step();
       expect([idle.record.position, idle.record.state.angle, idle.record.state.controls.load]).toEqual([2, NOTCH, 5]);
 
-      // 共有 URL。初めの状態には、前の記録が無い
-      expectWords(moving(4, 1), ['1 つ前の記録', '1 つだけ戻れます', '初めの状態の URL には前の記録が無い'], ['the one record before it', 'go back only once', 'A URL of the initial state has no record before it']);
-      const kept = (from: Player): number => {
-        const { player: other } = openText(textOf('idle-1', from, FIRST_LOOK)!) as Opened;
-        return other.record.position - other.oldest;
-      };
-      expect([kept(idle), kept(playerOf('idle-1'))]).toEqual([1, 0]);
+      // 共有 URL。戻れるのは、コピーしたときに 1 つ前の記録があったときだけ。初めの状態にも、開いて 1 つ戻ったところにも無い（1T-04）
+      const reopen = (from: Player): Player => (openText(textOf('idle-1', from, FIRST_LOOK)!) as Opened).player;
+      const kept = ({ record, oldest }: Player): number => record.position - oldest;
+      const shared = reopen(idle);
+      const once = kept(shared);
+      expectWords(moving(4, 1), ['コピーしたときに 1 つ前の記録があれば、それも入り', `${once} つだけ戻れます`, '初めの状態のように、前の記録が無ければ戻れません'], ['If there is an earlier record when you copy the URL, the one just before is kept too', `go back only ${TIMES[once]}`, 'If there is none, as at the initial state, you cannot go back']);
+      shared.stepBack();
+      expect([kept(shared), kept(reopen(shared)), kept(reopen(playerOf('idle-1')))]).toEqual([0, 0, 0]);
     },
 
     '標準のアイドルで、勢いが増えるのは膨張行程だけ（行程の合計。1F-03）。強く押すのは、その前半だけ': () => {
@@ -320,12 +327,14 @@ describe('案内の中身（HLP-02）', () => {
       expect(settings['light-flywheel-1']).toEqual({ ...STANDARD, inertia: STANDARD.inertia / 10 });
       const light = untilTurned(playerOf('light-flywheel-1'));
       expect(light.fired).toBe(false);
-      expectWords(row(1), ['10 分の 1', '1 回目の圧縮で、点火の前', `${light.angle!.toFixed(1)}°`], ['one tenth', 'the spark has not fired yet', `${light.angle!.toFixed(1)}°`]);
+      const pushedBack = compressionOf(playerOf('light-flywheel-1'));
+      expectWords(row(1), ['10 分の 1', `${pushedBack} 回目の圧縮で、点火の前`, `${light.angle!.toFixed(1)}°`], ['one tenth', `in the ${ORDINALS[pushedBack]} compression`, 'the spark has not fired yet', `${light.angle!.toFixed(1)}°`]);
 
       const kick = settings['kick-start-1'];
       expect(kick).toEqual({ ...STANDARD, from: 'kick', rpm: 700, throttle: 1 });
-      expect([untilTurned(playerOf('kick-start-1')).angle, untilTurned(playerOf('kick-start-1', { rpm: 500 })).angle! < 360]).toEqual([undefined, true]);
-      expectWords(row(2), [`${kick.rpm} rpm`, '全開', '1 回目の圧縮', '500 にすると'], [`${kick.rpm} rpm`, 'fully open', '500']);
+      expect(untilTurned(playerOf('kick-start-1')).angle).toBeUndefined();
+      const [slow, notOver] = [500, compressionOf(playerOf('kick-start-1', { rpm: 500 }))];
+      expectWords(row(2), [`${kick.rpm} rpm`, '全開', `${notOver} 回目の圧縮を越えられるか`, `${slow} にすると、越えられずに逆転します`], [`${kick.rpm} rpm`, 'fully open', `gets over the ${ORDINALS[notOver]} compression`, `to ${slow} in [Rebuild], and it does not: it reverses`]);
 
       const early = settings['early-spark-1'];
       expect(early).toEqual({ ...kick, advance: 40 });
@@ -334,13 +343,14 @@ describe('案内の中身（HLP-02）', () => {
       expectWords(row(3), [`${kick.advance}° から ${early.advance}°`], [`${early.advance}° instead of ${kick.advance}°`]);
 
       const balanced = settings['balancer-1'];
-      expectWords(row(4), [`${balanced.rpm.toLocaleString('en-US')} rpm`], [`${balanced.rpm.toLocaleString('en-US')} rpm`]);
       const sizes = (player: Player): readonly number[] => {
         const { first, second } = shakeOrders(player.engine, balanced.rpm).balanced;
         return [first.vertical, first.horizontal, second.vertical].map(Math.round);
       };
       const [vertical, horizontal, second] = sizes(playerOf('balancer-1'));
       expect([vertical, horizontal, second! > 100]).toEqual([0, 0, true]);
+      const rpm = `${balanced.rpm.toLocaleString('en-US')} rpm`;
+      expectWords(row(4), [rpm, '一次の揺れが消えて、二次が残っている'], [rpm, 'the first-order shaking is gone while the second order remains']);
       // 部品の役割: 釣り合いおもりだけなら、上下が減って、横が出る。軸を足すと、どちらも減る
       const alone = sizes(playerOf('balancer-1', { shaft: 0 }));
       const bare = sizes(playerOf('balancer-1', { shaft: 0, weight: 0 }));
@@ -355,9 +365,9 @@ describe('案内の中身（HLP-02）', () => {
       const [gone] = shares.filter((_, index) => both[index]![0] === 0);
       expect(sizes(playerOf('balancer-1', { weight: 0, shaft: 0.5 }))[1]).toBeGreaterThan(100);
       const percent = `${gone! * 100}%`;
-      expectWords(part(2, 1), ['もう 1 本の軸', '同じ割合にすると、横の揺れを打ち消し合います', `どちらも ${percent} なら、上下の一次の揺れも消えます`, '割合が違うと、横の揺れが残ります'], ['the same percentage as the [Counterweight], their horizontal shaking cancels out', `With both at ${percent}, the vertical first-order shaking is gone too`, 'With different percentages, some horizontal shaking remains']);
-      expectWords(word(3, 0), ['1 回転に 1 回起きる', `どちらも ${percent} にすると消えます`], ['once per turn', `are both at ${percent}`]);
-      expectWords(word(3, 1), ['1 回転に 2 回起きる'], ['twice per turn']);
+      expectWords(part(2, 1), ['もう 1 本の軸', '同じ割合にすると、横の揺れを打ち消し合います', `どちらも ${percent} なら、上下の一次の揺れも消えます`, '割合が違うと、横の揺れが残ります'], ['A second shaft', 'the same percentage as the [Counterweight], their horizontal shaking cancels out', `With both at ${percent}, the vertical first-order shaking is gone too`, 'With different percentages, some horizontal shaking remains']);
+      expectWords(word(3, 0), ['一次の揺れ', '1 回転に 1 回起きる', `どちらも ${percent} にすると消えます`], ['First order', 'once per turn', `are both at ${percent}`]);
+      expectWords(word(3, 1), ['二次の揺れ', '1 回転に 2 回起きる'], ['Second order', 'twice per turn']);
     },
 
     'PV 線図の囲む広さと向き（1F-05）': () => {
@@ -440,14 +450,21 @@ describe('案内の中身（HLP-02）', () => {
   };
   it.each(Object.keys(checks))('%s は、エンジンと決まりから求めた値と同じ', run);
 
-  it('確かめていない数が、文に残っていない（1F-09）', () => {
+  it('確かめていない数と、数の言葉が、文に残っていない（1F-09・1T-05）', () => {
     Object.keys(checks).forEach(run);
-    /** 数えるだけで、計算や決まりと関わらない数 */
-    const PLAIN = /速さが 0 になったところ|5 つの実験|1 つずつ|2 つの弁の間|1 つ選びます|残りの 2 つ/g;
+    /** 数えるだけのものと、数の言葉を使った言い回し。計算や決まりと関わらない */
+    const PLAIN = {
+      ja: /速さが 0 になったところ|5 つの実験|1 つずつ|2 つの弁の間|1 つ選びます|残りの 2 つ/g,
+      en: /where the speed reached zero|five experiments|between the two valves|Choose one figure|The other two appear|one by one|on a narrow one|One keeps the engine|all at once|One trip of the piston|One round of|the one just before/g,
+    };
+    const NUMBER = {
+      ja: /[0-9]|[一二]次/,
+      en: /[0-9]|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|fifth|tenth|half|once|twice)\b/i,
+    };
     for (const language of BOTH) {
       const left = stringsOf(HELP_TEXTS[language]).flatMap(([path, text]) => {
-        const rest = told[language].reduce((now, [whole, each]) => (whole.includes(text) ? now.replaceAll(each, '') : now), text.replace(PLAIN, ''));
-        return /[0-9]/.test(rest) ? [`${path}: ${rest}`] : [];
+        const rest = told[language].reduce((now, [whole, each]) => (whole.includes(text) ? now.replaceAll(each, '') : now), text.replace(PLAIN[language], ''));
+        return NUMBER[language].test(rest) ? [`${path}: ${rest}`] : [];
       });
       expect(left).toEqual([]);
     }
@@ -491,10 +508,27 @@ describe('README と LICENSE（REL-02、UI-07）', () => {
     }
   });
 
+  it('実験の表の数と結末は、エンジンから求めた値と同じ（1T-05）', () => {
+    const tableOf = (language: Language): readonly string[] => read(language).split('\n').filter((line) => /^## .*(?:実験|experiments)|^\| (?!---)/.test(line));
+    const nth = compressionOf(playerOf('light-flywheel-1'));
+    expect([nth, compressionOf(playerOf('kick-start-1', { rpm: 500 }))]).toEqual([1, 1]);
+    expect(settingsOf(sampleEngine('light-flywheel-1').definition).inertia * 10).toBeCloseTo(STANDARD.inertia, 9);
+    expect(untilTurned(playerOf('light-flywheel-1')).fired).toBe(false);
+    const { first, second } = shakeOrders(playerOf('balancer-1').engine, settingsOf(sampleEngine('balancer-1').definition).rpm).balanced;
+    expect([Math.round(first.vertical), Math.round(first.horizontal), second.vertical > 100]).toEqual([0, 0, true]);
+    const others = CYCLE / 180 - 1;
+    const count = NUMBERS[SAMPLE_IDS.length]!;
+    const words: Readonly<Record<Language, readonly string[]>> = {
+      ja: [`## ${SAMPLE_IDS.length} つの実験`, `膨張行程だけ。残りの ${others} つの行程`, '慣性が 10 分の 1 だと、点火の前に、圧縮の途中で押し返される', `${nth} 回目の圧縮を越えられるか`, '一次の揺れが消え、二次の揺れが残る'],
+      en: [`## ${count[0]!.toUpperCase()}${count.slice(1)} experiments`, `only in the expansion stroke. The other ${NUMBERS[others]} run`, 'one tenth of the flywheel inertia, the crank is pushed back during compression, before the spark', `get over the ${ORDINALS[nth]} compression?`, 'cancels the first-order shaking. The second order remains'],
+    };
+    for (const language of BOTH) for (const [index, word] of words[language].entries()) expect(tableOf(language).filter((line) => line.includes(word)), `${language} ${index}`).toHaveLength(1);
+  });
+
   it('書いた数は、決まりと同じ', () => {
     const limit = DEFAULT_HISTORY_LIMIT.toLocaleString('en-US');
-    for (const word of ['次の 15° の目盛り', '行程の初めと終わりを比べると', '初めの状態でなければ', `${limit} 件`, `${SLOWNESSES[0]} 分の 1 から ${SLOWNESSES.at(-1)} 分の 1`]) expect(read('ja')).toContain(word);
-    for (const word of ['the next 15° mark', 'From the start to the end of a stroke', 'Except at the initial state', `last ${limit} records`, `1/${SLOWNESSES[0]} to 1/${SLOWNESSES.at(-1)}`]) expect(read('en')).toContain(word);
+    for (const word of ['次の 15° の目盛り', '行程の初めと終わりを比べると', 'コピーしたときに 1 つ前の記録があれば、それも入るので、`Step Back` で 1 つ戻れます', `${FIGURES.length} つの図`, `${limit} 件`, `${SLOWNESSES[0]} 分の 1 から ${SLOWNESSES.at(-1)} 分の 1`]) expect(read('ja')).toContain(word);
+    for (const word of ['the next 15° mark', 'From the start to the end of a stroke', 'If there is an earlier record when you copy it, the link includes the one just before, so you can press `Step Back` once', `${NUMBERS[FIGURES.length]} figures`, `last ${limit} records`, `1/${SLOWNESSES[0]} to 1/${SLOWNESSES.at(-1)}`]) expect(read('en')).toContain(word);
     const { engines, license } = JSON.parse(readFileSync(place('package.json'), 'utf8')) as { engines: { node: string }; license: string };
     expect([engines.node, license]).toEqual(['^22.12.0 || ^24.0.0 || >=26.0.0', 'MIT']);
     expect(read('ja')).toContain('Node.js 22.12 以上（23 と 25 を除く）');

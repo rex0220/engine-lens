@@ -16,7 +16,7 @@ Engine Lens is a gasoline engine that runs in your browser. Step the crank forwa
 - **Change things on the way.** Adjust the throttle, the load and the spark advance, or switch the spark off.
 - **Rebuild and compare.** Change the flywheel inertia, the compression ratio, the counterweight and more, restart, and see the results before and after side by side. Values that differ from the standard are always listed, and you can restore them one by one.
 - **Return to the moment that matters.** `Just before` takes you back to the record right before the engine stopped, reversed or fired its spark.
-- **Share a moment.** `Copy URL` makes a link that opens the same engine at the same angle, in the same view. Except at the initial state, it includes the record before it, so you can press `Step Back` once.
+- **Share a moment.** `Copy URL` makes a link that opens the same engine at the same angle, in the same view. If there is an earlier record when you copy it, the link includes the one just before, so you can press `Step Back` once.
 - **Read the guide.** `?` in the top right opens a guide with first steps, an explanation of the screen, what the parts do and engine terms. The engine keeps running while you read.
 
 The interface is in English and Japanese.

@@ -65,7 +65,7 @@ describe('公開のワークフロー（REL-01・TST-04、docs/architecture.md 5
   });
 });
 
-describe('古い版を公開しない確かめ（1E-02・1E-04、docs/architecture.md 5.15）', () => {
+describe('古い版を公開しない確かめ（REL-01、1E-02・1E-04・1T-01・1T-03、docs/architecture.md 5.15）', () => {
   const work = mkdtempSync(join(tmpdir(), 'engine-lens-latest-'));
   afterAll(() => rmSync(work, { recursive: true }));
   const text = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
@@ -90,21 +90,40 @@ describe('古い版を公開しない確かめ（1E-02・1E-04、docs/architectu
   git('update-ref', 'refs/heads/other', other);
 
   /** GitHub と同じ `bash -e` で動かす。publish が無ければ、公開しない */
-  const run = (sha: string, place = work) => {
+  const run = (sha: string, { ref = 'refs/heads/main', place = work } = {}) => {
     const output = join(work, 'output');
     writeFileSync(output, '');
-    const { status } = spawnSync('bash', ['-e', '-c', script], { env: { ...env, GITHUB_SERVER_URL: `file://${place}`, GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: sha, GITHUB_OUTPUT: output } });
-    return { status, output: readFileSync(output, 'utf8') };
+    const { status, stdout } = spawnSync('bash', ['-e', '-c', script], { env: { ...env, GITHUB_SERVER_URL: `file://${place}`, GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: sha, GITHUB_REF: ref, GITHUB_OUTPUT: output }, encoding: 'utf8' });
+    return { status, output: readFileSync(output, 'utf8'), stdout };
   };
 
+  const PUBLISHED = { status: 0, output: 'publish=true\n', stdout: '' };
+  /** 公開せずに終わる。どの実行が、なぜ止まったかを知らせる */
+  const skipped = (sha: string, ref = 'refs/heads/main') => ({ status: 0, output: '', stdout: `::notice::Not published. This run is for ${sha} on ${ref}. The latest commit on refs/heads/main is ${latest}.\n` });
+
   it('いちばん新しい main だけを公開する。古い実行のやり直しと、別のブランチは、公開せずに終わる', () => {
-    expect(run(latest)).toEqual({ status: 0, output: 'publish=true\n' });
-    expect([old, other].map((sha) => run(sha))).toEqual([{ status: 0, output: '' }, { status: 0, output: '' }]);
+    expect(run(latest)).toEqual(PUBLISHED);
+    for (const sha of [old, other]) expect(run(sha)).toEqual(skipped(sha));
+  });
+
+  it('main と同じコミットでも、`Main` というブランチなら公開しない（1T-03）', () => {
+    expect(run(latest, { ref: 'refs/heads/Main' })).toEqual(skipped(latest, 'refs/heads/Main'));
+  });
+
+  it.each(['refs/tags/x/refs/heads/main', 'refs/heads/x/refs/heads/main', 'refs/heads/refs/heads/main'])('%s があっても、答えは変わらない（1T-01）', (name) => {
+    git('update-ref', name, old);
+    expect(git('ls-remote', '.', 'refs/heads/main').split('\n')).toHaveLength(2);
+    expect(run(latest)).toEqual(PUBLISHED);
+    expect(run(old)).toEqual(skipped(old));
+    // main が無ければ、似た名前のものを main とみなさずに、失敗する
+    git('update-ref', '-d', 'refs/heads/main');
+    expect(run(old)).toEqual({ status: 1, output: '', stdout: '' });
+    git('update-ref', 'refs/heads/main', latest);
+    git('update-ref', '-d', name);
   });
 
   it('問い合わせに失敗したら、公開せずに失敗する', () => {
-    const { status, output } = run(latest, join(work, 'nowhere'));
-    expect([status === 0, output]).toEqual([false, '']);
+    expect(run(latest, { place: join(work, 'nowhere') })).toEqual({ status: 1, output: '', stdout: '' });
   });
 });
 
@@ -148,11 +167,22 @@ describe('dist の確かめ（REL-01・REL-02、docs/architecture.md 5.15）', (
     expect(run(good)).toEqual({ status: 0, stderr: '' });
   });
 
+  it('タグの中は、HTML の空白のどれで区切っても通る（1T-02）', () => {
+    for (const space of ['\t', '\n', '\f', '\r', ' \n  ']) {
+      const spaced = PAGE.replaceAll(/<(?:script|link|div)[^>]*>/g, (tag) => tag.replaceAll(' ', space));
+      expect(broken('index.html', spaced)).toEqual({ status: 0, stderr: '' });
+    }
+  });
+
   /** 読む場所か、その印が違うもの */
   const ELSEWHERE = '決めた場所にないものを読んでいる';
   /** 決めたタグの形でないもの */
   const UNKNOWN = '決めていない書き方がある';
   const APP = '/engine-lens/assets/index-a_B-1.js';
+  /** HTML の空白でない文字で区切ったもの。ブラウザーは、スクリプトとも、描く場所とも読まない（1T-02） */
+  const SPLIT = ['\u00a0', '\v', '\u3000'].flatMap((space) =>
+    ['<script ', '" crossorigin src', '<div ', 'id="root">'].map((from): [string, string | null, string] => ['index.html', PAGE.replace(from, from.endsWith('>') ? `id="root"${space}>` : from.replace(' ', space)), UNKNOWN]),
+  );
   it.each([
     ['index.html', null, 'index.html が無い'],
     ['index.html', PAGE.replaceAll('/engine-lens/', '/'), ELSEWHERE],
@@ -184,8 +214,10 @@ describe('dist の確かめ（REL-01・REL-02、docs/architecture.md 5.15）', (
     ['index.html', PAGE.replace(/<script.*<\/script>/, '<title>$&</title>'), UNKNOWN],
     ['index.html', PAGE.replace('<div ', '<div onclick="1" '), '決めていない属性がある'],
     ['index.html', PAGE.replace('<div ', '<div id="other" '), '決めていない属性がある'],
+    ['index.html', PAGE.replace('<div ', '<div hidden '), '決めていない属性がある'],
     ['index.html', PAGE.replace('</head>', '<meta http="1" /></head>'), '決めていない属性がある'],
     ['index.html', PAGE.replace('</head>', '<meta http-equiv="refresh" content="0" /></head>'), UNKNOWN],
+    ...SPLIT,
     ['assets/index-c.css', 'a{background:url(https://example.com/a.png)}', 'ほかのファイルを読んでいる'],
     ['assets/index-c.css', '@import "https://example.com/a.css";', 'ほかのファイルを読んでいる'],
     ['license.txt', null, 'Engine Lens の表示が無い'],

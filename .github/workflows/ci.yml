@@ -85,16 +85,17 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       # 古い実行のやり直しと、Main のような別のブランチ（上の == は、大文字と小文字を区別しない）を、ここで止める。
-      # 別の job に分けない。deploy だけをやり直すと、前の job の古い答えを使うため
+      # 別の job に分けない。deploy だけをやり直すと、前の job の古い答えを使うため。
+      # ls-remote は x/refs/heads/main のような名前も返すので、名前が同じ行だけを使う
       - name: Check that this is the latest commit of main
         id: latest
         run: |
-          latest=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
+          latest=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | awk '$2 == "refs/heads/main" { print $1 }')
           test -n "$latest"
-          if test "$latest" = "$GITHUB_SHA"; then
+          if test "$GITHUB_REF" = refs/heads/main && test "$latest" = "$GITHUB_SHA"; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::Not published. The latest commit of main is $latest."
+            echo "::notice::Not published. This run is for $GITHUB_SHA on $GITHUB_REF. The latest commit on refs/heads/main is $latest."
           fi
 
       - name: Deploy to GitHub Pages
