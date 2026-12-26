@@ -1,9 +1,9 @@
-import type { Controls, EngineEvent, EventKind, FailureReason, Stroke } from '../engine';
+import type { Controls, EventKind, FailureReason, Stroke } from '../engine';
 import type { StrokeAccount } from './strokes';
 import type { Way } from './way';
 
 // 解説の見出しと話題（docs/architecture.md 5.9）。種類と数値だけで、文字を含まない。文は src/text/story.ts が作る。
-// 角度は度、ほかは SI 単位で、回転数だけ rpm。
+// 角度は度、ほかは SI 単位で、回転数だけ rpm。角度と行程は、見ている気筒のもの。サイクルは、クランクで数える（6.6）。
 
 export type Headline =
   /** 始まり、渡された状態、残っているいちばん古い記録 */
@@ -38,14 +38,21 @@ export type Passing = Exclude<EventKind, 'spark' | 'burn-end' | 'reversed' | 'st
 /** `Run` の間も書く、大きなできごと */
 export type Milestone = 'spark' | 'reversed' | 'stopped';
 
+/** 1 区間の、勢いの出入り（J）。ガスから受け取れば正。`resistance` は、摩擦と負荷に使ったぶんで、0 以上 */
+export interface Works {
+  readonly own: number;
+  readonly others: number;
+  readonly resistance: number;
+}
+
 export type Topic =
   | { readonly kind: 'failed'; readonly reason: FailureReason }
   /** 止まっていて進まない。ガスのトルクの大きさと、摩擦と負荷で支えられる限度 */
   | { readonly kind: 'held'; readonly gas: number; readonly limit: number }
   /** 行程の収支。`isPrevious` は、`Run` の間に、終わったばかりの行程を書くとき */
   | { readonly kind: 'account'; readonly account: StrokeAccount; readonly extent: Extent; readonly isPrevious: boolean }
-  /** 行程の初めの記録が無い。`isOnly` は、直前の 1 区間しか無い */
-  | { readonly kind: 'partial'; readonly isOnly: boolean }
+  /** 行程の初めの記録が無い。`only` は、直前の 1 区間しか無い。`first` は、動かし始めたところが、行程の途中だった */
+  | { readonly kind: 'partial'; readonly why: 'lost' | 'only' | 'first' }
   /** 圧縮の途中で速さが 0 になったとき、点火の前か後か。後なら、その角度と、そこからの最高圧力。点火の角度を過ぎていたら、その角度 */
   | { readonly kind: 'ignition'; readonly phase: 'off' | 'before' }
   | { readonly kind: 'ignition'; readonly phase: 'missed'; readonly angle: number }
@@ -58,11 +65,13 @@ export type Topic =
   | { readonly kind: 'burnt'; readonly angle: number; readonly duration: number }
   | { readonly kind: 'passed'; readonly event: Passing; readonly angle: number }
   | { readonly kind: 'pressure'; readonly from: number; readonly to: number; readonly way: Way; readonly isBurning: boolean }
-  /** 区間の終わりのトルク。`gas` と `resistance` は大きさ。`net` は正転の向きが正 */
+  /** 区間の終わりのトルク。`gas` は全気筒の合計で、`resistance` と同じく大きさ。`net` は正転の向きが正 */
   | { readonly kind: 'torque'; readonly isBackward: boolean; readonly gas: number; readonly resistance: number; readonly net: number; readonly relation: Relation }
-  /** はずみ車が受け取った勢い。負なら払った */
-  | { readonly kind: 'energy'; readonly degrees: number; readonly change: number; readonly after: number }
+  /** 動く部品の全体が受け取った勢い。負なら払った。`works` は、2 気筒以上のときの内訳 */
+  | { readonly kind: 'energy'; readonly degrees: number; readonly change: number; readonly after: number; readonly works: Works | null }
   | { readonly kind: 'standing'; readonly rpm: number; readonly energy: number }
+  /** 始まりに添える、2 番から後の気筒の始め方（DEF-11） */
+  | { readonly kind: 'provisional' }
   /** 始まりに添える、使い方 */
   | { readonly kind: 'guide' }
   /** `Run` の間の、直近の大きなできごと */
@@ -70,9 +79,21 @@ export type Topic =
   /** `Run` を始めてから、まだ 1 つの行程も終わっていない */
   | { readonly kind: 'first-stroke' };
 
+/** 見ている気筒。`number` は 1 から数えた番号、`count` は気筒の数 */
+export interface Seat {
+  readonly number: number;
+  readonly count: number;
+}
+/** 話題に書かなかったできごと。`cylinder` は、ほかの気筒の点火のときだけ、その番号（1 から数える） */
+export interface Remaining {
+  readonly kind: EventKind;
+  readonly angle: number;
+  readonly cylinder: number | null;
+}
 export interface Story {
+  /** 見ている気筒。1 気筒のエンジンなら null */
+  readonly seat: Seat | null;
   readonly headline: Headline;
   readonly topics: readonly Topic[];
-  /** 話題に書かなかったできごと */
-  readonly events: readonly EngineEvent[];
+  readonly events: readonly Remaining[];
 }

@@ -45,6 +45,8 @@ export const load = (newtonMeters: number): string => `${fixed(newtonMeters, Num
 export const strength = (newtonMeters: number): string => `${fixed(newtonMeters, 1)} N·m`;
 /** エネルギーの大きさ。小さい値は、桁を増やす */
 export const energy = (joules: number): string => `${fixed(joules, joules < 3 ? 2 : 1)} J`;
+/** ちょうど 0 のエネルギー。小さすぎて書けない値と区別する（2aR-06） */
+export const NO_ENERGY = '0 J';
 /** 書ける、いちばん小さいエネルギー（J） */
 export const LEAST_ENERGY = 0.01;
 export const milliseconds = (seconds: number): string => `${fixed(seconds * 1000, 1)} ms`;

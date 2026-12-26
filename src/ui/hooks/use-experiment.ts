@@ -48,7 +48,7 @@ const experimentOf = ({ sample, look, notice }: Opened): Experiment => ({ sample
 
 export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
   const [first] = useState(openPage);
-  const handle = usePlayer(first.player, first.settings);
+  const handle = usePlayer(first.player, first.settings, first.look.cylinder);
   const [experiment, setExperiment] = useState(() => experimentOf(first));
   const { sample, before, drafts, look } = experiment;
   const change = (changes: Partial<Experiment>): void => setExperiment((now) => ({ ...now, ...changes }));
@@ -63,13 +63,14 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
       return;
     }
     setExperiment(experimentOf(opened));
-    handle.open(opened.player, opened.settings);
+    handle.open(opened.player, opened.settings, opened.look.cylinder);
   });
   /** 始めからやり直す。アドレスに残っている、前に開いた状態は消す */
   const restart = ({ sample: next, settings, engine }: Build, changes: Pick<Experiment, 'before' | 'drafts'>): void => {
     turn.current += 1;
-    setExperiment((now) => ({ ...now, ...changes, sample: next, look: lookFor(now.look, engine.chambers.length), notice: null }));
-    handle.open(createPlayer(engine), settings);
+    const fitted = lookFor(look, engine.chambers.length);
+    change({ ...changes, sample: next, look: fitted, notice: null });
+    handle.open(createPlayer(engine), settings, fitted.cylinder);
     clearAddress();
   };
 
@@ -85,7 +86,11 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
     // まだ動かしていないうちに続けて組み替えたら、動かした結果のほうを「前」に残す
     restart(build(sample, settings), { before: outcome.average.degrees > 0 ? outcome : (before ?? outcome), drafts: rest });
   };
-  const see: ExperimentHandle['see'] = (changes) => setExperiment((now) => ({ ...now, look: { ...now.look, ...changes } }));
+  const see: ExperimentHandle['see'] = (changes) => {
+    // 解説も、すぐその気筒のものに書き直す（2aB-04）
+    if (changes.cylinder !== undefined) handle.teller.see(changes.cylinder);
+    setExperiment((now) => ({ ...now, look: { ...now.look, ...changes } }));
+  };
   const closeNotice = (): void => change({ notice: null });
   const copy: ExperimentHandle['copy'] = async () => {
     const mine = (turn.current += 1);

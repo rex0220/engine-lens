@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSession, type HistoryRecord, inspect, type State, trace } from '../src/engine';
 import { type SampleId } from '../src/samples';
-import { sampleEngine } from '../src/share/experiment';
+import { build, sampleEngine, settingsOf } from '../src/share/experiment';
 import { LANDMARKS } from '../src/ui/model/landmarks';
 import { createPlayer, KEY_SECONDS, type Player, type PlayerOptions, SLOWNESSES } from '../src/ui/model/player';
 import { stateAt, totalAngle } from '../src/ui/model/reel';
@@ -780,6 +780,37 @@ describe('できごとの直前へ（UI-06）', () => {
     }
   });
 
+  it('点火は、選んだ気筒のものを探す。逆転と停止は、どの気筒でも同じ（STP-11）', () => {
+    const player = playerOf('four-1');
+    for (let i = 0; i < 110; i += 1) player.step();
+    const all = recordsOf(player);
+    const firsts = player.engine.chambers.map((_, cylinder) => {
+      player.seek(player.latest);
+      const found: number[] = [];
+      while (player.hasBefore('spark', cylinder)) {
+        player.goBefore('spark', cylinder);
+        found.push(player.record.position + 1);
+      }
+      expect(found).toEqual(all.filter(({ events }) => events.some((event) => event.kind === 'spark' && event.cylinder === cylinder)).map(({ position }) => position).reverse());
+      expect(found.length).toBeGreaterThan(1);
+      return found.at(-1);
+    });
+    expect(new Set(firsts).size).toBe(4);
+
+    // はずみ車が軽く、点火の早すぎる 4 気筒
+    const { engine } = build('idle-1', { ...settingsOf('idle-1'), layout: '4', inertia: 0.001, advance: 40 });
+    const turned = createPlayer(engine);
+    while (turned.halt === null) turned.step();
+    for (const kind of ['stopped', 'reversed'] as const) {
+      const found = turned.engine.chambers.map((_, cylinder) => {
+        turned.seek(turned.latest);
+        turned.goBefore(kind, cylinder);
+        return turned.record.position;
+      });
+      expect([new Set(found).size, found[0]! < turned.latest]).toEqual([1, true]);
+    }
+  });
+
   it('いまの位置より後のできごとは、探さない', () => {
     const player = playerOf('idle-1');
     player.skip(10);
@@ -826,7 +857,7 @@ describe('できごとの直前へ（UI-06）', () => {
     player.reset();
     player.control({ spark: false });
     for (let i = 0; i < 40; i += 1) player.step();
-    expect(LANDMARKS.map(player.hasBefore)).toEqual([false, false, false]);
+    expect(LANDMARKS.map((kind) => player.hasBefore(kind))).toEqual([false, false, false]);
     player.reset();
     for (let i = 0; i < 40; i += 1) player.step();
     player.goBefore('spark');

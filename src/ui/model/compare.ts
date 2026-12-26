@@ -1,12 +1,18 @@
-import { type Controls, type Stroke, strokeAt } from '../../engine';
+import { type Controls, CYCLE, RADIANS_PER_SECOND_PER_RPM, type Shake, shakeOrders, type Stroke, strokeAt } from '../../engine';
 import { cycleOf, endsOf, type Ignition, ignitionOf } from '../../explain';
 import { CONTROL_KEYS, differing, type SettingKey, type Settings } from '../../share/experiment';
 import type { Player } from './player';
-import { type Average, averageOf, createRecent } from './recent';
+import { type Average, averageOf, createRecent, type Section } from './recent';
 
-// 組み替えの前と後（docs/architecture.md 5.11）。どちらも、履歴のいちばん新しい記録の値とする。
+// 組み替えの前と後（docs/architecture.md 5.11・6.6）。どちらも、履歴のいちばん新しい記録の値とする。
 
-/** 初めて速さが 0 になったところ。 */
+/**
+ * 行程と角度を読む気筒。見ている気筒を替えても、気筒の数の違う「前」と比べても同じになるように、いつも 1 番とする（2aB-03）。
+ * 1 番の気筒の角度は、クランクの角度と同じ
+ */
+const FIRST = 0;
+
+/** 初めて速さが 0 になったところ。行程・角度・点火の前か後かは、1 番の気筒のもの。 */
 export interface Zero {
   readonly kind: 'reversed' | 'stopped';
   /** 区間のあるサイクル */
@@ -37,9 +43,13 @@ export interface Outcome {
   readonly cycle: number;
   /** 直近の 720° ぶん */
   readonly average: Average;
-  /** 同じ範囲の最高圧力と、台を揺らす力の最大。まだ進めていなければ null */
+  /** 同じ範囲の、全気筒の中の最高圧力と、台を揺らす力の最大。まだ進めていなければ null */
   readonly highestPressure: number | null;
   readonly strongestShake: number | null;
+  /** 同じ範囲の、回転の揺れ（割合）。まだ求められなければ null */
+  readonly swing: number | null;
+  /** 平均の回転数で一定に回るときの、偶力の大きさ（N·m）。まだ求められなければ null */
+  readonly couples: { readonly first: number; readonly second: number } | null;
 }
 
 /** 比べる値の違い。`end` は、終わりの操作の値の違い */
@@ -51,15 +61,30 @@ export interface Difference {
 function zeroAt(player: Player, position: number): Zero {
   const { state: from } = player.recordAt(position - 1);
   const { state: next, events } = player.recordAt(position);
-  const [start, end] = endsOf({ from, next });
+  const [start, end] = endsOf(player.engine, { from, next }, FIRST);
   return {
     kind: events.some(({ kind }) => kind === 'reversed') ? 'reversed' : 'stopped',
     cycle: cycleOf({ from, next }),
     stroke: strokeAt((start + end) / 2),
     angle: end,
     isBackward: end < start,
-    ignition: ignitionOf({ from, next }),
+    ignition: ignitionOf(player.engine, { from, next }, FIRST),
   };
+}
+
+/** 回転の揺れ（UI-15）: いちばん速いときと遅いときの差 ÷ 平均。720° に届かないか、途中で速さが 0 になれば null。 */
+export function swingOf(sections: readonly Section[]): number | null {
+  const { degrees, rpm } = averageOf(sections);
+  const slowest = Math.min(...sections.map((section) => section.slowest));
+  if (rpm === null || degrees < CYCLE || slowest === 0) return null;
+  return (Math.max(...sections.map(({ fastest }) => fastest)) - slowest) / (rpm * RADIANS_PER_SECOND_PER_RPM);
+}
+/** 平均の回転数で一定に回るときの、一次と二次の偶力。上下と横を合わせた大きさ。 */
+function couplesOf({ engine }: Player, rpm: number | null): Outcome['couples'] {
+  if (rpm === null) return null;
+  const { first, second } = shakeOrders(engine, rpm).balanced;
+  const sizeOf = ({ couple }: Shake): number => Math.hypot(couple.vertical, couple.horizontal);
+  return { first: sizeOf(first), second: sizeOf(second) };
 }
 
 export interface Comparer {
@@ -75,7 +100,8 @@ export function createComparer(player: Player, settings: Settings): Comparer {
     get outcome() {
       const { oldest, seen: position, firstZero, firstControl, isOpened } = player;
       const { state } = player.recordAt(position);
-      const { near } = recent.at(position);
+      const { near } = recent.at(position, FIRST);
+      const average = averageOf(near);
       const most = (values: readonly number[]): number | null => (values.length === 0 ? null : Math.max(...values));
       return {
         settings,
@@ -85,9 +111,11 @@ export function createComparer(player: Player, settings: Settings): Comparer {
         isCut: isOpened || oldest > 0,
         isOpened,
         cycle: near.at(-1)?.cycle ?? state.cycle,
-        average: averageOf(near),
-        highestPressure: most(near.map(({ highestPressure }) => highestPressure)),
+        average,
+        highestPressure: most(near.map(({ highestOfAll }) => highestOfAll)),
         strongestShake: most(near.map(({ strongestShake }) => strongestShake)),
+        swing: swingOf(near),
+        couples: couplesOf(player, average.rpm),
       };
     },
   };

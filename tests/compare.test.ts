@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { initialState, inspect, shake, type State, strokeAt, withControls } from '../src/engine';
+import { advance } from '../src/engine/section';
 import { type SampleId } from '../src/samples';
-import { sampleEngine, type Settings, settingsOf } from '../src/share/experiment';
+import { build, sampleEngine, type Settings, settingsOf } from '../src/share/experiment';
 import { type Comparer, createComparer, differencesBetween, type Outcome } from '../src/ui/model/compare';
 import { createPlayer, type Player, type PlayerOptions } from '../src/ui/model/player';
 import { averageOf, createRecent, lastCycleOf } from '../src/ui/model/recent';
@@ -72,10 +73,10 @@ describe('動かした結果（UI-08、5.11）', () => {
     const seconds = states.at(-1)!.time - states[0]!.time;
     expect(outcome.average.rpm! / (outcome.average.degrees / 6 / seconds)).toBeCloseTo(1, 9);
     // 途中の値も見るので、記録の角度だけの最大より小さくはならない
-    expect(outcome.highestPressure!).toBeGreaterThanOrEqual(Math.max(...states.map((state) => inspect(player.engine, state).pressure)));
+    expect(outcome.highestPressure!).toBeGreaterThanOrEqual(Math.max(...states.flatMap((state) => state.chambers.map((_, i) => inspect(player.engine, state, i).pressure))));
     expect(outcome.strongestShake!).toBeGreaterThanOrEqual(Math.max(...states.map((state) => shake(player.engine, state)).map(({ vertical, horizontal }) => Math.hypot(vertical, horizontal))));
     const { near } = createRecent(player).at(player.latest);
-    expect([outcome.highestPressure, outcome.strongestShake]).toEqual([Math.max(...near.map((each) => each.highestPressure)), Math.max(...near.map((each) => each.strongestShake))]);
+    expect([outcome.highestPressure, outcome.strongestShake]).toEqual([Math.max(...near.map((each) => each.highestOfAll)), Math.max(...near.map((each) => each.strongestShake))]);
     expect(outcome.controls).toBe(player.recordAt(player.latest).state.controls);
     player.seek(2);
     expect(outcomeOf(player)).toEqual(outcome);
@@ -87,7 +88,7 @@ describe('動かした結果（UI-08、5.11）', () => {
 
   it('まだ進めていなければ、求められない。操作しただけでも同じ', () => {
     const player = playerOf('idle-1');
-    const nothing = { zero: null, isCut: false, cycle: 0, average: { degrees: 0, rpm: null }, highestPressure: null, strongestShake: null };
+    const nothing = { zero: null, isCut: false, cycle: 0, average: { degrees: 0, rpm: null }, highestPressure: null, strongestShake: null, swing: null, couples: null };
     expect(outcomeOf(player)).toMatchObject({ ...nothing, isControlled: false });
     player.control({ load: 3 });
     expect(outcomeOf(player)).toMatchObject({ ...nothing, isControlled: true, controls: { load: 3 }, settings: { load: 0 } });
@@ -308,6 +309,89 @@ describe('動かした結果（UI-08、5.11）', () => {
     player.step();
     settle(player);
     expect(outcomeOf(player).zero).toMatchObject({ kind: 'reversed', ignition: 'missed' });
+  });
+});
+
+describe('回転の揺れと、偶力と、止まった所（UI-15、6.6）', () => {
+  it.each(SAMPLE_IDS)('%s: 回転の揺れは、途中のいちばん速いときと遅いときの差を、平均で割ったもの', (id) => {
+    const player = skipped(id, 3);
+    const { swing, average } = outcomeOf(player);
+    // 直近の 720° の、途中の速さを、1 区間ずつ数え直す
+    const speeds: number[] = [];
+    let [first, sum] = [player.latest, 0];
+    for (; first > 0 && sum < 720; first -= 1) {
+      const from = player.recordAt(first - 1).state;
+      sum += Math.abs(totalAngle(player.recordAt(first).state) - totalAngle(from));
+      speeds.push(Math.abs(from.omega));
+      advance(player.engine, from, undefined, ({ state }) => speeds.push(Math.abs(state.omega)));
+    }
+    const mean = ((sum * Math.PI) / 180) / (player.recordAt(player.latest).state.time - player.recordAt(first).state.time);
+    if (Math.min(...speeds) === 0) return expect(swing).toBeNull();
+    expect(swing! / ((Math.max(...speeds) - Math.min(...speeds)) / mean)).toBeCloseTo(1, 9);
+    expect(average.degrees).toBe(sum);
+  });
+
+  it('720° に届くまでと、途中で速さが 0 になったときは、揺れを求めない', () => {
+    const player = playerOf('idle-1');
+    for (let i = 0; i < 47; i += 1) player.step();
+    settle(player);
+    expect([outcomeOf(player).average.degrees, outcomeOf(player).swing]).toEqual([705, null]);
+    player.step();
+    settle(player);
+    expect(outcomeOf(player).swing).toBeGreaterThan(0.01);
+    // 早すぎる点火は、逆転してから 720° 回っても、範囲に逆転が入っている間は求めない
+    const early = playerOf('early-spark-1');
+    while (early.firstZero === null) early.step();
+    settle(early);
+    const zero = early.latest;
+    let isLong = false;
+    for (let i = 0; i < 80 && early.halt === null; i += 1) {
+      early.step();
+      settle(early);
+      const { average, swing } = outcomeOf(early);
+      const states = createRecent(early).at(early.latest).near;
+      const isPassing = states[0]!.position <= zero + 1;
+      if (isPassing) expect(swing).toBeNull();
+      isLong ||= isPassing && average.degrees >= 720;
+    }
+    expect(isLong).toBe(true);
+  });
+
+  it('気筒を増やすと、回転の揺れが減る（付録 D.2）', () => {
+    const swings = (['idle-1', 'twin-1', 'four-1', 'six-1'] as const).map((id) => outcomeOf(skipped(id, 3)).swing!);
+    expect(swings).toEqual([...swings].sort((a, b) => b - a));
+    expect(swings[0]! / swings[3]!).toBeGreaterThan(2.5);
+  });
+
+  it('偶力は、平均の回転数で一定に回るときの、上下と横を合わせた大きさ。180° の 2 気筒だけに出る（PHY-10）', () => {
+    const { engine, settings } = build('idle-1', { ...settingsOf('idle-1'), layout: '2-180', weight: 0.3 });
+    const player = createPlayer(engine);
+    player.skip(3);
+    settle(player);
+    const { couples, average } = createComparer(player, settings).outcome;
+    // 1 気筒ぶんの力 × 気筒の間隔。間隔は、内径の 8/7 倍（仮の値）
+    const [cylinder] = engine.definition.cylinders;
+    const [bore, radius, rod] = [cylinder!.bore, cylinder!.stroke / 2, cylinder!.rod].map((length) => length / 1000) as [number, number, number];
+    const unit = cylinder!.reciprocatingMass * radius * ((average.rpm! * Math.PI) / 30) ** 2 * ((bore * 8) / 7);
+    expect(couples!.first / (unit * Math.hypot(1 - 0.3, 0.3))).toBeCloseTo(1, 9);
+    // 180° ずれた 2 つの二次は、同じ向きなので、偶力にならない
+    expect(radius / rod).toBeGreaterThan(0.1);
+    expect(couples!.second / unit).toBeLessThan(1e-9);
+    for (const id of ['twin-1', 'four-1', 'six-1'] as const) {
+      const { first, second } = outcomeOf(skipped(id, 2)).couples!;
+      expect(Math.max(first, second)).toBeLessThan(1e-9);
+    }
+  });
+
+  it('止まった所の、行程と角度と、点火の前か後かは、2 気筒以上でも、1 番の気筒のもの（2aB-03）', () => {
+    // 2 番の圧縮（点火の後）で押し返される 4 気筒。1 番は、吸気行程
+    const { engine, settings } = build('idle-1', { ...settingsOf('idle-1'), layout: '4', inertia: 0.001, advance: 40 });
+    const player = createPlayer(engine);
+    while (player.firstZero === null) player.step();
+    settle(player);
+    const { angle, chambers } = player.recordAt(player.firstZero).state;
+    expect([strokeAt(angle), chambers[1]!.fired]).toEqual(['intake', true]);
+    expect(createComparer(player, settings).outcome.zero).toEqual({ kind: 'reversed', cycle: 0, stroke: 'intake', angle, isBackward: false, ignition: null });
   });
 });
 

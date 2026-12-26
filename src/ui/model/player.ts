@@ -59,8 +59,8 @@ export interface Player {
   readonly draft: Draft | null;
   /** 時間を進める必要があるか */
   readonly isBusy: boolean;
-  /** 選んだできごとが、いまの位置より過去にあるか */
-  hasBefore(kind: Landmark): boolean;
+  /** 選んだできごとが、いまの位置より過去にあるか。点火は、気筒 `cylinder`（0 から数える）のもの */
+  hasBefore(kind: Landmark, cylinder?: number): boolean;
   /** 残っている記録のうち、初めて速さが 0 になったものの番号。無ければ null */
   readonly firstZero: number | null;
   /** 初めて操作した記録の番号。その記録が捨てられた後も残る。操作していなければ null */
@@ -81,8 +81,8 @@ export interface Player {
   skip(cycles: number): void;
   /** 残っている記録へ移る。範囲の外なら、いちばん近いところへ */
   seek(position: number): void;
-  /** 選んだできごとの起きた区間の、直前の記録へ移る（UI-06） */
-  goBefore(kind: Landmark): void;
+  /** 選んだできごとの起きた区間の、直前の記録へ移る（UI-06）。点火は、気筒 `cylinder` のもの（STP-11） */
+  goBefore(kind: Landmark, cylinder?: number): void;
   /** 操作の値を変えて、記録にする */
   control(changes: Partial<Controls>): void;
   /** つまみを動かす。`isHeld` は、つかんでいる間。キーで動かしたときは、少し待って記録にする */
@@ -292,7 +292,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     get isBusy() {
       return motion !== 'still' || (draft !== null && draft.wait !== null);
     },
-    hasBefore: (kind) => landmarks.nearest(kind) !== null,
+    hasBefore: (kind, cylinder = 0) => landmarks.nearest(kind, cylinder) !== null,
     get firstZero() {
       const zeros = [landmarks.first('stopped'), landmarks.first('reversed')].filter((position) => position !== null);
       return zeros.length === 0 ? null : Math.min(...zeros);
@@ -360,9 +360,9 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       session.seek(Math.max(session.oldest, Math.min(position, session.latest)));
       look();
     },
-    goBefore(kind) {
+    goBefore(kind, cylinder = 0) {
       if (!begin()) return;
-      const position = landmarks.nearest(kind);
+      const position = landmarks.nearest(kind, cylinder);
       if (position === null) return;
       session.seek(position - 1);
       look();

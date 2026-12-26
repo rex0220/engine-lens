@@ -1,7 +1,7 @@
 import type { Stroke } from '../engine';
-import type { Cost, Gain } from '../explain';
+import type { Cost, Gain, Seat } from '../explain';
 import type { Text } from './index';
-import type { AccountWords, SectionWords, StrokeWords } from './story';
+import type { AccountWords, SectionWords, StrokeWords, Work, WorksWords } from './story';
 
 // 英語の文。形は ja.ts と同じで、抜けは型検査で見つかる（docs/architecture.md 5.9）。
 
@@ -16,24 +16,41 @@ const COSTS: Readonly<Record<Cost, string>> = {
   pull: 'pulling against gas below atmospheric pressure',
 };
 const GAINS: Readonly<Record<Gain, string>> = { expand: 'the expanding gas', atmosphere: 'atmospheric pressure' };
+/** 1 つの気筒の仕事。ちょうど 0 なら、`added` や `used` とは書かない（2aR-06） */
+const did = ({ type, amount }: Work): string => ({ gain: `added ${amount}`, cost: `used ${amount}`, none: `did ${amount} of work` })[type];
+const theOthers = ({ count }: Seat): string => (count === 2 ? 'the other cylinder' : 'the other cylinders');
+/** 書くトルクが全気筒の合計なら、そう書く */
+const theGas = (isTotal: boolean): string => (isTotal ? 'the gas in all the cylinders' : 'the gas');
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** 行程の収支。速さが 0 になったときは、「Nothing is left」で終える */
-function account({ extent, isPrevious, start, end, before, after, gas, resistance, ...words }: AccountWords): string {
+/**
+ * 行程の収支。速さが 0 になったときは、「Nothing is left」で終える。
+ * 勢いは全体に 1 つなので、2 気筒以上では、この気筒とほかの気筒の仕事を分けて書く（6.6）
+ */
+function account({ extent, isPrevious, start, end, before, after, gas, others, resistance, ...words }: AccountWords): string {
   const name = `the ${isPrevious ? 'previous ' : ''}${strokeName(words)}`;
-  const spent = `${gas.type === 'gain' ? `${GAINS[gas.way]} added` : `${COSTS[gas.way]} used`}${gas.isNet ? ' a net' : ''} ${gas.amount}, and friction and load used ${resistance}.`;
+  const shared = ({ seat, work }: NonNullable<AccountWords['others']>): string => {
+    const amount = `${gas.isNet ? 'a net ' : ''}${gas.amount}`;
+    const own = gas.type === 'gain' ? `added ${amount} ${{ expand: 'as its gas expanded', atmosphere: 'as atmospheric pressure pushed it' }[gas.way]}` : `used ${amount} ${COSTS[gas.way]}`;
+    return `cylinder ${seat.number} ${own}, ${theOthers(seat)} ${did(work)}, and friction and load used ${resistance}.`;
+  };
+  const spent = others !== null ? shared(others) : `${gas.type === 'gain' ? `${GAINS[gas.way]} added` : `${COSTS[gas.way]} used`}${gas.isNet ? ' a net' : ''} ${gas.amount}, and friction and load used ${resistance}.`;
   if (before === null) return `Starting from zero speed${isPrevious ? ` in ${name}` : ''}, ${spent} ${after === null ? 'The speed is zero again.' : `The energy is now ${after}.`}`;
   if (after === null) return `The moving parts had ${before} at ${extent === 'part' ? start : `the start of ${name}`}. ${capital(spent)} Nothing is left.`;
   const scope = { whole: `During ${name}`, 'so-far': `So far in ${name}`, part: `From ${start} to ${end}` }[extent];
   return `${scope}, ${spent} The energy went from ${before} to ${after}.`;
 }
 
-function section({ cycle, start, end, isBackward, isBurning, ending, stroke }: SectionWords): string {
+/** 1 区間の、気筒ごとの仕事 */
+const works = ({ seat, degrees, own, others, resistance }: WorksWords): string =>
+  `Over these ${degrees}, cylinder ${seat.number} ${did(own)}, ${theOthers(seat)} ${did(others)}, and friction and load used ${resistance}.`;
+
+function section({ place, start, end, isBackward, isBurning, ending, stroke }: SectionWords): string {
   const range = `(${start} → ${end})`;
   const name = STROKES[stroke];
-  if (ending === 'stopped') return `${cycle}, stopped during ${isBackward ? 'backward ' : ''}${name} ${range}`;
-  if (ending === 'reversed') return `${cycle}, ${isBackward ? `turned forward again during backward ${name}` : `reversed during ${name}`} ${range}`;
-  return `${cycle}, ${isBackward ? 'turning backward through ' : ''}${name}${isBurning ? ', burning' : ''} ${range}`;
+  if (ending === 'stopped') return `${place}stopped during ${isBackward ? 'backward ' : ''}${name} ${range}`;
+  if (ending === 'reversed') return `${place}${isBackward ? `turned forward again during backward ${name}` : `reversed during ${name}`} ${range}`;
+  return `${place}${isBackward ? 'turning backward through ' : ''}${name}${isBurning ? ', burning' : ''} ${range}`;
 }
 
 export const en: Text = {
@@ -95,6 +112,7 @@ export const en: Text = {
       reversed: 'Returns to just before the section where it reversed.',
       spark: 'Returns to just before the section where the spark fired.',
     },
+    beforeSpark: (n) => `Returns to just before the section where the spark fired in cylinder ${n}.`,
     history: 'History',
     historyText: (at, latest, oldest) => `${at} / ${latest}${oldest === null ? '' : ` (from ${oldest})`}`,
     throttle: 'Throttle',
@@ -106,22 +124,25 @@ export const en: Text = {
     title: 'What is happening',
     skipping: (done, whole) => `Moving ahead: ${done} / ${whole} cycles`,
     cycle: { nth: (count) => `Cycle ${count}`, before: (count) => `${count} ${count === '1' ? 'cycle' : 'cycles'} before the start` },
+    place: (cycle, n) => (n === null ? `${cycle}, ` : `${cycle}, cylinder ${n}, `),
+    angleOf: (n, angle) => `cylinder ${n} at ${angle}`,
     headline: {
       start: (angle) => `Start (${angle})`,
       opened: (angle) => `Opened from a shared URL (${angle})`,
       oldest: (angle) => `Oldest record still kept (${angle})`,
-      control: (cycle, angle) => `${cycle}, control changed at ${angle}`,
+      control: (place, angle) => `${place}control changed at ${angle}`,
       section,
-      stroke: (cycle, { stroke, isBackward }) => `${cycle}, ${isBackward ? 'turning backward through ' : ''}${STROKES[stroke]}`,
+      stroke: (place, { stroke, isBackward }) => `${place}${isBackward ? 'turning backward through ' : ''}${STROKES[stroke]}`,
     },
     failed: {
       'step-limit': 'The crank is now moving so slowly that the calculation would need too many steps, so it ends here.',
       'out-of-range': 'The speed or another value has left the range this calculation can handle, so it ends here.',
     },
-    held: (gas, limit) => `The engine has stopped. The gas turns the crank with ${gas}, which does not exceed the ${limit} that friction and load can hold.`,
+    held: (gas, limit, isTotal) => `The engine has stopped. ${capital(theGas(isTotal))} turns the crank with ${gas}, which does not exceed the ${limit} that friction and load can hold.`,
     account,
     partial: 'To see the whole stroke, press “Reset” and run from the start. If a control was changed on the way, the motion will differ.',
     only: 'This covers only the last section.',
+    first: 'The run started partway through this stroke.',
     ignition: {
       off: 'The spark is switched off.',
       before: 'The spark had not fired yet.',
@@ -164,29 +185,35 @@ export const en: Text = {
       same: (doing, at) => `${doing}, and the pressure stayed near ${at}.`,
     },
     torque: {
-      'far-above': (gas, resistance) => `Now the gas helps the rotation with ${gas}, far more than the ${resistance} of friction and load.`,
-      above: (gas, resistance) => `Now the gas helps the rotation with ${gas}, more than the ${resistance} of friction and load.`,
-      even: (gas) => `Now the gas helps the rotation with ${gas}, almost the same as friction and load.`,
-      below: (gas, resistance) => `Now the gas helps the rotation with ${gas}, less than the ${resistance} of friction and load.`,
-      against: (gas, resistance) => `Now the gas works against the rotation with ${gas}, together with the ${resistance} of friction and load.`,
-      none: (_, resistance) => `Now the gas torque is almost zero, and the ${resistance} of friction and load works against the rotation.`,
+      'far-above': (gas, resistance, isTotal) => `Now ${theGas(isTotal)} helps the rotation with ${gas}, far more than the ${resistance} of friction and load.`,
+      above: (gas, resistance, isTotal) => `Now ${theGas(isTotal)} helps the rotation with ${gas}, more than the ${resistance} of friction and load.`,
+      even: (gas, _, isTotal) => `Now ${theGas(isTotal)} helps the rotation with ${gas}, almost the same as friction and load.`,
+      below: (gas, resistance, isTotal) => `Now ${theGas(isTotal)} helps the rotation with ${gas}, less than the ${resistance} of friction and load.`,
+      against: (gas, resistance, isTotal) => `Now ${theGas(isTotal)} works against the rotation with ${gas}, together with the ${resistance} of friction and load.`,
+      none: (_, resistance, isTotal) => `Now the ${isTotal ? 'total ' : ''}gas torque is almost zero, and the ${resistance} of friction and load works against the rotation.`,
       net: (net, isBackward) => `The net torque is ${net}${isBackward ? ' (negative is backward)' : ''}.`,
     },
     energy: {
-      gained: (angle, amount, after) => `Over these ${angle}, the energy of all the moving parts rose by ${amount}, to ${after}.`,
-      paid: (angle, amount, after) => `Over these ${angle}, the energy of all the moving parts fell by ${amount}, to ${after}.`,
+      alone: (angle, changed) => `Over these ${angle}, the energy of all the moving parts ${changed}.`,
+      works,
+      whole: (changed) => `The energy of all the moving parts ${changed}.`,
+      gained: (amount, after) => `rose by ${amount}, to ${after}`,
+      paid: (amount, after) => `fell by ${amount}, to ${after}`,
+      same: (_, after) => `stayed at ${after}`,
     },
     standing: (speed, energy) => `The speed is ${speed}, and the energy (kinetic energy) is ${energy}.`,
+    provisional: 'The cylinders from number 2 on start from assumed states. It takes dozens of cycles to settle.',
     guide: 'Press “Step ▶” to turn the crank by 15°.',
     latest: {
-      spark: (cycle, angle) => `Latest spark: ${cycle}, at ${angle}.`,
-      reversed: (cycle, angle) => `Latest reversal: ${cycle}, at ${angle}.`,
-      stopped: (cycle, angle) => `Latest stop: ${cycle}, at ${angle}.`,
+      spark: (place, angle) => `Latest spark: ${place}at ${angle}.`,
+      reversed: (place, angle) => `Latest reversal: ${place}at ${angle}.`,
+      stopped: (place, angle) => `Latest stop: ${place}at ${angle}.`,
     },
     firstStroke: 'This is the first stroke since you set it moving.',
     less: (amount) => `less than ${amount}`,
     events: (list) => `Events: ${list.join(', ')}`,
     event: (angle, name) => `${name} at ${angle}`,
+    otherSpark: (n) => `spark in cylinder ${n}`,
     eventNames: {
       'top-dead-center': 'top dead center',
       'bottom-dead-center': 'bottom dead center',
@@ -280,6 +307,7 @@ export const en: Text = {
   values: {
     accounts: 'Energy by stroke (J)',
     columns: ['Start', 'Gas', 'Friction, load', 'End'],
+    columnsOf: ['Start', 'This cyl.', 'Other cyl.', 'Friction, load', 'End'],
     noAccounts: 'Not moved yet.',
     between: (start, end) => `${start} → ${end}`,
     gasTorque: 'Gas torque',
@@ -292,6 +320,13 @@ export const en: Text = {
     fuelMass: 'Fuel mass',
     time: 'Time',
     timeNote: 'Time in the calculation since the start',
+    totalGasTorque: 'Gas torque (total)',
+    of: {
+      gasTorque: (n) => `Cyl. ${n} gas torque`,
+      volume: (n) => `Cyl. ${n} volume`,
+      gasMass: (n) => `Cyl. ${n} gas mass`,
+      fuelMass: (n) => `Cyl. ${n} fuel mass`,
+    },
   },
   rebuild: {
     apply: 'Restart with these values',
@@ -309,12 +344,15 @@ export const en: Text = {
       name: 'Speed reached zero',
       none: 'No',
       noneKept: 'Not in the records still kept',
-      at: (cycle, words, angle, isReversed, ignition) => `${cycle}, ${isReversed ? 'reversed' : 'stopped'} at ${angle} in the ${strokeName(words)}${ignition === null ? '' : ` (${ignition})`}`,
+      at: (cycle, n, words, angle, isReversed, ignition) =>
+        `${cycle}, ${isReversed ? 'reversed' : 'stopped'} at ${angle} in the ${strokeName(words)}${n === null ? '' : ` of cylinder ${n}`}${ignition === null ? '' : ` (${ignition})`}`,
       ignition: { off: 'spark switched off', before: 'before the spark', missed: 'no spark, its angle had passed', after: 'after the spark' },
     },
     speed: 'Average speed',
     pressure: 'Highest pressure',
     shake: 'Strongest shaking force',
+    swing: 'Speed fluctuation (range ÷ average)',
+    couples: { first: 'First-order couple', second: 'Second-order couple' },
     when: { name: 'Measured over', text: (cycle, degrees) => `The last ${degrees}, through ${cycle}`, start: 'At the start' },
     unknown: 'Not known yet',
     cyclesDiffer: 'The number of cycles differs between before and after.',
@@ -326,6 +364,8 @@ export const en: Text = {
     basis: (degrees, speed) => `Values for turning steadily at ${speed}, the average over the last ${degrees}. First order shakes once per turn, second order twice.`,
     unknown: 'Not known yet. Once the crank moves, this is found from the average speed.',
     nothing: 'N/A (was 0)',
+    couples: 'Size of the couple',
+    coupleNote: 'The couple shakes the mount by tilting it around the middle of the cylinder row. The cylinder spacing is an assumed value.',
     now: { vertical: 'Force now (up is positive)', horizontal: 'Force now (right is positive)', size: 'Size of the force now' },
     note: 'The arrow in the cutaway shows the force now. Its length is relative to the strongest force in the last 2 cycles. The torque reaction, which twists the mount, is not calculated.',
   },

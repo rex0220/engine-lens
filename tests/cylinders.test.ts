@@ -355,6 +355,7 @@ describe('途中の値（UI-05・UI-15、AD-20）', () => {
       const pressures = (states: readonly State[]) => states.flatMap((state) => state.chambers.map((__, i) => inspect(target, state, i).pressure));
       const speeds = all.map(({ omega }) => Math.abs(omega));
       expect([traced.highestPressure, traced.fastest, traced.slowest]).toEqual([Math.max(...pressures(all)), Math.max(...speeds), Math.min(...speeds)]);
+      expect(traced.highestPressures).toEqual(target.chambers.map((_, i) => Math.max(...all.map((state) => inspect(target, state, i).pressure))));
       const kept = traced.points.map(({ state }) => state);
       if (Math.max(...pressures(kept)) < traced.highestPressure || Math.max(...kept.map(({ omega }) => omega)) < traced.fastest) hidden += 1;
     }

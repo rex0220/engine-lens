@@ -15,8 +15,10 @@ export interface Trace {
   readonly points: readonly Point[];
   /** 区間にかかった時間（秒） */
   readonly elapsed: number;
-  /** 最高圧力（Pa）。すべての気筒の中の最大で、間引く前の点から取る。下の 3 つも、間引く前の点から取る */
+  /** 最高圧力（Pa）。すべての気筒の中の最大で、間引く前の点から取る。下の 4 つも、間引く前の点から取る */
   readonly highestPressure: number;
+  /** 気筒ごとの最高圧力（Pa）。1 番から順 */
+  readonly highestPressures: readonly number[];
   /** 台を揺らす力の、上下と横を合わせた大きさの最大（N） */
   readonly strongestShake: number;
   /** いちばん速いときと遅いときの、回転の速さの大きさ（rad/s）。回転の揺れに使う（UI-15） */
@@ -33,7 +35,7 @@ const travelled = (from: State, to: State): number => Math.abs((to.cycle - from.
 export function trace(engine: Engine, state: State): Trace | null {
   const points: Point[] = [];
   let elapsed = 0;
-  let highestPressure = 0;
+  const highestPressures = engine.chambers.map(() => 0);
   let strongestShake = 0;
   let fastest = 0;
   let slowest = Infinity;
@@ -43,7 +45,7 @@ export function trace(engine: Engine, state: State): Trace | null {
     elapsed = point.elapsed;
     chambers.forEach(({ energy }, i) => {
       const { delay, shapeAt } = engine.chambers[i] as Chamber;
-      highestPressure = Math.max(highestPressure, pressureOf(engine.gas, energy, shapeAt(cylinderAngle(angle, delay)).volume));
+      highestPressures[i] = Math.max(highestPressures[i] as number, pressureOf(engine.gas, energy, shapeAt(cylinderAngle(angle, delay)).volume));
     });
     strongestShake = Math.max(strongestShake, Math.hypot(vertical, horizontal));
     fastest = Math.max(fastest, Math.abs(omega));
@@ -56,5 +58,16 @@ export function trace(engine: Engine, state: State): Trace | null {
   const result = advance(engine, state, undefined, visit);
   if (result.type !== 'moved') return null;
   const { next, events, balance } = result;
-  return Object.freeze({ next, events, balance, points: Object.freeze(points), elapsed, highestPressure, strongestShake, fastest, slowest });
+  return Object.freeze({
+    next,
+    events,
+    balance,
+    points: Object.freeze(points),
+    elapsed,
+    highestPressure: Math.max(...highestPressures),
+    highestPressures: Object.freeze(highestPressures),
+    strongestShake,
+    fastest,
+    slowest,
+  });
 }

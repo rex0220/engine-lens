@@ -1,5 +1,5 @@
-import { type Chamber, CYCLE, cylinderAngle, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeAt, trace, type Trace } from '../../engine';
-import type { Passage } from '../../explain';
+import { CYCLE, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeAt, trace, type Trace } from '../../engine';
+import { angleIn, cylinderCycle, type Passage } from '../../explain';
 import type { Player } from './player';
 import { travelled } from './reel';
 
@@ -32,8 +32,13 @@ export interface Section extends Passage {
   readonly samples: readonly Sample[];
   /** かかった時間（秒） */
   readonly elapsed: number;
+  /** 全気筒の中の、最高圧力（Pa） */
+  readonly highestOfAll: number;
   /** 台を揺らす力の、上下と横を合わせた大きさの最大（N） */
   readonly strongestShake: number;
+  /** いちばん速いときと遅いときの、回転の速さの大きさ（rad/s） */
+  readonly fastest: number;
+  readonly slowest: number;
 }
 
 /** 続いた区間。どちらも古い順で、`far` のすぐ後が `near`。 */
@@ -49,14 +54,10 @@ export interface Recent {
   at(position: number, cylinder?: number): Span;
 }
 
-const delayOf = ({ chambers }: Engine, cylinder: number): number => (chambers[cylinder] as Chamber).delay;
-/** 気筒のサイクル。クランクより、遅れのぶんだけ後に替わる */
-export const cylinderCycle = (engine: Engine, { cycle, angle }: State, cylinder: number): number => (angle < delayOf(engine, cylinder) ? cycle - 1 : cycle);
-
 /** 状態から、図に描く値を読む。`cycle` は、角度を数える気筒のサイクル。 */
 export function sampleOf(engine: Engine, cycle: number, state: State, elapsed: number, cylinder = 0): Sample {
   const { volume, pressure, temperature, rpm, torque } = inspect(engine, state, cylinder);
-  const angle = (cylinderCycle(engine, state, cylinder) - cycle) * CYCLE + cylinderAngle(state.angle, delayOf(engine, cylinder));
+  const angle = (cylinderCycle(engine, state, cylinder) - cycle) * CYCLE + angleIn(engine, state, cylinder);
   return { elapsed, angle, volume, pressure, temperature, speed: rpm, torque: torque.net, cylinderTorque: torque.cylinderGas };
 }
 
@@ -85,7 +86,7 @@ function traceFrom(engine: Engine, from: State, position: number): Traced {
 const sectionOf = (engine: Engine, traced: Traced, cylinder: number): Section => (traced.sections[cylinder] ??= readSection(engine, traced, cylinder));
 
 function readSection(engine: Engine, { position, from, result }: Traced, cylinder: number): Section {
-  const { next, balance, events, points, highestPressure, elapsed, strongestShake } = result;
+  const { next, balance, events, points, elapsed, highestPressure, highestPressures, strongestShake, fastest, slowest } = result;
   const cycle = Math.min(cylinderCycle(engine, from, cylinder), cylinderCycle(engine, next, cylinder));
   const samples = points.map(({ state, elapsed }) => sampleOf(engine, cycle, state, elapsed, cylinder));
   const [first, last] = [samples[0], samples.at(-1)];
@@ -95,13 +96,16 @@ function readSection(engine: Engine, { position, from, result }: Traced, cylinde
     next,
     balance,
     events,
-    highestPressure,
+    highestPressure: highestPressures[cylinder] as number,
     burn: burnIn(engine, result, cylinder),
     cycle,
     stroke: strokeAt(((first?.angle ?? 0) + (last?.angle ?? 0)) / 2),
     samples,
     elapsed,
+    highestOfAll: highestPressure,
     strongestShake,
+    fastest,
+    slowest,
   };
 }
 

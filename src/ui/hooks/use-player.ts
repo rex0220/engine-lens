@@ -28,19 +28,19 @@ export interface PlayerHandle {
   readonly comparer: Comparer;
   /** 操作する。動きが始まれば、描画のたびに進める */
   readonly act: (change: (player: Player) => void) => void;
-  /** 別の再生に替える。速さは保つ */
-  readonly open: (next: Player, settings: Settings) => void;
+  /** 別の再生に替える。速さは保つ。`cylinder` は、見る気筒（0 から数える） */
+  readonly open: (next: Player, settings: Settings, cylinder: number) => void;
   /** 図に見せる瞬間が変わりうるときに、呼んでもらう */
   readonly watch: (tell: () => void) => () => void;
 }
 
-function begin(player: Player, settings: Settings): Pick<PlayerHandle, 'player' | 'settings' | 'recent' | 'teller' | 'comparer'> {
+function begin(player: Player, settings: Settings, cylinder: number): Pick<PlayerHandle, 'player' | 'settings' | 'recent' | 'teller' | 'comparer'> {
   const recent = createRecent(player);
-  return { player, settings, recent, teller: createTeller(player, recent), comparer: createComparer(player, settings) };
+  return { player, settings, recent, teller: createTeller(player, recent, cylinder), comparer: createComparer(player, settings) };
 }
 
-export function usePlayer(first: Player, firstSettings: Settings): PlayerHandle {
-  const [{ player, settings, recent, teller, comparer }, setPlaying] = useState(() => begin(first, firstSettings));
+export function usePlayer(first: Player, firstSettings: Settings, firstCylinder: number): PlayerHandle {
+  const [{ player, settings, recent, teller, comparer }, setPlaying] = useState(() => begin(first, firstSettings, firstCylinder));
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const watchers = useRef(new Set<() => void>());
   /** 予約した描画の番号。替わっていたら、前の描画は何もしない */
@@ -83,9 +83,9 @@ export function usePlayer(first: Player, firstSettings: Settings): PlayerHandle 
   );
 
   const open = useCallback(
-    (next: Player, nextSettings: Settings): void => {
+    (next: Player, nextSettings: Settings, cylinder: number): void => {
       next.setSlowness(player.slowness);
-      setPlaying(begin(next, nextSettings));
+      setPlaying(begin(next, nextSettings, cylinder));
     },
     [player],
   );

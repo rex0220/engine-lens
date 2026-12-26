@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { cylinderAngle, type Engine, initialState, inspect, type State, trace } from '../src/engine';
 import { advance } from '../src/engine/section';
+import { cylinderCycle } from '../src/explain';
 import { LAYOUTS } from '../src/share/layout';
 import { bodyOf, poseOf } from '../src/ui/model/cutaway';
 import { createPlayer, type Player } from '../src/ui/model/player';
-import { createRecent, cylinderCycle } from '../src/ui/model/recent';
+import { createRecent } from '../src/ui/model/recent';
 import { stateAt } from '../src/ui/model/reel';
 import { barsOf, membersOf, rowPlan } from '../src/ui/model/row';
 import { arranged, engineOf, MULTI, withState } from './helpers';

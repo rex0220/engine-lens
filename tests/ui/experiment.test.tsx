@@ -372,16 +372,17 @@ describe('振動（UI-09・PHY-08、5.7・5.10）', () => {
       json.start.rpm = 6000;
     }));
     for (const language of Object.keys(LANGUAGES) as Language[]) {
-      for (const [width, height] of [[288, 193], [342, 711], [840, 423]] as const) {
+      for (const [width, height] of [[288, 193], [282, 135], [342, 711], [840, 423]] as const) {
         const player = createPlayer(engine);
         const { container, unmount } = render(<Cutaway engine={engine} shown={player.shown} cylinder={0} size={{ width, height }} isSmall={false} strongest={0} text={TEXTS[language]} />);
-        const left = Number(container.querySelector('svg')!.getAttribute('viewBox')!.split(' ')[0]);
+        const [left, top, , tall] = container.querySelector('svg')!.getAttribute('viewBox')!.split(' ').map(Number) as [number, number, number, number];
         const size = container.querySelector('[data-part="shake-size"]')!;
         const font = Number(size.closest('[font-size]')!.getAttribute('font-size'));
         expect(size.textContent).toMatch(/^\d+\.\d kN$/);
         for (const text of size.parentElement!.children) {
           const wide = [...text.textContent].reduce((sum, letter) => sum + (letter > '\u2e80' ? 1 : 0.61), 0) * font;
           expect(Number(text.getAttribute('x')) - wide, `${language} ${width} ${text.textContent}`).toBeGreaterThan(left);
+          expect(Number(text.getAttribute('y')) + 0.25 * font, `${language} ${height} ${text.textContent}`).toBeLessThan(top + tall);
         }
         unmount();
       }

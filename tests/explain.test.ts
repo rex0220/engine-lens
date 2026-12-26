@@ -33,7 +33,7 @@ const sectionsOf = (player: Player): readonly Passage[] => {
 function storyOf(player: Player): Story {
   const { engine, record, halt, oldest } = player;
   const before = record.position > oldest ? player.recordAt(record.position - 1).state.controls : null;
-  return explain(engine, { record, before, sections: sectionsOf(player), halt });
+  return explain(engine, { record, before, sections: sectionsOf(player), halt }, 0);
 }
 const topic = <K extends Topic['kind']>({ topics }: Story, kind: K): Extract<Topic, { kind: K }> => {
   const found = topics.find((each) => each.kind === kind);
@@ -68,7 +68,7 @@ describe('ガスの仕事の言い分け（GEN-04、1B-04・1R-05）', () => {
     const { balance } = move(engine, state);
     const from = withState(state, { angle: start });
     const next = withState(from, { angle: end }, { mass: from.chambers[0].mass * mass });
-    expect(wayOf(engine, { from, next, balance: { ...balance, gasWork: work } })).toBe(way);
+    expect(wayOf(engine, { from, next, balance: { ...balance, chambers: [{ ...balance.chambers[0], gasWork: work }] } }, 0)).toBe(way);
   });
 
   it('軽いはずみ車が 300° → 285° に戻る間は、弁が閉じているので「吸い込む」と書かない', () => {
@@ -262,7 +262,7 @@ describe('記録が足りないとき（1A-10・1B-02）', () => {
     expect(kinds(story)).toEqual(['account', 'partial', 'ignition']);
     expect(topic(story, 'account')).toMatchObject({ extent: 'part', account: { start: 270, count: 4 } });
     expect(topic(story, 'account').account.before).toBe(energy(player.engine, player.recordAt(player.oldest).state));
-    expect(topic(story, 'partial').isOnly).toBe(false);
+    expect(topic(story, 'partial').why).toBe('lost');
     expect(words(player)).toContain('270° で 6.9 J あった勢いは、');
     expect(words(player)).toContain('「Reset」で始めから動かすと見られます。途中で操作していれば、同じ動きにはなりません。');
   });
@@ -276,7 +276,7 @@ describe('記録が足りないとき（1A-10・1B-02）', () => {
 
   it('直前の 1 区間しか無ければ、そう断る。弁の開閉では「○° から ○° までに」と書く', () => {
     const player = steps(createPlayer(sampleEngine('idle-1'), { limit: 2 }), 15);
-    expect(topic(storyOf(player), 'partial').isOnly).toBe(true);
+    expect(topic(storyOf(player), 'partial').why).toBe('only');
     expect(words(player)).toContain('210° から 225° までに、');
     expect(words(player)).toContain('これは、直前の区間だけの収支です。');
   });
@@ -286,7 +286,7 @@ describe('記録が足りないとき（1A-10・1B-02）', () => {
     expect(headlineOf(player)).toBe('残っている、いちばん古い記録（75°）');
     expect(kinds(storyOf(player))).toEqual(['standing']);
     const { record } = player;
-    const opened = explain(player.engine, { record: { ...record, cause: { type: 'opened' } }, before: null, sections: [], halt: null });
+    const opened = explain(player.engine, { record: { ...record, cause: { type: 'opened' } }, before: null, sections: [], halt: null }, 0);
     expect([opened.headline, kinds(opened)]).toEqual([{ kind: 'opened', angle: 75 }, ['standing']]);
   });
 });
@@ -311,7 +311,7 @@ describe('見出し（UI-04、1B-11）', () => {
       const from = withState(started('idle-1').record.state, { cycle, angle: 600, omega: -100 });
       const { next, events, balance } = move(engine, from);
       const section: Passage = { from, next, events, balance, highestPressure: 1e5, burn: null };
-      const story = explain(engine, { record: { position: 1, cause: { type: 'section' }, state: next, events }, before: null, sections: [section], halt: null });
+      const story = explain(engine, { record: { position: 1, cause: { type: 'section' }, state: next, events }, before: null, sections: [section], halt: null }, 0);
       return tellStory(story, TEXTS.ja).headline;
     };
     expect([1, 0, -1, -10].map(tellBackward)).toEqual([
@@ -339,7 +339,7 @@ describe('話題の選び方（UI-04）', () => {
     expect(kinds(story)).toEqual(['spark', 'pressure', 'energy']);
     const { burn } = player.record.state.chambers[0];
     expect(topic(story, 'spark')).toEqual({ kind: 'spark', angle: 350, duration: burn!.duration });
-    expect(story.events).toEqual([{ kind: 'top-dead-center', angle: 360, cylinder: 0 }]);
+    expect(story.events).toEqual([{ kind: 'top-dead-center', angle: 360, cylinder: null }]);
     expect(story.headline).toMatchObject({ isBurning: true });
     steps(player, 2);
     const later = storyOf(player);
@@ -377,18 +377,19 @@ describe('話題の選び方（UI-04）', () => {
     expect(center.topics.slice(0, 2)).toMatchObject([{ event: 'bottom-dead-center', angle: 180 }, { extent: 'whole', account: { start: 0, end: 180 } }]);
     // 上死点と弁が両方あれば、上死点を文にする
     const top = storyOf(started('idle-1', 48));
-    expect([topic(top, 'passed').event, top.events]).toEqual(['top-dead-center', [{ kind: 'intake-open', angle: 710, cylinder: 0 }]]);
+    expect([topic(top, 'passed').event, top.events]).toEqual(['top-dead-center', [{ kind: 'intake-open', angle: 710, cylinder: null }]]);
   });
 
   it('ふつうの区間: 圧力と、トルクと、はずみ車の受け取り。値は、状態から読んだものと同じ', () => {
     const player = started('idle-1', 25);
     const { engine, record } = player;
     const story = storyOf(player);
+    expect(story.seat).toBeNull();
     const [before, after] = [player.recordAt(24).state, record.state].map((state) => inspect(engine, state)) as [ReturnType<typeof inspect>, ReturnType<typeof inspect>];
     expect(story.topics).toEqual([
       { kind: 'pressure', from: before.pressure, to: after.pressure, way: 'expand', isBurning: true },
       { kind: 'torque', isBackward: false, gas: after.torque.gas, resistance: -after.torque.resistance, net: after.torque.net, relation: 'far-above' },
-      { kind: 'energy', degrees: 15, change: after.kineticEnergy - before.kineticEnergy, after: after.kineticEnergy },
+      { kind: 'energy', degrees: 15, change: after.kineticEnergy - before.kineticEnergy, after: after.kineticEnergy, works: null },
     ]);
   });
 
@@ -421,7 +422,7 @@ describe('話題の選び方（UI-04）', () => {
     expect(words(player)).toContain('進角を 10° から 12° に、点火をオンからオフに変えました。');
     // 前の記録が無ければ、後の値だけ
     const { engine, record } = player;
-    const alone = explain(engine, { record, before: null, sections: [], halt: null });
+    const alone = explain(engine, { record, before: null, sections: [], halt: null }, 0);
     expect(tellStory(alone, TEXTS.ja).topics[0]).toContain('進角を 12° に、点火をオフに変えました。');
     const still = untilZero(untilZero(untilZero(untilZero(started('light-flywheel-1')))));
     still.control({ load: 3 });
@@ -470,9 +471,9 @@ describe('話題の選び方（UI-04）', () => {
   it('計算できないときは、理由を先に書く', () => {
     const player = started('idle-1', 25);
     const { engine, record } = player;
-    const story = explain(engine, { record, before: null, sections: sectionsOf(player), halt: 'step-limit' });
+    const story = explain(engine, { record, before: null, sections: sectionsOf(player), halt: 'step-limit' }, 0);
     expect(kinds(story)).toEqual(['failed', 'pressure', 'torque']);
-    expect(kinds(explain(engine, { record, before: null, sections: sectionsOf(player), halt: 'stopped' }))[0]).toBe('pressure');
+    expect(kinds(explain(engine, { record, before: null, sections: sectionsOf(player), halt: 'stopped' }, 0))[0]).toBe('pressure');
   });
 
   it.each(SINGLES)('%s: 話題は 1〜3 つで、できごとは、見出しか話題か、できごとの行に、必ず 1 回だけ出る', (id) => {
@@ -494,10 +495,10 @@ describe('話題の選び方（UI-04）', () => {
 });
 
 describe('`Run` の間の解説（UI-04）', () => {
-  const runOf = (player: Player): Story => explainRun(player.engine, sectionsOf(player))!;
+  const runOf = (player: Player): Story => explainRun(player.engine, sectionsOf(player), 0)!;
 
   it('いまの行程を見出しに、終わったばかりの行程の収支と、直近の大きなできごとを書く', () => {
-    expect(explainRun(sampleEngine('idle-1'), [])).toBeNull();
+    expect(explainRun(sampleEngine('idle-1'), [], 0)).toBeNull();
     expect(runOf(started('idle-1', 5))).toMatchObject({ headline: { kind: 'stroke', cycle: 0, stroke: 'intake', isBackward: false }, topics: [{ kind: 'first-stroke' }] });
     expect(runOf(started('idle-1', 12))).toMatchObject({ headline: { stroke: 'compression' }, topics: [{ kind: 'account', isPrevious: true, account: { stroke: 'intake' } }] });
     const later = runOf(started('idle-1', 50));
@@ -527,7 +528,7 @@ describe('`Run` の間の解説（UI-04）', () => {
     const last = sections.at(-1)!;
     const reversed = last.events.find(({ kind }) => kind === 'reversed')!;
     const both: Passage = { ...last, events: [{ ...reversed, kind: 'spark', angle: 331 }, reversed] };
-    expect(topic(explainRun(player.engine, [...sections.slice(0, -1), both])!, 'latest')).toMatchObject({ event: 'reversed', angle: reversed.angle });
+    expect(topic(explainRun(player.engine, [...sections.slice(0, -1), both], 0)!, 'latest')).toMatchObject({ event: 'reversed', angle: reversed.angle });
   });
 
   it('逆向きに 0° か 180° に着いたら、次に進む行程を書く', () => {
@@ -535,7 +536,7 @@ describe('`Run` の間の解説（UI-04）', () => {
     const backTo = (angle: number): Story => {
       const from = withState(started('idle-1').record.state, { cycle: 1, angle: angle + 15, omega: -100 });
       const { next, events, balance } = move(engine, from);
-      return explainRun(engine, [{ from, next, events, balance, highestPressure: 1e5, burn: null }])!;
+      return explainRun(engine, [{ from, next, events, balance, highestPressure: 1e5, burn: null }], 0)!;
     };
     expect(backTo(180).headline).toMatchObject({ cycle: 1, stroke: 'intake', isBackward: true });
     expect(backTo(0).headline).toMatchObject({ cycle: 0, stroke: 'exhaust', isBackward: true });

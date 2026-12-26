@@ -159,6 +159,8 @@ export function Cutaway({ engine, shown: { state, events }, cylinder, size, isSm
   const font = Math.max(Math.min(11 * scale, 16, fitting), 12) / scale;
   const { vertical, horizontal } = shake(engine, state);
   const shaking = Math.hypot(vertical, horizontal);
+  /** 揺らす力の、名前と大きさの 2 行の、1 行目の高さ。文字が大きくなる低い図でも、2 行目が下に切れないところまで上げる */
+  const shakeName = Math.min(ARROW.radius + font / 2, body.bottom - font * 1.5);
   const turning = stopped ? t.stopped : state.omega === 0 ? t.still : state.omega < 0 ? t.reversed : null;
 
   return (
@@ -200,10 +202,10 @@ export function Cutaway({ engine, shown: { state, events }, cylinder, size, isSm
           </g>
           {strongest === null ? null : (
             <g textAnchor="end">
-              <text x={-62} y={ARROW.radius + font / 2} className="fill-muted">
+              <text x={-62} y={shakeName} className="fill-muted">
                 {t.shake}
               </text>
-              <text data-part="shake-size" x={-62} y={ARROW.radius + font * 1.7} fontWeight={700}>
+              <text data-part="shake-size" x={-62} y={shakeName + font * 1.2} fontWeight={700}>
                 {force(shaking)}
               </text>
             </g>

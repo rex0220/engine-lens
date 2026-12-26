@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { strokeAt } from '../src/engine';
+import { cylinderAngle, strokeAt } from '../src/engine';
 import type { Story } from '../src/explain';
 import { type SampleId } from '../src/samples';
-import { sampleEngine } from '../src/share/experiment';
+import { build, sampleEngine, settingsOf } from '../src/share/experiment';
 import { createPlayer, type Player, type PlayerOptions, type Slowness } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller, KEEP_SECONDS, type Teller } from '../src/ui/model/teller';
@@ -16,8 +16,8 @@ interface Playing {
   /** 1 回の描画 */
   frame(seconds?: number): void;
 }
-function open(id: SampleId, options?: PlayerOptions): Playing {
-  const player = createPlayer(sampleEngine(id), options);
+function open(id: SampleId, options?: PlayerOptions, engine = sampleEngine(id)): Playing {
+  const player = createPlayer(engine, options);
   const teller = createTeller(player, createRecent(player));
   return {
     player,
@@ -221,6 +221,139 @@ describe('解説を書き換えるとき（UI-04、GEN-04）', () => {
       expect(watch(playing, 5).length).toBeGreaterThan(0);
       playing.act((p) => p.pause());
       expect(playing.teller.story).not.toBeNull();
+    }
+  });
+});
+
+describe('見る気筒を替えたら、解説もすぐ書き直す（UI-11、2aB-04）', () => {
+  const seatOf = (story: Story | null): number | undefined => story?.seat?.number;
+  /** はずみ車が軽く、点火の早すぎる 4 気筒。12 番の記録で、2 番の圧縮に押し返されて逆転する */
+  const turning = (options?: PlayerOptions): Playing => open('idle-1', options, build('idle-1', { ...settingsOf('idle-1'), layout: '4', inertia: 0.001, advance: 40 }).engine);
+  const ZERO = 12;
+
+  it('止まっている間・操作の後・過去の記録・まとめて進めた後。記録は変わらない', () => {
+    const { player, teller, act, frame } = open('six-1');
+    const check = (kind: string): void => {
+      const { record } = player;
+      for (const cylinder of [2, 5, 0]) {
+        teller.see(cylinder);
+        const { story } = teller;
+        expect([seatOf(story), story?.headline.kind]).toEqual([cylinder + 1, kind]);
+        expect(player.record).toBe(record);
+        teller.see(cylinder); // 同じ気筒なら、作り直さない
+        expect(teller.story).toBe(story);
+      }
+      teller.see(2);
+    };
+    check('start');
+    act((p) => p.step());
+    check('section');
+    expect(teller.story?.headline).toMatchObject({ start: 480, end: 495 });
+    act((p) => p.control({ load: 2 }));
+    check('control');
+    act((p) => p.skip(10));
+    teller.see(4);
+    expect(teller.story).toBeNull(); // まとめて進めている間は、進み具合だけを出す
+    while (player.motion === 'skip') frame();
+    expect(teller.story).toMatchObject({ seat: { number: 5, count: 6 }, headline: { kind: 'section', cycle: 10 } });
+    act((p) => p.seek(100));
+    check('section');
+  });
+
+  it('`Run` の間は、1 秒を待たずに、図が見せ終えた区間について書き直す。その後は、また 1 秒残す', () => {
+    const { player, teller, act, frame } = open('six-1');
+    act((p) => p.setSlowness(50));
+    act((p) => p.run());
+    teller.see(2);
+    expect(teller.story).toMatchObject({ seat: { number: 3 }, headline: { kind: 'start', angle: 480 } }); // まだ 1 区間も見せていない
+    for (let i = 0; i < 200; i += 1) frame();
+    for (let count = 0; count < 12; count += 1) {
+      const cylinder = [0, 4, 2][count % 3]!;
+      const { finished } = player;
+      teller.see(cylinder);
+      const { story } = teller;
+      const delay = player.engine.chambers[cylinder]!.delay;
+      const { cycle, angle } = player.recordAt(finished).state;
+      expect(story).toMatchObject({ seat: { number: cylinder + 1 }, headline: { kind: 'stroke', cycle, stroke: strokeAt(cylinderAngle(angle, delay)) } });
+      let kept = 0;
+      while (teller.story === story && kept < 2) {
+        frame();
+        kept += FRAME;
+      }
+      expect(kept).toBeGreaterThanOrEqual(KEEP_SECONDS - 1e-9);
+      for (let i = 0; i < count; i += 1) frame(); // 解説を書いてからの時間を、いろいろにする
+    }
+  });
+
+  it.each([10, 50] as const)('`Run`（1/%d）の逆転の直後なら、同じ逆転を、その気筒から書き直す。残しておく秒数は、数え直さない', (slowness) => {
+    const watchZero = (isSwitched: boolean): number => {
+      const { player, teller, act, frame } = turning();
+      act((p) => p.setSlowness(slowness));
+      act((p) => p.run());
+      while (player.finished < ZERO) frame();
+      const zero = player.finished;
+      expect([endingOf(teller.story), seatOf(teller.story)]).toEqual(['reversed', 1]);
+      let kept = 0;
+      for (; endingOf(teller.story) === 'reversed' && teller.story?.headline.kind === 'section' && kept < 3; kept += FRAME) {
+        if (isSwitched) {
+          const cylinder = Math.round(kept / FRAME) % 4;
+          teller.see(cylinder);
+          const { delay } = player.engine.chambers[cylinder]!;
+          const { angle } = player.recordAt(zero).state;
+          // 次の逆転が来るまでは、初めの逆転のまま
+          if (player.finished === zero) expect(teller.story).toMatchObject({ seat: { number: cylinder + 1 }, headline: { ending: 'reversed', end: cylinderAngle(angle, delay) } });
+        }
+        frame();
+      }
+      return kept;
+    };
+    expect(watchZero(true)).toBeCloseTo(watchZero(false), 9);
+  });
+
+  it('`Run` の間に、図が区間の途中へ戻っていても、書いてあった区間までの解説にする（1S-02）', () => {
+    const { player, teller, act, frame } = open('six-1');
+    act((p) => p.setSlowness(200));
+    act((p) => p.run());
+    // クランクの 60° は、4 番の下死点。ここまで見せていれば、次に進む圧縮行程を書く
+    while (player.shown.position < 4) frame();
+    frame();
+    act((p) => p.setAnimated(false));
+    const seen = player.finished;
+    act((p) => p.setAnimated(true));
+    expect([seen, player.finished]).toEqual([4, 3]);
+    teller.see(3);
+    const { cycle, angle } = player.recordAt(seen).state;
+    expect(teller.story).toMatchObject({ seat: { number: 4 }, headline: { cycle, stroke: 'compression' } });
+    expect(cylinderAngle(angle, 600)).toBe(180);
+  });
+
+  it('逆転の記録が捨てられた後に替えても、例外を出さず、いまの行程を書く', () => {
+    const seen: unknown[] = [];
+    for (const limit of [1, 2, 3, 4]) {
+      const { player, teller, act, frame } = turning({ limit });
+      act((p) => p.setSlowness(10));
+      act((p) => p.run());
+      while (player.finished < ZERO) frame();
+      const isTold = endingOf(teller.story) === 'reversed';
+      while (player.oldest < ZERO && player.motion === 'run') frame();
+      seen.push([limit, isTold, endingOf(teller.story)]);
+      teller.see(2);
+      expect([seatOf(teller.story), endingOf(teller.story)]).toEqual([3, null]);
+      if (limit === 4) expect(teller.story?.headline.kind).toBe('stroke');
+      frame();
+      expect(seatOf(teller.story)).toBe(3);
+    }
+    // 逆転の解説を残している間に、その記録が捨てられるところを通っている
+    expect(seen).toContainEqual([4, true, 'reversed']);
+  });
+
+  it('6 気筒の `Run` でも、解説は、いつも選んでいる気筒のもの', () => {
+    const playing = start('six-1', 10);
+    let cylinder = 0;
+    for (let i = 0; i < 400; i += 1) {
+      if (i % 37 === 0) playing.teller.see((cylinder = (cylinder + 5) % 6));
+      playing.frame();
+      expect(seatOf(playing.teller.story)).toBe(cylinder + 1);
     }
   });
 });

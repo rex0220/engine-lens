@@ -1,17 +1,18 @@
 import { cycleName, nameSetting, type Text, writeSetting } from '../../text';
-import { degrees, force, pressure, speed } from '../../text/format';
+import { degrees, force, percent, pressure, speed, strength } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import { differencesBetween, type Outcome } from '../model/compare';
 
 /** 速さが 0 になったところ。 */
-function zeroText({ zero, isCut }: Outcome, text: Text): string {
+function zeroText({ zero, isCut, settings: { layout } }: Outcome, text: Text): string {
   const t = text.compare.zero;
   if (zero === null) return isCut ? t.noneKept : t.none;
-  return t.at(cycleName(zero.cycle, text), zero, degrees(zero.angle), zero.kind === 'reversed', zero.ignition === null ? null : t.ignition[zero.ignition]);
+  // 行程と角度は、いつも 1 番の気筒のもの（2aB-03）
+  return t.at(cycleName(zero.cycle, text), layout === '1' ? null : 1, zero, degrees(zero.angle), zero.kind === 'reversed', zero.ignition === null ? null : t.ignition[zero.ignition]);
 }
 
-/** 組み替えの前と後（UI-08、5.11）。 */
+/** 組み替えの前と後（UI-08・UI-15、5.11・6.6）。 */
 export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 'before'> & Pick<PlayerHandle, 'comparer'> & { readonly text: Text }) {
   const { compare: t, settings: s } = text;
   if (before === null) return <p className="text-xs text-muted">{t.none}</p>;
@@ -31,7 +32,10 @@ export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 
     rowOf(t.zero.name, (outcome) => zeroText(outcome, text)),
     rowOf(t.speed, ({ average }) => known(average.rpm, speed)),
     rowOf(t.pressure, ({ highestPressure }) => known(highestPressure, pressure)),
+    rowOf(t.swing, ({ swing }) => known(swing, (share) => percent(share, 1))),
     rowOf(t.shake, ({ strongestShake }) => known(strongestShake, force)),
+    // 1 気筒には、偶力が無い
+    ...(both.some(({ settings: { layout } }) => layout !== '1') ? (['first', 'second'] as const).map((order) => rowOf(t.couples[order], ({ couples }) => known(couples?.[order] ?? null, strength))) : []),
     rowOf(t.when.name, ({ average, cycle }) => (average.degrees === 0 ? t.when.start : t.when.text(cycleName(cycle, text), degrees(average.degrees)))),
   ];
   return (

@@ -99,6 +99,12 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap; /* 数と単位を離さない */
 }
+/* いちばん狭い窓。2 気筒以上の 5 列でも入るように、列の間の余白を詰める */
+@media (max-width: 21.99rem) {
+  .account.crowded :is(th, td):not(:first-child) {
+    padding-left: 0.1875rem;
+  }
+}
 
 /* 狭い窓。解説と大きい図をひとまとまりにして、窓の高さに収める。小さい図は出さない */
 @media (max-width: 47.99rem) {

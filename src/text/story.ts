@@ -1,9 +1,9 @@
 import type { Controls, Stroke } from '../engine';
-import type { Change, Cost, Extent, Gain, Headline, Story, StrokeAccount, Topic } from '../explain';
+import type { Change, Cost, Extent, Gain, Headline, Seat, Story, StrokeAccount, Topic } from '../explain';
 import * as f from './format';
 import type { Text } from './index';
 
-// 解説の話題と数値（src/explain/）を、文にする（docs/architecture.md 5.9）。言い回しは、言語ごとの辞書が持つ。
+// 解説の話題と数値（src/explain/）を、文にする（docs/architecture.md 5.9・6.6）。言い回しは、言語ごとの辞書が持つ。
 
 /** 行程の名前に要ること */
 export interface StrokeWords {
@@ -12,7 +12,8 @@ export interface StrokeWords {
 }
 /** 1 区間の見出しに書くこと */
 export interface SectionWords extends StrokeWords {
-  readonly cycle: string;
+  /** 何サイクル目の、どの気筒か。行程の名前へ続く形 */
+  readonly place: string;
   readonly start: string;
   readonly end: string;
   readonly isBurning: boolean;
@@ -27,6 +28,21 @@ export interface AccountWords extends StrokeWords {
   readonly before: string | null;
   readonly after: string | null;
   readonly gas: ({ readonly type: 'gain'; readonly way: Gain } | { readonly type: 'cost'; readonly way: Cost }) & { readonly amount: string; readonly isNet: boolean };
+  /** 2 気筒以上のときの、見ている気筒と、ほかの気筒の仕事。1 気筒なら null */
+  readonly others: { readonly seat: Seat; readonly work: Work } | null;
+  readonly resistance: string;
+}
+/** ガスの仕事 1 つ。勢いを足せば gain、使えば cost。ちょうど 0 なら none で、「足した」「使った」とは書かない（2aR-06） */
+export interface Work {
+  readonly type: 'gain' | 'cost' | 'none';
+  readonly amount: string;
+}
+/** 1 区間の、気筒ごとの仕事に書くこと */
+export interface WorksWords {
+  readonly seat: Seat;
+  readonly degrees: string;
+  readonly own: Work;
+  readonly others: Work;
   readonly resistance: string;
 }
 
@@ -39,21 +55,27 @@ export interface ToldStory {
 
 const strokeWords = ({ stroke, start, end }: StrokeAccount): StrokeWords => ({ stroke, isBackward: end < start });
 
-/** 何サイクル目か。始めたところを 1 サイクル目とし、それより前は、何サイクル前かを書く */
 /** 何サイクル目か。始めた所より前へ逆転したときは、何サイクル前か（5.9） */
 export const cycleName = (cycle: number, { story: { cycle: t } }: Text): string => (cycle >= 0 ? t.nth(f.fixed(cycle + 1, 0)) : t.before(f.fixed(-cycle, 0)));
 
-function tellHeadline(headline: Headline, text: Text): string {
+/** 何サイクル目の、どの気筒か。1 気筒なら、気筒は書かない */
+const placeName = (cycle: number, seat: Seat | null, text: Text): string => text.story.place(cycleName(cycle, text), seat?.number ?? null);
+
+function tellHeadline(headline: Headline, seat: Seat | null, text: Text): string {
   const { story: t } = text;
   switch (headline.kind) {
     case 'control':
-      return t.headline.control(cycleName(headline.cycle, text), f.degrees(headline.angle));
+      return t.headline.control(placeName(headline.cycle, seat, text), f.degrees(headline.angle));
     case 'section':
-      return t.headline.section({ ...headline, cycle: cycleName(headline.cycle, text), start: f.degrees(headline.start), end: f.degrees(headline.end) });
+      return t.headline.section({ ...headline, place: placeName(headline.cycle, seat, text), start: f.degrees(headline.start), end: f.degrees(headline.end) });
     case 'stroke':
-      return t.headline.stroke(cycleName(headline.cycle, text), headline);
-    default:
-      return t.headline[headline.kind](f.degrees(headline.angle));
+      return t.headline.stroke(placeName(headline.cycle, seat, text), headline);
+    case 'start':
+    case 'opened':
+    case 'oldest': {
+      const angle = f.degrees(headline.angle);
+      return t.headline[headline.kind](seat === null ? angle : t.angleOf(seat.number, angle));
+    }
   }
 }
 
@@ -68,20 +90,24 @@ function changeText({ key, from, to }: Change, { story: { changed: t } }: Text):
   return t.one(t.names[key], from === null ? null : write(from), write(to));
 }
 
-function tellTopic(topic: Topic, text: Text): string {
+function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
   const { story: t, gap } = text;
+  /** 書くトルクが、全気筒の合計か */
+  const isTotal = seat !== null;
   const energy = (joules: number): string => {
     const amount = Math.abs(joules);
+    if (amount === 0) return f.NO_ENERGY;
     return amount < f.LEAST_ENERGY / 2 ? t.less(f.energy(f.LEAST_ENERGY)) : f.energy(amount);
   };
+  const work = (joules: number): Work => ({ type: joules === 0 ? 'none' : joules > 0 ? 'gain' : 'cost', amount: energy(joules) });
   switch (topic.kind) {
     case 'failed':
       return t.failed[topic.reason];
     case 'held':
-      return t.held(f.strength(topic.gas), f.strength(topic.limit));
+      return t.held(f.strength(topic.gas), f.strength(topic.limit), isTotal);
     case 'account': {
       const { account, extent, isPrevious } = topic;
-      const { start, end, before, after, gas, way, isNet, resistance } = account;
+      const { start, end, before, after, gas, way, isNet, others, resistance } = account;
       const spent = { amount: energy(gas), isNet };
       return t.account({
         ...strokeWords(account),
@@ -92,11 +118,13 @@ function tellTopic(topic: Topic, text: Text): string {
         before: before === 0 ? null : energy(before),
         after: after === 0 ? null : energy(after),
         gas: isGain(way) ? { type: 'gain', way, ...spent } : { type: 'cost', way, ...spent },
+        others: seat === null || others === null ? null : { seat, work: work(others) },
         resistance: energy(resistance),
       });
     }
     case 'partial':
-      return topic.isOnly ? `${t.only}${gap}${t.partial}` : t.partial;
+      if (topic.why === 'first') return t.first;
+      return topic.why === 'only' ? `${t.only}${gap}${t.partial}` : t.partial;
     case 'ignition':
       if (topic.phase === 'after') return t.ignition.after(topic.angle === null ? null : f.degrees(topic.angle), f.pressure(topic.highest));
       return topic.phase === 'missed' ? t.ignition.missed(f.degrees(topic.angle)) : t.ignition[topic.phase];
@@ -120,26 +148,34 @@ function tellTopic(topic: Topic, text: Text): string {
       return t.pressure[to > from ? 'up' : 'down'](doing, before, after);
     }
     case 'torque':
-      return `${t.torque[topic.relation](f.strength(topic.gas), f.strength(topic.resistance))}${gap}${t.torque.net(f.torque(topic.net), topic.isBackward)}`;
-    case 'energy':
-      return t.energy[topic.change >= 0 ? 'gained' : 'paid'](f.degrees(topic.degrees), energy(topic.change), energy(topic.after));
+      return `${t.torque[topic.relation](f.strength(topic.gas), f.strength(topic.resistance), isTotal)}${gap}${t.torque.net(f.torque(topic.net), topic.isBackward)}`;
+    case 'energy': {
+      const { degrees: size, change, after, works } = topic;
+      const [angle, amount, rest] = [f.degrees(size), energy(change), energy(after)];
+      const which = change === 0 ? 'same' : change > 0 ? 'gained' : 'paid';
+      if (seat === null || works === null) return t.energy.alone(angle, t.energy[which](amount, rest));
+      const { own, others, resistance } = works;
+      return `${t.energy.works({ seat, degrees: angle, own: work(own), others: work(others), resistance: energy(resistance) })}${gap}${t.energy.whole(t.energy[which](amount, rest))}`;
+    }
     case 'standing':
       return t.standing(f.speed(topic.rpm), energy(topic.energy));
+    case 'provisional':
+      return t.provisional;
     case 'guide':
       return t.guide;
     case 'latest':
-      return t.latest[topic.event](cycleName(topic.cycle, text), f.degrees(topic.angle));
+      return t.latest[topic.event](placeName(topic.cycle, seat, text), f.degrees(topic.angle));
     case 'first-stroke':
       return t.firstStroke;
   }
 }
 
 /** 解説を、文にする。 */
-export function tellStory({ headline, topics, events }: Story, text: Text): ToldStory {
+export function tellStory({ seat, headline, topics, events }: Story, text: Text): ToldStory {
   const { story: t } = text;
   return {
-    headline: tellHeadline(headline, text),
-    topics: topics.map((topic) => tellTopic(topic, text)),
-    events: events.length === 0 ? null : t.events(events.map(({ kind, angle }) => t.event(f.degrees(angle), t.eventNames[kind]))),
+    headline: tellHeadline(headline, seat, text),
+    topics: topics.map((topic) => tellTopic(topic, seat, text)),
+    events: events.length === 0 ? null : t.events(events.map(({ kind, angle, cylinder }) => (cylinder === null ? t.event(f.degrees(angle), t.eventNames[kind]) : t.otherSpark(cylinder)))),
   };
 }

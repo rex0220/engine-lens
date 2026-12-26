@@ -64,16 +64,17 @@ const DIVISIONS = 360;
 export function shakeOrders(engine: Engine, rpm: number): { readonly plain: ShakeOrders; readonly balanced: ShakeOrders } {
   const speed = rpm * RADIANS_PER_SECOND_PER_RPM;
   const ordersOf = (each: Engine): ShakeOrders => {
+    const turn = Array.from({ length: DIVISIONS }, (_, i) => shakeAt(each, (360 * i) / DIVISIONS, speed, 0));
     /** 1 回転に `order` 回の揺れの大きさ。余弦と正弦のぶんを、足し合わせて取り出す */
     const sizeOf = (order: number, pick: (shaking: Shake) => number): number => {
       let cos = 0;
       let sin = 0;
-      for (let i = 0; i < DIVISIONS; i += 1) {
+      turn.forEach((shaking, i) => {
         const angle = (360 * i) / DIVISIONS;
-        const value = pick(shakeAt(each, angle, speed, 0));
+        const value = pick(shaking);
         cos += value * Math.cos(order * angle * RADIANS_PER_DEGREE);
         sin += value * Math.sin(order * angle * RADIANS_PER_DEGREE);
-      }
+      });
       return (2 / DIVISIONS) * Math.hypot(cos, sin);
     };
     const swayOf = (order: number, pick: (shaking: Shake) => Sway): Sway => ({

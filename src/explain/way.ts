@@ -1,4 +1,5 @@
-import { type Engine, inspect } from '../engine';
+import { type ChamberState, type Engine, inspect } from '../engine';
+import { gasWorkOf } from './cylinder';
 import type { Passed } from './strokes';
 
 // ガスの仕事の言い分け（docs/architecture.md 5.9 の表）。
@@ -10,11 +11,11 @@ export type Cost = 'compress' | 'push-out' | 'push-against' | 'stretch' | 'draw-
 export type Gain = 'expand' | 'atmosphere';
 export type Way = Cost | Gain;
 
-/** 弁が閉じていれば、質量はちょうど同じになる（1R-05）。 */
-export function wayOf(engine: Engine, { from, next, balance }: Pick<Passed, 'from' | 'next' | 'balance'>): Way {
-  const isGrowing = inspect(engine, next).volume > inspect(engine, from).volume;
-  if (balance.gasWork >= 0) return isGrowing ? 'expand' : 'atmosphere';
-  const [before, after] = [from.chambers[0].mass, next.chambers[0].mass];
+/** 弁が閉じていれば、質量はちょうど同じになる（1R-05）。`cylinder` は、見る気筒（0 から数える）。 */
+export function wayOf(engine: Engine, { from, next, balance }: Pick<Passed, 'from' | 'next' | 'balance'>, cylinder: number): Way {
+  const isGrowing = inspect(engine, next, cylinder).volume > inspect(engine, from, cylinder).volume;
+  if (gasWorkOf(balance, cylinder) >= 0) return isGrowing ? 'expand' : 'atmosphere';
+  const [before, after] = [from, next].map(({ chambers }) => (chambers[cylinder] as ChamberState).mass) as [number, number];
   if (after === before) return isGrowing ? 'stretch' : 'compress';
   if (after > before) return isGrowing ? 'draw-in' : 'push-against';
   return isGrowing ? 'pull' : 'push-out';

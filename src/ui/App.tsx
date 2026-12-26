@@ -44,7 +44,7 @@ export function App() {
         <ChangesPanel {...handle} rebuild={experiment.rebuild} text={text} />
         <MiniFigures handle={handle} look={look} onLook={see} text={text} />
         <MetersPanel player={player} cylinder={look.cylinder} text={text} />
-        <ValuesPanel handle={handle} experiment={experiment} tab={look.tab} onTab={(tab) => see({ tab })} text={text} />
+        <ValuesPanel handle={handle} experiment={experiment} tab={look.tab} cylinder={look.cylinder} onTab={(tab) => see({ tab })} text={text} />
       </main>
     </div>
   );

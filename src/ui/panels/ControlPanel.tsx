@@ -10,7 +10,7 @@ import { KnobSlider } from './KnobSlider';
 const LABEL = 'flex flex-wrap items-center gap-1.5 text-[0.8125rem] whitespace-nowrap text-muted';
 
 interface ControlPanelProps extends Pick<PlayerHandle, 'player' | 'act'> {
-  /** 選んだ気筒（0 から数える）。「次の行程」は、この気筒で数える（STP-11） */
+  /** 選んだ気筒（0 から数える）。「次の行程」と、点火の「直前へ」は、この気筒で数える（STP-11） */
   readonly cylinder: number;
   /** Run・Pause・「止める」のボタン */
   readonly runButton: Ref<HTMLButtonElement>;
@@ -71,8 +71,8 @@ export function ControlPanel({ player, act, cylinder, runButton, text }: Control
           <span aria-hidden="true">{t.before}</span>
           <Segments
             label={t.before}
-            choices={LANDMARKS.map((key) => ({ key, label: t.landmarks[key], note: t.beforeNotes[key], disabled: isLocked || !player.hasBefore(key) }))}
-            onChoose={(kind) => act((p) => p.goBefore(kind))}
+            choices={LANDMARKS.map((key) => ({ key, label: t.landmarks[key], note: key === 'spark' && player.engine.chambers.length > 1 ? t.beforeSpark(cylinder + 1) : t.beforeNotes[key], disabled: isLocked || !player.hasBefore(key, cylinder) }))}
+            onChoose={(kind) => act((p) => p.goBefore(kind, cylinder))}
           />
         </div>
         <label className={`${LABEL} min-w-0 flex-[1_1_13.75rem]`}>

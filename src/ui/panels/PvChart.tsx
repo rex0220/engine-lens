@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
 import { AMBIENT, type Engine, type State } from '../../engine';
+import { cylinderCycle } from '../../explain';
 import type { Text } from '../../text';
 import { tick, UNITS } from '../../text/format';
 import type { Size } from '../hooks/use-size';
 import { lineOf, partOf, strandsOf, ticksOf } from '../model/plot';
-import { cylinderCycle, type Sample, sampleOf, type Span } from '../model/recent';
+import { type Sample, sampleOf, type Span } from '../model/recent';
 import type { Shown } from '../model/reel';
 import { type Area, Chart, FONT, gutterFor, Here, isPlain, Levels, rowsIn, scale } from './chart';
 import { GAS } from './Cutaway';
