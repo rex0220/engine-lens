@@ -1,43 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Engine, initialState } from '../src/engine';
-import { advance } from '../src/engine/section';
-import type { SampleId } from '../src/samples';
-import { changed, engineOf, ENOUGH, rpmOf, sample, totalAngle } from './helpers';
-
-/** 終わりまで動かし、最初の反転と、その後を調べる（設計書 3.8）。 */
-function outcome(engine: Engine) {
-  let state = initialState(engine);
-  let turnedAt: number | null = null;
-  let fired = false;
-  let lowest = 0;
-  let slowest = Infinity;
-  let end = '30 サイクル';
-  for (let count = 0; state.cycle < 30; count += 1) {
-    if (count > ENOUGH) throw new Error(`${ENOUGH} 区間進めても終わらない`);
-    const result = advance(engine, state);
-    if (result.type !== 'moved') {
-      end = result.type === 'stopped' ? '止まった' : result.reason;
-      break;
-    }
-    state = result.next;
-    lowest = Math.min(lowest, rpmOf(state));
-    slowest = Math.min(slowest, Math.abs(rpmOf(state)));
-    if (turnedAt === null) fired ||= result.events.some(({ kind }) => kind === 'spark');
-    if (turnedAt === null && state.omega === 0) turnedAt = totalAngle(state);
-  }
-  return { end, turnedAt, fired, lowest, slowest, state };
-}
-/** 摩擦の 2 つの項を同じ割合で、発熱と一緒に変える。 */
-function varied(name: SampleId, friction: number, heat: number): Engine {
-  const engine = engineOf(
-    changed(name, ({ crankshaft }) => {
-      crankshaft.friction *= friction;
-      crankshaft.frictionPerSpeed *= friction;
-    }),
-  );
-  return { ...engine, fuel: { ...engine.fuel, heat: engine.fuel.heat * heat } };
-}
-const NINE = [0.9, 1, 1.1].flatMap((friction) => [0.9, 1, 1.1].map((heat) => [friction, heat] as const));
+import { NINE, outcome, rpmOf, sample, totalAngle, varied } from './helpers';
 
 describe('見本の結末は、摩擦と発熱を 10% 変えても同じ（TST-03）', () => {
   it.each(NINE)('アイドルとキックは、速さが 0 にならずに 30 サイクル回る（摩擦 %d・発熱 %d）', (friction, heat) => {

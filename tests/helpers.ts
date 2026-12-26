@@ -2,14 +2,20 @@ import { type ChamberState, type Controls, type Engine, type Halt, initialState,
 import * as motion from '../src/engine/motion';
 import { advance, type Balance, type EngineEvent, type StepLimits } from '../src/engine/section';
 import { freezeState } from '../src/engine/state';
-import { type SampleId, SAMPLES } from '../src/samples';
+import { MODELS, type SampleId, SAMPLES } from '../src/samples';
+import { divide, LAYOUT_IDS, type LayoutId, LAYOUTS } from '../src/share/layout';
 
 // oxlint-disable-next-line typescript/no-explicit-any -- テストで、JSON をわざと壊すため
 export type Json = any;
 
 export { SAMPLE_IDS } from '../src/samples';
-/** 見本の定義 JSON。呼ぶたびに新しい値なので、書き換えてよい。 */
-export const sample = (id: SampleId): Json => structuredClone(SAMPLES[id]);
+/** 1 気筒の実験。解説・値の欄・共有 URL の多気筒は、設計書 6.10 の 3 と 4 で足すので、それまで、これらのテストは 1 気筒に限る */
+export const SINGLES = MODELS.single;
+/** 見本の定義 JSON。2 気筒以上なら、分けた後のもの。呼ぶたびに新しい値なので、書き換えてよい。 */
+export function sample(id: SampleId): Json {
+  const { definition, layout } = SAMPLES[id];
+  return structuredClone(layout === '1' ? definition : divide(definition as Json, layout));
+}
 
 /** 見本を書き換えた JSON。 */
 export const changed = (name: SampleId, change: (json: Json) => void): Json => {
@@ -18,37 +24,16 @@ export const changed = (name: SampleId, change: (json: Json) => void): Json => {
   return json;
 };
 
-/**
- * 気筒の並びの、遅れと寸法の割合（DEF-09・DEF-10、AD-28）。
- * 画面で選ぶ並びの表は、6.10 の 2 で src/share/layout.ts に置く。それまでは、ここで分ける。
- */
-export const LAYOUTS = {
-  '1': { delays: [0], scale: 1 },
-  '2-360': { delays: [0, 360], scale: 0.7937005259840998 },
-  '2-180': { delays: [0, 180], scale: 0.7937005259840998 },
-  '4': { delays: [0, 540, 180, 360], scale: 0.6299605249474366 },
-  '6': { delays: [0, 480, 240, 600, 120, 360], scale: 0.5503212081491045 },
-} as const satisfies Record<string, { readonly delays: readonly number[]; readonly scale: number }>;
-export type LayoutName = keyof typeof LAYOUTS;
-export const LAYOUT_NAMES = ['1', '2-360', '2-180', '4', '6'] as const satisfies readonly LayoutName[];
 /** 2 気筒以上の並び */
-export const MULTI = LAYOUT_NAMES.filter((name) => name !== '1');
+export const MULTI = LAYOUT_IDS.filter((name) => name !== '1');
 
 /** 同じ気筒を、寸法を変えずに並べた JSON。 */
-export function repeated(json: Json, name: LayoutName): Json {
+export function repeated(json: Json, name: LayoutId): Json {
   const [cylinder] = json.cylinders;
   return { ...json, cylinders: LAYOUTS[name].delays.map((delay, i) => ({ ...cylinder, id: String(i + 1), delay })) };
 }
-/** 1 気筒の JSON を、総排気量・往復する部品の質量・絞りの面積の合計を変えずに分けた JSON。 */
-export function arranged(name: LayoutName, change: (json: Json) => void = () => {}): Json {
-  const json = changed('idle-1', change);
-  const { delays, scale: k } = LAYOUTS[name];
-  const [c] = json.cylinders;
-  Object.assign(c, { bore: c.bore * k, stroke: c.stroke * k, rod: c.rod * k, reciprocatingMass: c.reciprocatingMass / delays.length });
-  Object.assign(json.intake, { area: json.intake.area * k * k, throttleArea: json.intake.throttleArea / delays.length });
-  json.exhaust.area *= k * k;
-  return repeated(json, name);
-}
+/** 標準のアイドルを、総排気量・往復する部品の質量・絞りの面積の合計を変えずに分けた JSON。`change` は、分ける前に行う。 */
+export const arranged = (name: LayoutId, change: (json: Json) => void = () => {}): Json => divide(changed('idle-1', change), name);
 
 export function engineOf(json: Json): Engine {
   const result = parseEngine(json);
@@ -204,3 +189,39 @@ export function randomDefinition(random: () => number): Json {
     });
   });
 }
+
+/** 終わりまで動かし、最初の反転と、その後を調べる（設計書 3.8）。 */
+export function outcome(engine: Engine) {
+  let state = initialState(engine);
+  let turnedAt: number | null = null;
+  let fired = false;
+  let lowest = 0;
+  let slowest = Infinity;
+  let end = '30 サイクル';
+  for (let count = 0; state.cycle < 30; count += 1) {
+    if (count > ENOUGH) throw new Error(`${ENOUGH} 区間進めても終わらない`);
+    const result = advance(engine, state);
+    if (result.type !== 'moved') {
+      end = result.type === 'stopped' ? '止まった' : result.reason;
+      break;
+    }
+    state = result.next;
+    lowest = Math.min(lowest, rpmOf(state));
+    slowest = Math.min(slowest, Math.abs(rpmOf(state)));
+    if (turnedAt === null) fired ||= result.events.some(({ kind }) => kind === 'spark');
+    if (turnedAt === null && state.omega === 0) turnedAt = totalAngle(state);
+  }
+  return { end, turnedAt, fired, lowest, slowest, state };
+}
+/** 摩擦の 2 つの項を同じ割合で、発熱と一緒に変える。 */
+export function varied(name: SampleId, friction: number, heat: number): Engine {
+  const engine = engineOf(
+    changed(name, ({ crankshaft }) => {
+      crankshaft.friction *= friction;
+      crankshaft.frictionPerSpeed *= friction;
+    }),
+  );
+  return { ...engine, fuel: { ...engine.fuel, heat: engine.fuel.heat * heat } };
+}
+/** 摩擦と発熱の、9 通りの組（TST-03） */
+export const NINE = [0.9, 1, 1.1].flatMap((friction) => [0.9, 1, 1.1].map((heat) => [friction, heat] as const));

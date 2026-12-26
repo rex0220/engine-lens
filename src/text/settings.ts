@@ -56,6 +56,9 @@ export function readNumber(key: NumberKey, written: string): number | null {
   return BUILD_RANGES[key].accepts(value) ? value : null;
 }
 
+/** 値の名前。2 気筒以上では、往復する部品の質量を合計と書く（6.4） */
+export const nameSetting = ({ settings: { names, total } }: Text, key: SettingKey, layout: Settings['layout']): string => (key === 'mass' && layout !== '1' ? total(names[key]) : names[key]);
+
 const isNumeric = (key: SettingKey): key is NumericKey => Object.hasOwn(UNITS, key);
 
 /** 値 1 つを書く。`isShort` なら、空けて書く単位（rpm など）を省く。同じ値を 2 つ並べるときに使う */
@@ -64,6 +67,7 @@ export function writeSetting({ settings: t }: Text, key: SettingKey, value: Sett
     const { unit } = UNITS[key];
     return `${comma(plain(key, Number(value)))}${isShort && unit.startsWith(' ') ? '' : unit}`;
   }
+  if (key === 'layout') return t.layouts[value as Settings['layout']];
   if (key === 'from') return t.from[value as Settings['from']];
   return value === true ? t.spark.on : t.spark.off;
 }

@@ -89,10 +89,13 @@ async function checkPart(name, place) {
     load: (url, context, next) => next(url, url.endsWith('.json') ? { ...context, importAttributes: { type: 'json' } } : context),
   });
   const load = async (/** @type {string} */ root) => {
-    const [engine, { SAMPLES, sampleEngine }, { buildEngine, settingsOf }, { decodeShare, encodeShare }] = await Promise.all(
+    const [engine, samples, experiment, { decodeShare, encodeShare }] = await Promise.all(
       ['engine/index', 'samples/index', 'share/experiment', 'share/index'].map((file) => import(pathToFileURL(join(root, 'src', `${file}.ts`)).href)),
     );
-    return { ...engine, SAMPLES, sampleEngine, buildEngine, settingsOf, decodeShare, encodeShare };
+    // v1.0.0 は、見本のエンジンを samples/ で作り、値を定義から読む。いまは、どちらも share/experiment.ts にある（AD-29）
+    const { sampleEngine = experiment.sampleEngine } = samples;
+    const settingsOf = (/** @type {string} */ id) => experiment.settingsOf(samples.sampleEngine === undefined ? id : sampleEngine(id).definition);
+    return { ...engine, SAMPLES: samples.SAMPLES, sampleEngine, buildEngine: experiment.buildEngine, settingsOf, decodeShare, encodeShare };
   };
   const [old, now] = [await load(place), await load(ROOT)];
 
@@ -216,7 +219,7 @@ async function checkPart(name, place) {
         rpm: between(100, 6000),
         ...controls(),
       };
-      const built = [old, now].map(({ buildEngine, settingsOf, sampleEngine }) => buildEngine(id, { ...settingsOf(sampleEngine(id).definition), ...changes }));
+      const built = [old, now].map(({ buildEngine, settingsOf }) => buildEngine(id, { ...settingsOf(id), ...changes }));
       if (!built.every(({ ok }) => ok)) throw new Error(JSON.stringify(built));
       kinds.add(JSON.stringify([id, changes]));
       const engines = /** @type {[any, any]} */ (built.map(({ engine }) => engine));

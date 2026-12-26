@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { strokeAt } from '../src/engine';
 import type { Story } from '../src/explain';
-import { type SampleId, sampleEngine } from '../src/samples';
+import { type SampleId } from '../src/samples';
+import { sampleEngine } from '../src/share/experiment';
 import { createPlayer, type Player, type PlayerOptions, type Slowness } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller, KEEP_SECONDS, type Teller } from '../src/ui/model/teller';

@@ -3,8 +3,8 @@
 // 純粋な TypeScript だけを置く。React・DOM・ブラウザーの API・時計・乱数を使わない（要件 ENG-01・ENG-02）。
 export type * from './definition/types';
 export { FORMAT, parseEngine, type ParseResult, RANGES, type Span, VERSION } from './definition/parse';
-export type { Engine } from './definition/compile';
-export { cylinderAngle, mapCylinders, type PerCylinder } from './cylinders';
+export type { Chamber, Engine } from './definition/compile';
+export { crankAngle, cylinderAngle, mapCylinders, type PerCylinder } from './cylinders';
 export { AMBIENT, valveAreaAt } from './gas';
 export { type ChamberState, type State, withControls } from './state';
 export { initialState } from './start';

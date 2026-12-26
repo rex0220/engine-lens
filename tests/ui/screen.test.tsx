@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_IDS, sampleEngine } from '../../src/samples';
+import { SAMPLE_IDS } from '../../src/samples';
+import { sampleEngine } from '../../src/share/experiment';
 import { TEXTS } from '../../src/text';
 import { createPlayer } from '../../src/ui/model/player';
 import { createRecent } from '../../src/ui/model/recent';
@@ -19,7 +20,7 @@ describe('画面の部品（UI-01・UI-02・UI-10）', () => {
       'URL をコピーコピーしました', 'JA', 'EN', '?', '▶ Run', '◀ Step Back', 'Step ▶', '次の行程', 'ほかの操作', '10 サイクル', '100 サイクル', 'Reset', '1/10', '1/50', '1/200', '止まった', '逆転', '点火',
       '断面図', '波形', 'PV 線図', '値', '組み替え', '前と後', '振動',
     ]);
-    expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label'))).toEqual(['言語', '速さ', '直前へ', '大きく見る図', '値の欄']);
+    expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label') ?? each.getAttribute('label'))).toEqual(['単気筒', '多気筒', '言語', '速さ', '直前へ', '大きく見る図', '値の欄']);
     expect(screen.getAllByRole('slider')).toEqual(['履歴', '絞り', '負荷', '進角'].map(slider));
     // 動いている間に読み上げが続かないように、知らせる場所は、コピーできたことと、進めないわけの 2 か所だけ
     expect(screen.getAllByRole('status')).toHaveLength(2);
@@ -47,6 +48,7 @@ describe('画面の部品（UI-01・UI-02・UI-10）', () => {
       frame(); // 替える前の描画が残っていても、何も起きない
       expect([history(), isBooked(), button('▶ Run').disabled]).toEqual(['0 / 0', false, false]);
     }
+    choose('balancer-1');
     expect([meter('回転数'), slider('絞り').value]).toEqual(['3,000 rpm', '0.47']);
   });
 
@@ -150,7 +152,7 @@ describe('動かす（UI-02・UI-05）', () => {
   it('古い記録が捨てられた後だけ、戻れるいちばん古い番号も出す（STP-06、1D-04）', () => {
     const player = createPlayer(sampleEngine('idle-1'), { limit: 20 });
     const shown = (language: 'ja' | 'en'): readonly string[] => {
-      const { unmount } = render(<ControlPanel player={player} act={() => {}} runButton={null} text={TEXTS[language]} />);
+      const { unmount } = render(<ControlPanel player={player} act={() => {}} cylinder={0} runButton={null} text={TEXTS[language]} />);
       const range = slider(TEXTS[language].controls.history);
       const seen = [range.getAttribute('aria-valuetext')!, range.nextElementSibling!.textContent, range.min];
       unmount();

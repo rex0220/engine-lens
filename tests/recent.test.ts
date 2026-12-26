@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { inspect, trace } from '../src/engine';
-import { type SampleId, sampleEngine } from '../src/samples';
+import { type SampleId } from '../src/samples';
+import { sampleEngine } from '../src/share/experiment';
 import { createPlayer, type Player, type PlayerOptions } from '../src/ui/model/player';
 import { createRecent, type Section, type Span } from '../src/ui/model/recent';
 import { SAMPLE_IDS, totalAngle } from './helpers';
@@ -126,7 +127,7 @@ describe('図に描く値（UI-05）', () => {
       samples.forEach(({ angle, elapsed, ...values }, i) => {
         const { state, elapsed: since } = traced.points[i]!;
         const { volume, pressure, temperature, rpm, torque } = inspect(engine, state);
-        expect(values).toEqual({ volume, pressure, temperature, speed: rpm, torque: torque.net });
+        expect(values).toEqual({ volume, pressure, temperature, speed: rpm, torque: torque.net, cylinderTorque: torque.cylinderGas });
         expect([elapsed, cycle * 720 + angle]).toEqual([since, totalAngle(state)]);
         expect(angle >= 0 && angle <= 720).toBe(true);
         if (i > 0) expect(direction * (angle - samples[i - 1]!.angle)).toBeGreaterThanOrEqual(0);

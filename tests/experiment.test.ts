@@ -1,44 +1,50 @@
 import { describe, expect, it } from 'vitest';
 import { type Controls, type Engine, type EngineDefinition, parseEngine, RANGES } from '../src/engine';
-import { SAMPLES, sampleEngine } from '../src/samples';
-import { BUILD_KEYS, BUILD_RANGES, buildEngine, changesFrom, CONTROL_KEYS, differing, type NumberKey, SETTING_KEYS, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
+import { MODELS, type SampleId, SAMPLES } from '../src/samples';
+import { BUILD_KEYS, BUILD_RANGES, buildEngine, changesFrom, CONTROL_KEYS, differing, type NumberKey, sampleEngine, SETTING_KEYS, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
 import { longestOf, readNumber, rangeOf, TEXTS, unitOf, writeNumber, writeSetting } from '../src/text';
-import { engineOf, randomNumbers, sample, SAMPLE_IDS } from './helpers';
+import { randomNumbers, sample, SAMPLE_IDS } from './helpers';
 
-const NUMBERS = BUILD_KEYS.filter((key): key is NumberKey => key !== 'from');
+const NUMBERS = BUILD_KEYS.filter((key): key is NumberKey => key !== 'layout' && key !== 'from');
 const built = (id: (typeof SAMPLE_IDS)[number], changes: Partial<Settings>): Engine => {
-  const result = buildEngine(id, { ...settingsOf(sampleEngine(id).definition), ...changes });
+  const result = buildEngine(id, { ...settingsOf(id), ...changes });
   if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
   return result.engine;
 };
+/** 定義の、その場所にある値 */
+const valuesOf = ({ crankshaft, balancer, cylinders: [cylinder], start }: EngineDefinition) => ({
+  inertia: crankshaft.inertia, ratio: cylinder!.compressionRatio, mass: cylinder!.reciprocatingMass, weight: balancer.counterweight, shaft: balancer.shaft, ...start,
+});
 const nameless = (definition: EngineDefinition): EngineDefinition => ({ ...definition, name: '' });
 
 describe('画面で変えられる値（UI-08、AD-24）', () => {
-  it('定義から読んだ値は、JSON のその場所の値', () => {
-    const json = sample('idle-1');
-    Object.assign(json.crankshaft, { inertia: 0.11 });
-    Object.assign(json.balancer, { counterweight: 0.12, shaft: 0.13 });
-    Object.assign(json.cylinders[0], { compressionRatio: 14, reciprocatingMass: 0.15 });
-    json.start = { from: 'kick', rpm: 1600, throttle: 0.17, load: 18, advance: 19, spark: false };
-    expect(settingsOf(engineOf(json).definition)).toEqual({ inertia: 0.11, weight: 0.12, shaft: 0.13, ratio: 14, mass: 0.15, from: 'kick', rpm: 1600, throttle: 0.17, load: 18, advance: 19, spark: false });
+  it('見本の値は、JSON のその場所の値と、気筒の並び。多気筒の実験は、並びだけが標準と違う（AD-28・AD-29）', () => {
+    for (const id of SAMPLE_IDS) {
+      const { definition: json, layout } = SAMPLES[id];
+      const [{ compressionRatio: ratio, reciprocatingMass: mass }] = json.cylinders as [(typeof json.cylinders)[number]];
+      expect(settingsOf(id), id).toEqual({ layout, inertia: json.crankshaft.inertia, weight: json.balancer.counterweight, shaft: json.balancer.shaft, ratio, mass, ...json.start });
+    }
+    expect(MODELS.multi.map((id) => [id, settingsOf(id)])).toEqual([['twin-1', '2-360'], ['four-1', '4'], ['six-1', '6']].map(([id, layout]) => [id, { ...STANDARD, layout }]));
+    expect(MODELS.single.map((id) => settingsOf(id).layout)).toEqual(['1', '1', '1', '1', '1']);
   });
 
   it.each(SAMPLE_IDS)('%s: 標準と違うところは、すべて組み替えの一覧にある。標準に値を当てはめると、同じ定義になる', (id) => {
     const engine = sampleEngine(id);
-    expect(nameless(built('idle-1', settingsOf(engine.definition)).definition)).toEqual(nameless(engine.definition));
+    expect(nameless(built('idle-1', settingsOf(id)).definition)).toEqual(nameless(engine.definition));
     expect(built(id, {}).definition).toEqual(engine.definition);
     expect(nameless(built(id, STANDARD).definition)).toEqual(nameless(sampleEngine('idle-1').definition));
   });
 
   it('1 つの値を変えると、定義のその値だけが変わる。見本の JSON は変わらない', () => {
     const before = JSON.stringify(SAMPLES);
-    const other: Settings = { inertia: 0.2, ratio: 12, mass: 0.3, weight: 0.6, shaft: 0.7, from: 'kick', rpm: 1234, throttle: 0.9, load: 3, advance: -5, spark: false };
+    const other: Settings = { layout: '1', inertia: 0.2, ratio: 12, mass: 0.3, weight: 0.6, shaft: 0.7, from: 'kick', rpm: 1234, throttle: 0.9, load: 3, advance: -5, spark: false };
     for (const key of SETTING_KEYS) {
-      const settings = settingsOf(built('idle-1', { [key]: other[key] }).definition);
-      expect(settings).toEqual({ ...STANDARD, [key]: other[key] });
-      expect(differing(STANDARD, settings)).toEqual([key]);
+      if (key === 'layout') continue;
+      const { definition } = built('idle-1', { [key]: other[key] });
+      expect(valuesOf(definition)).toEqual({ ...valuesOf(sampleEngine('idle-1').definition), [key]: other[key] });
+      expect(differing(STANDARD, { ...STANDARD, [key]: other[key] })).toEqual([key]);
     }
-    expect([...differing(STANDARD, other)]).toEqual([...SETTING_KEYS]);
+    expect([...differing(STANDARD, { ...other, layout: '4' })]).toEqual([...SETTING_KEYS]);
     expect(JSON.stringify(SAMPLES)).toBe(before);
   });
 
@@ -52,14 +58,19 @@ describe('画面で変えられる値（UI-08、AD-24）', () => {
   });
 
   it('標準と違う値は、組み替えの値、いまの操作の値、操作の初めの値だけの違いを、分けて並べる', () => {
-    const list = (engine: Engine, changes: Partial<Controls> = {}) => changesFrom(engine, { ...engine.definition.start, ...changes }).map(({ kind, key }) => `${kind} ${key}`);
-    expect(list(sampleEngine('idle-1'))).toEqual([]);
-    expect(list(sampleEngine('light-flywheel-1'))).toEqual(['setting inertia']);
-    expect(list(sampleEngine('early-spark-1'))).toEqual(['setting from', 'setting rpm', 'control throttle', 'control advance']);
-    expect(list(sampleEngine('balancer-1'))).toEqual(['setting shaft', 'setting rpm', 'control throttle']);
+    const list = (id: SampleId, changes: Partial<Controls> = {}) => {
+      const settings = settingsOf(id);
+      return changesFrom(settings, { ...settings, ...changes }).map(({ kind, key }) => `${kind} ${key}`);
+    };
+    // 多気筒の実験を選んだだけでも、並びが出る（6.4）
+    expect(MODELS.multi.map((id) => list(id))).toEqual([['setting layout'], ['setting layout'], ['setting layout']]);
+    expect(list('idle-1')).toEqual([]);
+    expect(list('light-flywheel-1')).toEqual(['setting inertia']);
+    expect(list('early-spark-1')).toEqual(['setting from', 'setting rpm', 'control throttle', 'control advance']);
+    expect(list('balancer-1')).toEqual(['setting shaft', 'setting rpm', 'control throttle']);
     // 進角だけを標準に戻しても、初めの値は違ったまま。Reset すると 40° に戻る
-    expect(list(sampleEngine('early-spark-1'), { advance: 10 })).toEqual(['setting from', 'setting rpm', 'control throttle', 'start advance']);
-    expect(list(sampleEngine('idle-1'), { load: 2, spark: false })).toEqual(['control load', 'control spark']);
+    expect(list('early-spark-1', { advance: 10 })).toEqual(['setting from', 'setting rpm', 'control throttle', 'start advance']);
+    expect(list('idle-1', { load: 2, spark: false })).toEqual(['control load', 'control spark']);
   });
 });
 

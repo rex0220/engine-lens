@@ -1,21 +1,21 @@
 import { useRef } from 'react';
-import { type Change, changesFrom, settingsOf, STANDARD } from '../../share/experiment';
-import { type Text, writeSetting } from '../../text';
+import { type Change, changesFrom, STANDARD } from '../../share/experiment';
+import { nameSetting, type Text, writeSetting } from '../../text';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 
-interface ChangesPanelProps extends Pick<PlayerHandle, 'player' | 'act'>, Pick<ExperimentHandle, 'rebuild'> {
+interface ChangesPanelProps extends Pick<PlayerHandle, 'player' | 'settings' | 'act'>, Pick<ExperimentHandle, 'rebuild'> {
   readonly text: Text;
 }
 
 /** 標準と違う値と、1 つずつ戻すボタン（UI-08）。違う値が無くても、場所を取っておく。 */
-export function ChangesPanel({ player, act, rebuild, text }: ChangesPanelProps) {
+export function ChangesPanel({ player, settings, act, rebuild, text }: ChangesPanelProps) {
   const row = useRef<HTMLElement>(null);
   const { changes: t, settings: s } = text;
-  const { engine, record, motion } = player;
+  const { record, motion } = player;
   const { controls } = record.state;
-  const values = { ...settingsOf(engine.definition), ...controls };
-  const changes = changesFrom(engine, controls);
+  const values = { ...settings, ...controls };
+  const changes = changesFrom(settings, controls);
 
   const restore = ({ kind, key }: Change): void => {
     // 操作の値は、いまの値を引き継ぐ。初めの値だけが違うときは、組み替えるだけで標準に戻る
@@ -30,8 +30,9 @@ export function ChangesPanel({ player, act, rebuild, text }: ChangesPanelProps) 
       </h2>
       {changes.map((change) => {
         const { kind, key } = change;
-        const name = kind === 'start' ? s.start(s.names[key]) : s.names[key];
-        const value = kind === 'start' ? settingsOf(engine.definition)[key] : values[key];
+        const own = nameSetting(text, key, settings.layout);
+        const name = kind === 'start' ? s.start(own) : own;
+        const value = kind === 'start' ? settings[key] : values[key];
         const label = kind === 'control' ? t.restore : t.restart;
         return (
           <span key={key} data-change={key}>

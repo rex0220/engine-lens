@@ -3,13 +3,14 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { advance, CYCLE, DEFAULT_HISTORY_LIMIT, inspect, shakeOrders, trace } from '../src/engine';
 import { NOTCH } from '../src/engine/section';
-import { SAMPLE_IDS, type SampleId, sampleEngine } from '../src/samples';
-import { buildEngine, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
-import { FIGURES, FIRST_LOOK } from '../src/share/look';
+import type { SampleId } from '../src/samples';
+import { buildEngine, sampleEngine, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
+import { figuresFor, FIRST_LOOK } from '../src/share/look';
 import { LANGUAGES, type Language, TEXTS } from '../src/text';
 import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, README_URLS } from '../src/text/help';
 import { type Opened, openText, textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player, SKIPS, SLOWNESSES } from '../src/ui/model/player';
+import { SINGLES } from './helpers';
 
 // 使い方の案内の文と決まり（HLP-02・05）と、README・LICENSE（REL-02）。docs/architecture.md 5.13。ダイアログは tests/ui/help.test.tsx。
 
@@ -108,7 +109,7 @@ function moveOn(player: Player, until: (player: Player) => boolean = () => false
   return player;
 }
 const playerOf = (sample: SampleId, changes: Partial<Settings> = {}): Player => {
-  const result = buildEngine(sample, { ...settingsOf(sampleEngine(sample).definition), ...changes });
+  const result = buildEngine(sample, { ...settingsOf(sample), ...changes });
   if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
   const player = createPlayer(result.engine);
   player.setAnimated(false);
@@ -169,7 +170,7 @@ describe('案内の中身（HLP-02）', () => {
     expect(HELP_TABS).toHaveLength(5);
     for (const language of BOTH) {
       const { rows } = HELP_TEXTS[language].start.experiments;
-      expect(rows.map(([name]) => name)).toEqual(SAMPLE_IDS.map((id) => `[${TEXTS[language].samples[id]}]`));
+      expect(rows.map(([name]) => name)).toEqual(SINGLES.map((id) => `[${TEXTS[language].samples[id]}]`));
       expect(rows.filter(([, , look]) => look === undefined)).toEqual([]);
     }
   });
@@ -178,7 +179,8 @@ describe('案内の中身（HLP-02）', () => {
     for (const language of BOTH) {
       const t = TEXTS[language];
       const told = (sections: readonly HelpSection[]): ReadonlySet<string> => new Set(sections.flatMap(({ rows }) => rows.flatMap(([name]) => namesIn(name))));
-      const shown = [t.story.title, ...Object.values(t.figures.names), t.changes.title, t.meters.title, ...Object.values(t.tabs.names)];
+      const { row: _, ...figures } = t.figures.names; // 「並び」の説明は、設計書 6.10 の 4 で足す
+      const shown = [t.story.title, ...Object.values(figures), t.changes.title, t.meters.title, ...Object.values(t.tabs.names)];
       expect(shown.filter((name) => !told(HELP_TEXTS[language].screen).has(name))).toEqual([]);
       const c = t.controls;
       const controls = [c.run, c.pause, c.step, c.stepBack, c.nextStroke, ...SKIPS.map(c.skip), c.reset, c.speed, c.before, c.history, c.throttle, c.load, c.advance, c.spark, t.changes.restore, t.changes.restart, t.share.copy];
@@ -270,7 +272,7 @@ describe('案内の中身（HLP-02）', () => {
       expect([idle.record.position, idle.record.state.angle, idle.record.state.controls.load]).toEqual([2, NOTCH, 5]);
 
       // 共有 URL。戻れるのは、コピーしたときに 1 つ前の記録があったときだけ。初めの状態にも、開いて 1 つ戻ったところにも無い（1T-04）
-      const reopen = (from: Player): Player => (openText(textOf('idle-1', from, FIRST_LOOK)!) as Opened).player;
+      const reopen = (from: Player): Player => (openText(textOf({ sample: 'idle-1', settings: STANDARD, player: from, look: FIRST_LOOK })!) as Opened).player;
       const kept = ({ record, oldest }: Player): number => record.position - oldest;
       const shared = reopen(idle);
       const once = kept(shared);
@@ -320,7 +322,7 @@ describe('案内の中身（HLP-02）', () => {
     },
 
     '5 つの実験の見どころの数と結末': () => {
-      const settings = Object.fromEntries(SAMPLE_IDS.map((id) => [id, settingsOf(sampleEngine(id).definition)])) as Record<SampleId, Settings>;
+      const settings = Object.fromEntries(SINGLES.map((id) => [id, settingsOf(id)])) as Record<SampleId, Settings>;
       const row = (index: number) => (texts: (typeof HELP_TEXTS)[Language]) => texts.start.experiments.rows[index]!.join();
       expect(settings['idle-1']).toEqual(STANDARD);
 
@@ -500,7 +502,7 @@ describe('README と LICENSE（REL-02、UI-07）', () => {
     for (const language of BOTH) {
       const text = read(language).replaceAll('src/samples/', '');
       const rows = text.split('\n').filter((line) => /^\| (?!実験 |Experiment )/.test(line));
-      expect(rows.map((line) => line.split(' | ')[0]!.slice(2))).toEqual(SAMPLE_IDS.map((id) => TEXTS[language].samples[id]));
+      expect(rows.map((line) => line.split(' | ')[0]!.slice(2))).toEqual(SINGLES.map((id) => TEXTS[language].samples[id]));
       const names = [...text.matchAll(language === 'ja' ? /「([^」]+)」|`([A-Z][^`]*)`/g : /`([A-Z][^`]*)`/g)].map(([, first, second]) => (first ?? second)!);
       expect(names.length).toBeGreaterThan(6);
       expect(names.filter((name) => !NAMES[language].has(name))).toEqual([]);
@@ -512,14 +514,14 @@ describe('README と LICENSE（REL-02、UI-07）', () => {
     const tableOf = (language: Language): readonly string[] => read(language).split('\n').filter((line) => /^## .*(?:実験|experiments)|^\| (?!---)/.test(line));
     const nth = compressionOf(playerOf('light-flywheel-1'));
     expect([nth, compressionOf(playerOf('kick-start-1', { rpm: 500 }))]).toEqual([1, 1]);
-    expect(settingsOf(sampleEngine('light-flywheel-1').definition).inertia * 10).toBeCloseTo(STANDARD.inertia, 9);
+    expect(settingsOf('light-flywheel-1').inertia * 10).toBeCloseTo(STANDARD.inertia, 9);
     expect(untilTurned(playerOf('light-flywheel-1')).fired).toBe(false);
-    const { first, second } = shakeOrders(playerOf('balancer-1').engine, settingsOf(sampleEngine('balancer-1').definition).rpm).balanced;
+    const { first, second } = shakeOrders(playerOf('balancer-1').engine, settingsOf('balancer-1').rpm).balanced;
     expect([Math.round(first.vertical), Math.round(first.horizontal), second.vertical > 100]).toEqual([0, 0, true]);
     const others = CYCLE / 180 - 1;
-    const count = NUMBERS[SAMPLE_IDS.length]!;
+    const count = NUMBERS[SINGLES.length]!;
     const words: Readonly<Record<Language, readonly string[]>> = {
-      ja: [`## ${SAMPLE_IDS.length} つの実験`, `膨張行程だけ。残りの ${others} つの行程`, '慣性が 10 分の 1 だと、点火の前に、圧縮の途中で押し返される', `${nth} 回目の圧縮を越えられるか`, '一次の揺れが消え、二次の揺れが残る'],
+      ja: [`## ${SINGLES.length} つの実験`, `膨張行程だけ。残りの ${others} つの行程`, '慣性が 10 分の 1 だと、点火の前に、圧縮の途中で押し返される', `${nth} 回目の圧縮を越えられるか`, '一次の揺れが消え、二次の揺れが残る'],
       en: [`## ${count[0]!.toUpperCase()}${count.slice(1)} experiments`, `only in the expansion stroke. The other ${NUMBERS[others]} run`, 'one tenth of the flywheel inertia, the crank is pushed back during compression, before the spark', `get over the ${ORDINALS[nth]} compression?`, 'cancels the first-order shaking. The second order remains'],
     };
     for (const language of BOTH) for (const [index, word] of words[language].entries()) expect(tableOf(language).filter((line) => line.includes(word)), `${language} ${index}`).toHaveLength(1);
@@ -527,8 +529,8 @@ describe('README と LICENSE（REL-02、UI-07）', () => {
 
   it('書いた数は、決まりと同じ', () => {
     const limit = DEFAULT_HISTORY_LIMIT.toLocaleString('en-US');
-    for (const word of ['次の 15° の目盛り', '行程の初めと終わりを比べると', 'コピーしたときに 1 つ前の記録があれば、それも入るので、`Step Back` で 1 つ戻れます', `${FIGURES.length} つの図`, `${limit} 件`, `${SLOWNESSES[0]} 分の 1 から ${SLOWNESSES.at(-1)} 分の 1`]) expect(read('ja')).toContain(word);
-    for (const word of ['the next 15° mark', 'From the start to the end of a stroke', 'If there is an earlier record when you copy it, the link includes the one just before, so you can press `Step Back` once', `${NUMBERS[FIGURES.length]} figures`, `last ${limit} records`, `1/${SLOWNESSES[0]} to 1/${SLOWNESSES.at(-1)}`]) expect(read('en')).toContain(word);
+    for (const word of ['次の 15° の目盛り', '行程の初めと終わりを比べると', 'コピーしたときに 1 つ前の記録があれば、それも入るので、`Step Back` で 1 つ戻れます', `${figuresFor(1).length} つの図`, `${limit} 件`, `${SLOWNESSES[0]} 分の 1 から ${SLOWNESSES.at(-1)} 分の 1`]) expect(read('ja')).toContain(word);
+    for (const word of ['the next 15° mark', 'From the start to the end of a stroke', 'If there is an earlier record when you copy it, the link includes the one just before, so you can press `Step Back` once', `${NUMBERS[figuresFor(1).length]} figures`, `last ${limit} records`, `1/${SLOWNESSES[0]} to 1/${SLOWNESSES.at(-1)}`]) expect(read('en')).toContain(word);
     const { engines, license } = JSON.parse(readFileSync(place('package.json'), 'utf8')) as { engines: { node: string }; license: string };
     expect([engines.node, license]).toEqual(['^22.12.0 || ^24.0.0 || >=26.0.0', 'MIT']);
     expect(read('ja')).toContain('Node.js 22.12 以上（23 と 25 を除く）');

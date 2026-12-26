@@ -75,7 +75,8 @@ export interface Player {
   pause(): void;
   step(): void;
   stepBack(): void;
-  nextStroke(): void;
+  /** 気筒 `cylinder`（0 から数える）の、次の上死点か下死点、または速さが 0 になるまで進める（STP-11） */
+  nextStroke(cylinder?: number): void;
   /** 720° × `cycles` ぶん、途中を見せずに進める（UI-02） */
   skip(cycles: number): void;
   /** 残っている記録へ移る。範囲の外なら、いちばん近いところへ */
@@ -333,10 +334,10 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       const { cause, position } = session.current;
       if (session.stepBack()) show(cause.type === 'section' ? legsFrom(session.current.state, position, () => STEP_SECONDS, true) : []);
     },
-    nextStroke() {
+    nextStroke(cylinder) {
       if (!begin()) return;
       const first = session.current.position;
-      halt = session.nextStroke();
+      halt = session.nextStroke(cylinder);
       const sections: { readonly from: State; readonly position: number; readonly size: number }[] = [];
       // 履歴の上限で、始めたところの記録が消えていることがある
       const start = Math.max(first, session.oldest);

@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { inspect, shake, shakeOrders } from '../../src/engine';
-import { SAMPLE_IDS, type SampleId, sampleEngine } from '../../src/samples';
+import { SAMPLE_IDS, type SampleId } from '../../src/samples';
+import { sampleEngine, STANDARD } from '../../src/share/experiment';
 import { LANGUAGES, type Language, TEXTS } from '../../src/text';
 import { createComparer } from '../../src/ui/model/compare';
 import { createPlayer, type Player } from '../../src/ui/model/player';
@@ -40,6 +41,9 @@ describe('標準と違う値（UI-08）', () => {
       'kick-start-1': '標準と違う値: 始め方 キックから（標準 回転中から） 戻して始めから初めの回転数 700 rpm（標準 1,000） 戻して始めから絞り 100%（標準 12.4%） 戻す',
       'early-spark-1': '標準と違う値: 始め方 キックから（標準 回転中から） 戻して始めから初めの回転数 700 rpm（標準 1,000） 戻して始めから絞り 100%（標準 12.4%） 戻す進角 40°（標準 10°） 戻す',
       'balancer-1': '標準と違う値: バランサー軸 50%（標準 0%） 戻して始めから初めの回転数 3,000 rpm（標準 1,000） 戻して始めから絞り 47%（標準 12.4%） 戻す',
+      'twin-1': '標準と違う値: 気筒の並び 直列 2 気筒（360°）（標準 1 気筒） 戻して始めから',
+      'four-1': '標準と違う値: 気筒の並び 直列 4 気筒（標準 1 気筒） 戻して始めから',
+      'six-1': '標準と違う値: 気筒の並び 直列 6 気筒（標準 1 気筒） 戻して始めから',
     });
   });
 
@@ -293,7 +297,7 @@ describe('前と後（UI-08、5.11）', () => {
   });
 
   it('古い記録が捨てられていれば、残っている記録では、と断る', () => {
-    const { outcome } = createComparer(skipped('idle-1', 1));
+    const { outcome } = createComparer(skipped('idle-1', 1), STANDARD);
     render(<ComparePanel before={{ ...outcome, isCut: true }} comparer={{ outcome }} text={TEXTS.ja} />);
     const row = screen.getByRole('row', { name: /^速さが 0 になったか/ });
     expect([...row.children].slice(1).map(({ textContent }) => textContent)).toEqual(['残っている記録では、なっていない', 'なっていない']);
@@ -334,7 +338,7 @@ describe('振動（UI-09・PHY-08、5.7・5.10）', () => {
     const lengths: number[] = [];
     for (let position = player.latest - 48; position <= player.latest; position += 1) {
       const { state } = player.recordAt(position);
-      const { container, unmount } = render(<Cutaway engine={player.engine} shown={{ state, events: [], position, elapsed: null }} size={{ width: 600, height: 600 }} isSmall={false} strongest={strongest} text={TEXTS.ja} />);
+      const { container, unmount } = render(<Cutaway engine={player.engine} shown={{ state, events: [], position, elapsed: null }} cylinder={0} size={{ width: 600, height: 600 }} isSmall={false} strongest={strongest} text={TEXTS.ja} />);
       const { vertical, horizontal } = shake(player.engine, state);
       const [x, y] = tipOf(container)!;
       // 図では、下が正
@@ -370,7 +374,7 @@ describe('振動（UI-09・PHY-08、5.7・5.10）', () => {
     for (const language of Object.keys(LANGUAGES) as Language[]) {
       for (const [width, height] of [[288, 193], [342, 711], [840, 423]] as const) {
         const player = createPlayer(engine);
-        const { container, unmount } = render(<Cutaway engine={engine} shown={player.shown} size={{ width, height }} isSmall={false} strongest={0} text={TEXTS[language]} />);
+        const { container, unmount } = render(<Cutaway engine={engine} shown={player.shown} cylinder={0} size={{ width, height }} isSmall={false} strongest={0} text={TEXTS[language]} />);
         const left = Number(container.querySelector('svg')!.getAttribute('viewBox')!.split(' ')[0]);
         const size = container.querySelector('[data-part="shake-size"]')!;
         const font = Number(size.closest('[font-size]')!.getAttribute('font-size'));

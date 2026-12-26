@@ -1,17 +1,15 @@
 import { type Engine, initialState, type Opening, restoreState, type State } from '../engine';
-import { isSampleId, type SampleId, sampleEngine } from '../samples';
-import { buildEngine, differing, SETTING_KEYS, type SettingKey, type Settings, settingsOf } from './experiment';
-import { FIGURES, FIRST_LOOK, type Look, TABS, WAVES } from './look';
+import { isSampleId } from '../samples';
+import { type Build, buildEngine, differing, SETTING_KEYS, type SettingKey, type Settings, settingsOf } from './experiment';
+import { isLayoutId } from './layout';
+import { FIGURES, figuresFor, FIRST_LOOK, type Look, TABS, WAVES } from './look';
 
 // 共有 URL の `#` の後ろ（docs/architecture.md 5.12、SHR-01〜04）。
 //
 // 同じ記録と見え方からは、いつも同じ文字ができる。読むときは、他人が作ったものとして検査する。
 
 /** URL で開くもの。 */
-export interface Shared {
-  readonly sample: SampleId;
-  /** 見本に、組み替えた値を当てはめたエンジン */
-  readonly engine: Engine;
+export interface Shared extends Build {
   /** いまの状態と、直前の記録の状態 */
   readonly opening: Opening;
   readonly look: Look;
@@ -78,6 +76,7 @@ function readState(text: string): State | null {
 
 function readSetting(key: SettingKey, text: string): Settings[SettingKey] | null {
   if (key === 'from') return text === 'running' || text === 'kick' ? text : null;
+  if (key === 'layout') return isLayoutId(text) ? text : null;
   return key === 'spark' ? readBoolean(text) : readNumber(text);
 }
 const isSettingKey = (name: string): name is SettingKey => (SETTING_KEYS as readonly string[]).includes(name);
@@ -101,17 +100,20 @@ function readChoice<T extends string>(text: string | undefined, choices: readonl
   return text === undefined ? first : (others.find((each) => each === text) ?? null);
 }
 
+/** まだ URL にできないエンジンか。2 気筒以上の書き方は、設計書 6.10 の 4 で足す */
+const isUnready = ({ chambers }: Engine): boolean => chambers.length > 1;
+
 /** `#` の後ろに書く文字を作る。読んだときに断られる状態（時刻が大きすぎるときなど）なら null。 */
-export function encodeShare({ sample, engine, opening: { state, before }, look }: Shared): string | null {
+export function encodeShare({ sample, settings, engine, opening: { state, before }, look }: Shared): string | null {
+  if (isUnready(engine)) return null;
   if ([state, before].some((each) => each !== undefined && restoreState(engine, each) === null)) return null;
-  const settings = settingsOf(engine.definition);
   const now = writeState(state);
   const isStart = before === undefined && now === writeState(initialState(engine));
   /** 省けるものは空 */
   const values: Readonly<Record<Key, string>> = {
     v: VERSION,
     e: sample,
-    set: differing(settingsOf(sampleEngine(sample).definition), settings).map((key) => `${key}:${write(settings[key])}`).join(),
+    set: differing(settingsOf(sample), settings).map((key) => `${key}:${write(settings[key])}`).join(),
     now: isStart ? '' : now,
     last: before === undefined ? '' : writeState(before),
     fig: look.figure === FIRST_LOOK.figure ? '' : look.figure,
@@ -141,7 +143,7 @@ export function decodeShare(text: string): ShareResult {
   const sample = values.get('e');
   if (sample === undefined) return no('unreadable');
   if (!isSampleId(sample)) return no('unknown-sample');
-  const usual = settingsOf(sampleEngine(sample).definition);
+  const usual = settingsOf(sample);
   const set = values.get('set');
   const settings = set === undefined ? usual : readSettings(set, usual);
   if (settings === null) return no('unreadable');
@@ -149,6 +151,7 @@ export function decodeShare(text: string): ShareResult {
   const built = buildEngine(sample, settings);
   if (!built.ok) return no('out-of-range');
   const { engine } = built;
+  if (isUnready(engine)) return no('unknown-sample');
 
   const start = initialState(engine);
   const [now, last] = [values.get('now'), values.get('last')];
@@ -161,6 +164,6 @@ export function decodeShare(text: string): ShareResult {
   if (state === null || before === null) return no('impossible');
 
   const [figure, wave, tab] = [readChoice(values.get('fig'), FIGURES), readChoice(values.get('wave'), WAVES), readChoice(values.get('tab'), TABS)];
-  if (figure === null || wave === null || tab === null) return no('unreadable');
-  return { ok: true, shared: { sample, engine, opening: { state, before }, look: { figure, wave, tab } } };
+  if (figure === null || wave === null || tab === null || !figuresFor(engine.chambers.length).includes(figure)) return no('unreadable');
+  return { ok: true, shared: { sample, settings, engine, opening: { state, before }, look: { ...FIRST_LOOK, figure, wave, tab } } };
 }

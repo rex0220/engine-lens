@@ -40,6 +40,9 @@
   --color-spark: #f8f8f2;
   --color-shake: #ff79c6; /* 台を揺らす力 */
 
+  /* 波形に重ねる、選んだ気筒の線 */
+  --color-own: #7aa2ff;
+
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 }
 

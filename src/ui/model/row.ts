@@ -1,0 +1,100 @@
+import { type Chamber, crankAngle, CYCLE, cylinderAngle, type Engine, inspect, sparkAngle, type State, type Stroke, strokeAt } from '../../engine';
+import { type Body, type Pose, poseOf } from './cutaway';
+
+// 並びの図の、値と場所（docs/architecture.md 6.5、UI-12）。上に、横から見た全気筒、下に、クランクの角度で 720° の一覧を置く。
+// ピストンとピンの高さは、断面図と同じ計算の値。気筒の間隔は、模式。
+
+/** 1 つの気筒の、いまのようす。 */
+export interface Member {
+  readonly stroke: Stroke;
+  readonly burning: boolean;
+  readonly pose: Pose;
+  /** 点火するクランクの角度（度）。点火を切ってあれば null */
+  readonly spark: number | null;
+}
+export function membersOf(engine: Engine, state: State): readonly Member[] {
+  return engine.chambers.map(({ delay }, i) => {
+    const { stroke, burning } = inspect(engine, state, i);
+    return { stroke, burning, pose: poseOf(engine, state, i), spark: state.controls.spark ? crankAngle(sparkAngle(state.controls), delay) : null };
+  });
+}
+
+/** 一覧の 1 行を、行程ごとに分けたもの。クランクの角度（度）。0° をまたぐ行程は、2 つに分かれる */
+export interface Bar {
+  readonly stroke: Stroke;
+  readonly from: number;
+  readonly to: number;
+}
+export function barsOf({ delay }: Pick<Chamber, 'delay'>): readonly Bar[] {
+  // クランクの 0° から 180° ごとに区切ると、行程の途中から始まることがある。行程の替わるところで区切る
+  const first = delay % 180;
+  const edges = [0, ...Array.from({ length: 4 }, (_, i) => first + i * 180), CYCLE].filter((edge, i, all) => edge !== all[i - 1]);
+  return edges.slice(0, -1).map((from, i) => ({ stroke: strokeAt(cylinderAngle(from, delay)), from, to: edges[i + 1] ?? CYCLE }));
+}
+
+/** 目盛りの文字の大きさ（ピクセル）。chart.tsx の FONT と同じ */
+const FONT = 12;
+/** クランクの中心から、下の端まで（断面図の mm） */
+const BELOW = 46;
+/** 気筒と気筒の間隔（mm）。広いところでは広げる */
+const PITCH = { least: 84, most: 120 } as const;
+/** 一覧の 1 行の高さ（ピクセル） */
+const ROW = { least: 12, most: 26 } as const;
+/** これより低ければ、行程の名前と軸の名前を省く（ピクセル） */
+const LOW = 220;
+
+/** 一覧の場所（ピクセル）。 */
+export interface Chart {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly rowHeight: number;
+  /** 軸に名前を書くか */
+  readonly hasTitle: boolean;
+}
+/** 図の中の場所（ピクセル）。 */
+export interface RowPlan {
+  /** 断面図の 1 mm が、何ピクセルか */
+  readonly scale: number;
+  readonly pitch: number;
+  /** 気筒の名前を書く所の上の端と、行の数。1 行なら番号だけ */
+  readonly top: number;
+  readonly lines: 1 | 2;
+  /** クランクの中心の高さと、図の下の端 */
+  readonly axis: number;
+  readonly bottom: number;
+  /** 気筒の真ん中の横の場所。1 番から順 */
+  readonly centers: readonly number[];
+  readonly chart: Chart | null;
+}
+
+/** 名前を書く所の高さ（ピクセル） */
+const labelHeight = (lines: number): number => lines * (FONT + 3) + 3;
+
+/** 図の大きさから、場所を決める。`isSmall` なら、一覧と行程の名前を省く。動いている間も、組み替えても、同じ大きさなら変わらない。 */
+export function rowPlan({ chambers }: Engine, { highest }: Body, { width, height }: { readonly width: number; readonly height: number }, isSmall: boolean): RowPlan {
+  const count = chambers.length;
+  const isLow = height < LOW;
+  const lines = isSmall || isLow ? 1 : 2;
+  const footer = isLow ? FONT + 7 : 2 * FONT + 8;
+  const rowHeight = Math.min(Math.max((height * 0.42 - footer) / count, ROW.least), ROW.most);
+  const chartHeight = isSmall ? 0 : count * rowHeight + footer;
+  const room = height - chartHeight - (isSmall ? 0 : 6);
+
+  const label = labelHeight(lines);
+  const tall = BELOW - highest; // 天井からクランクの下まで（mm）
+  const scale = Math.max(Math.min((room - label) / tall, width / (count * PITCH.least)), 0.01);
+  const pitch = Math.min(width / count, PITCH.most * scale);
+  const top = Math.max((room - label - tall * scale) / 2, 0);
+  const axis = top + label - highest * scale;
+  return {
+    scale,
+    pitch,
+    top,
+    lines,
+    axis,
+    bottom: axis + BELOW * scale,
+    centers: chambers.map((_, i) => width / 2 + (i - (count - 1) / 2) * pitch),
+    chart: isSmall ? null : { left: 22, right: width - 10, top: height - chartHeight, rowHeight, hasTitle: !isLow },
+  };
+}

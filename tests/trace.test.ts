@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type Engine, initialState, inspect, type Point, shake, type State, trace, type Trace } from '../src/engine';
 import { advance, type StepLimits } from '../src/engine/section';
+import { crankAngle } from '../src/engine/cylinders';
 import { changed, engineOf, isDeepFrozen, type Json, run, sample, SAMPLE_IDS, totalAngle, withState } from './helpers';
 
 /** 始めから、進めなくなるまで（多くても `most` 区間）の、各区間の途中の値。 */
@@ -53,7 +54,8 @@ describe('1 区間の途中の値（UI-05、AD-20）', () => {
         const before = points[index - 1];
         if (before === undefined) return;
         const gap = direction * (totalAngle(state) - totalAngle(before.state));
-        const isPlain = index < points.length - 1 && !events.some(({ angle }) => angle === state.angle);
+        // できごとの角度は、その気筒のもの。クランクの角度に直すと、100 万分の 1° の格子に乗る（AD-14）
+        const isPlain = index < points.length - 1 && !events.some(({ angle, cylinder }) => Math.abs((cylinder === null ? angle : crankAngle(angle, engine.chambers[cylinder]!.delay)) - state.angle) < 1e-6);
         if (!(at > before.elapsed && gap > (isPlain ? 1 - 1e-9 : 0) && gap < 1.6 && state.time >= before.state.time)) throw new Error(JSON.stringify([before, points[index]]));
       });
       expect(points.length).toBeLessThan(25);

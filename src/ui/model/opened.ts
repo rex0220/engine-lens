@@ -1,5 +1,5 @@
-import { type SampleId, sampleEngine } from '../../samples';
 import { decodeShare, encodeShare, type ShareProblem } from '../../share';
+import { build, type Build } from '../../share/experiment';
 import { FIRST_LOOK, type Look } from '../../share/look';
 import { createPlayer, type Player } from './player';
 
@@ -17,28 +17,30 @@ export type Notice =
   | { readonly kind: 'manual'; readonly address: string };
 
 /** 開いた実験と見え方。 */
-export interface Opened {
-  readonly sample: SampleId;
+export interface Opened extends Omit<Build, 'engine'> {
   readonly player: Player;
   readonly look: Look;
   readonly notice: Notice | null;
 }
 
 /** 何も書かれていない URL で開く画面。標準のアイドルの初め。 */
-export const openStart = (notice: Notice | null = null): Opened => ({ sample: 'idle-1', player: createPlayer(sampleEngine('idle-1')), look: FIRST_LOOK, notice });
+export function openStart(notice: Notice | null = null): Opened {
+  const { sample, settings, engine } = build('idle-1');
+  return { sample, settings, player: createPlayer(engine), look: FIRST_LOOK, notice };
+}
 
 /** `#` の後ろの文字を開く。だめなら、その理由。 */
 export function openText(text: string): Opened | ShareProblem {
   const result = decodeShare(text);
   if (!result.ok) return result.problem;
-  const { sample, engine, opening, look } = result.shared;
+  const { sample, settings, engine, opening, look } = result.shared;
   const player = createPlayer(engine, { opening });
-  return { sample, player, look, notice: player.droppedBefore ? { kind: 'dropped' } : null };
+  return { sample, settings, player, look, notice: player.droppedBefore ? { kind: 'dropped' } : null };
 }
 
 /** いまの記録と見え方を、`#` の後ろに書く文字にする。できなければ null。 */
-export function textOf(sample: SampleId, player: Player, look: Look): string | null {
+export function textOf({ sample, settings, player, look }: Omit<Opened, 'notice'>): string | null {
   const { engine, record, oldest } = player;
   const before = record.position > oldest ? player.recordAt(record.position - 1).state : undefined;
-  return encodeShare({ sample, engine, opening: { state: record.state, before }, look });
+  return encodeShare({ sample, settings, engine, opening: { state: record.state, before }, look });
 }

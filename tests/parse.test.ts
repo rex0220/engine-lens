@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { initialState, parseEngine } from '../src/engine';
-import { arranged, changed, engineOf, isDeepFrozen, type Json, LAYOUT_NAMES, LAYOUTS, MULTI, problems, sample, SAMPLE_IDS } from './helpers';
+import { LAYOUT_IDS, LAYOUTS } from '../src/share/layout';
+import { arranged, changed, engineOf, isDeepFrozen, type Json, MULTI, problems, sample, SAMPLE_IDS } from './helpers';
 
 const broken = (change: (json: Json) => void): string[] => problems(changed('idle-1', change));
 /** "a.b[0].c" の場所の値を書き換える。 */
@@ -172,7 +173,7 @@ describe('気筒の一覧と「未対応」（DEF-04・DEF-08）', () => {
     expect(broken(second({ delay: 720 }))).toEqual(['error cylinders[1].delay']);
   });
 
-  it.each(LAYOUT_NAMES)('並び %s は動かせる（DEF-09）。気筒の名前は、違ってよい', (name) => {
+  it.each(LAYOUT_IDS)('並び %s は動かせる（DEF-09）。気筒の名前は、違ってよい', (name) => {
     expect(problems(arranged(name))).toEqual([]);
     const { delays } = LAYOUTS[name];
     const engine = engineOf(arranged(name));

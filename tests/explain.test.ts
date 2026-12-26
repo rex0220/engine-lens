@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { type Engine, inspect, type State } from '../src/engine';
 import { explain, explainRun, type Passage, type Story, type Topic, type Way } from '../src/explain';
 import { wayOf } from '../src/explain/way';
-import { type SampleId, sampleEngine } from '../src/samples';
+import { type SampleId } from '../src/samples';
+import { sampleEngine } from '../src/share/experiment';
 import { tellStory, TEXTS } from '../src/text';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent, type Recent } from '../src/ui/model/recent';
-import { changed, engineOf, move, SAMPLE_IDS, withState } from './helpers';
+import { changed, engineOf, move, SINGLES, withState } from './helpers';
 
 const steps = (player: Player, count: number): Player => {
   for (let i = 0; i < count; i += 1) player.step();
@@ -474,7 +475,7 @@ describe('話題の選び方（UI-04）', () => {
     expect(kinds(explain(engine, { record, before: null, sections: sectionsOf(player), halt: 'stopped' }))[0]).toBe('pressure');
   });
 
-  it.each(SAMPLE_IDS)('%s: 話題は 1〜3 つで、できごとは、見出しか話題か、できごとの行に、必ず 1 回だけ出る', (id) => {
+  it.each(SINGLES)('%s: 話題は 1〜3 つで、できごとは、見出しか話題か、できごとの行に、必ず 1 回だけ出る', (id) => {
     const player = started(id);
     for (let i = 0; i < 150 && player.halt === null; i += 1) {
       player.step();

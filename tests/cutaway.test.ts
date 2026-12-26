@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { type Engine, initialState, inspect, type State } from '../src/engine';
-import { sampleEngine } from '../src/samples';
+import { SAMPLES } from '../src/samples';
+import { sampleEngine } from '../src/share/experiment';
 import { bodyOf, LIFT, LOWEST_RATIO, poseOf, polar } from '../src/ui/model/cutaway';
-import { changed, engineOf, type Json, problems, sample, SAMPLE_IDS, withState } from './helpers';
+import { changed, engineOf, type Json, problems, SAMPLE_IDS, withState } from './helpers';
 
 const idle = sampleEngine('idle-1');
 const at = (engine: Engine, angle: number): State => withState(initialState(engine), { angle });
@@ -89,7 +90,7 @@ describe('断面図の形（UI-03、5.7）', () => {
   });
 
   it('模式の厚みを合わせた内径 70 mm・行程 65 mm・コンロッド 120 mm は、見本のすべてで同じ', () => {
-    for (const id of SAMPLE_IDS) expect(sample(id).cylinders[0]).toMatchObject({ bore: 70, stroke: 65, rod: 120 });
+    for (const id of SAMPLE_IDS) expect(SAMPLES[id].definition.cylinders[0]).toMatchObject({ bore: 70, stroke: 65, rod: 120 });
   });
 
   it('角度は、上を 0° とし、正転（右回り）の向きに増える', () => {

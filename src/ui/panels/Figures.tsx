@@ -3,11 +3,12 @@ import type { Text } from '../../text';
 import { pressure, UNITS } from '../../text/format';
 import { type PlayerHandle, useShown } from '../hooks/use-player';
 import { useSize } from '../hooks/use-size';
-import { type Figure, FIGURES, type Look, type Wave, WAVES } from '../../share/look';
+import { type Figure, figuresFor, type Look, type Wave, WAVES } from '../../share/look';
 import { Segments } from './Button';
 import { Cutaway, GAS, gasName } from './Cutaway';
 import { Panel } from './Panel';
 import { PvChart } from './PvChart';
+import { RowFigure } from './RowFigure';
 import { WaveChart } from './WaveChart';
 
 /** 大きさがまだ分からないときの、仮の大きさ（ピクセル） */
@@ -16,18 +17,20 @@ const ASSUMED = { width: 480, height: 360 } as const;
 interface FiguresProps {
   readonly handle: PlayerHandle;
   readonly look: Look;
+  readonly onLook: (changes: Partial<Look>) => void;
   readonly text: Text;
 }
 
 /** 図 1 つ。描画のたびに、これだけを描き直す。 */
-function Drawing({ figure, handle, look: { wave, tab }, isSmall, text }: FiguresProps & { readonly figure: Figure; readonly isSmall: boolean }) {
+function Drawing({ figure, handle, look: { wave, tab, cylinder }, onLook, isSmall, text }: FiguresProps & { readonly figure: Figure; readonly isSmall: boolean }) {
   const shown = useShown(handle);
   const [measured, measure] = useSize();
   const size = measured ?? ASSUMED;
-  const common = { engine: handle.player.engine, shown, size, isSmall, text };
+  const common = { engine: handle.player.engine, shown, cylinder, size, isSmall, text };
   const draw = () => {
     if (size.width === 0 || size.height === 0) return null; // 狭い窓では、小さい図を出さない
-    const span = handle.recent.at(shown.position);
+    if (figure === 'row') return <RowFigure {...common} layout={handle.settings.layout} onChoose={(chosen) => onLook({ cylinder: chosen })} />;
+    const span = handle.recent.at(shown.position, cylinder);
     if (figure === 'section') {
       const strongest = tab === 'vibration' ? Math.max(0, ...[...span.far, ...span.near].map(({ strongestShake }) => strongestShake)) : null;
       return <Cutaway {...common} strongest={strongest} />;
@@ -42,9 +45,11 @@ function Drawing({ figure, handle, look: { wave, tab }, isSmall, text }: Figures
 }
 
 /** 図の下の説明。線の濃さと、色の読み方。 */
-function Caption({ figure, wave, text }: { readonly figure: Figure; readonly wave: Wave; readonly text: Text }) {
-  if (figure === 'section') return text.cutaway.note;
-  if (figure === 'wave') return `${text.wave.note}${wave === 'torque' ? text.wave.torqueNote : ''}`;
+function Caption({ look: { figure, wave, cylinder }, isMulti, text }: { readonly look: Look; readonly isMulti: boolean; readonly text: Text }) {
+  const extra = (note: string): string => (isMulti ? `${text.gap}${note}` : '');
+  if (figure === 'section') return `${text.cutaway.note}${extra(text.cutaway.enlarged)}`;
+  if (figure === 'wave') return `${text.wave.note}${wave === 'torque' ? `${text.wave.torqueNote}${extra(text.wave.cylinderNote(cylinder + 1))}` : ''}`;
+  if (figure === 'row') return text.row.note;
   return (
     <>
       {Object.entries(GAS).map(([stroke, color]) => (
@@ -62,17 +67,25 @@ function Caption({ figure, wave, text }: { readonly figure: Figure; readonly wav
   );
 }
 
-/** 大きい図の欄。どの図を大きく見るかと、波形の縦軸を選ぶ（UI-01）。 */
-export function FigurePanel({ handle, look, onLook, text }: FiguresProps & { readonly onLook: (changes: Partial<Look>) => void }) {
-  const { figure, wave } = look;
-  const { figures: t, wave: w } = text;
+/** 大きい図の欄。どの図を大きく見るかと、見る気筒と、波形の縦軸を選ぶ（UI-01・UI-11）。 */
+export function FigurePanel({ handle, look, onLook, text }: FiguresProps) {
+  const { figure, wave, cylinder } = look;
+  const { figures: t, wave: w, cylinder: c } = text;
+  const { chambers } = handle.player.engine;
+  const isMulti = chambers.length > 1;
   return (
     <Panel
       title={t.names[figure]}
       area="figure"
       tools={
         <>
-          <Segments label={t.title} current={figure} choices={FIGURES.map((key) => ({ key, label: t.names[key] }))} onChoose={(key) => onLook({ figure: key })} isCompact />
+          <Segments label={t.title} current={figure} choices={figuresFor(chambers.length).map((key) => ({ key, label: t.names[key] }))} onChoose={(key) => onLook({ figure: key })} isCompact />
+          {isMulti ? (
+            <div className="flex items-center gap-1 text-[0.8125rem] text-muted">
+              <span aria-hidden="true">{c.title}</span>
+              <Segments label={c.title} current={cylinder} choices={chambers.map((_, key) => ({ key, label: String(key + 1), name: c.name(key + 1) }))} onChoose={(key) => onLook({ cylinder: key })} isCompact />
+            </div>
+          ) : null}
           {figure === 'wave' ? (
             <select
               aria-label={w.quantity}
@@ -91,31 +104,33 @@ export function FigurePanel({ handle, look, onLook, text }: FiguresProps & { rea
       }
     >
       <div className="flex h-full flex-col">
-        <Drawing key={figure} figure={figure} handle={handle} look={look} isSmall={false} text={text} />
+        <Drawing key={figure} figure={figure} handle={handle} look={look} onLook={onLook} isSmall={false} text={text} />
         <p className="text-xs text-muted">
-          <Caption figure={figure} wave={wave} text={text} />
+          <Caption look={look} isMulti={isMulti} text={text} />
         </p>
       </div>
     </Panel>
   );
 }
 
-/** 小さい図の欄。大きく見ていない 2 つを出す。 */
-export function MiniFigures({ handle, look, text }: FiguresProps) {
-  const { figure: chosen, wave } = look;
+/** 小さい図の欄。大きく見ていないものを出す。3 つあるとき、狭い窓では、終わりの 1 つを layout.css が隠す（6.5）。 */
+export function MiniFigures({ handle, look, onLook, text }: FiguresProps) {
+  const { figure: chosen, wave, cylinder } = look;
   const { names, named } = text.figures;
   const { engine, shown } = handle.player;
+  // どの図も選んだ気筒のもの。番号は、幅の狭い窓の英語では入らないので、上の「気筒」のボタンと、図の読み上げの名前に任せる
   const headings: Readonly<Record<Figure, string>> = {
-    section: named(names.section, gasName(engine, shown.state, text)),
+    section: named(names.section, gasName(engine, shown.state, text, cylinder)),
     wave: named(names.wave, text.wave.quantities[wave]),
+    row: names.row,
     pv: names.pv,
   };
   return (
     <div className="minis">
-      {FIGURES.filter((figure) => figure !== chosen).map((figure) => (
+      {figuresFor(engine.chambers.length).filter((figure) => figure !== chosen).map((figure) => (
         <Panel key={figure} title={names[figure]} heading={headings[figure]}>
           <div className="flex h-full flex-col">
-            <Drawing figure={figure} handle={handle} look={look} isSmall text={text} />
+            <Drawing figure={figure} handle={handle} look={look} onLook={onLook} isSmall text={text} />
           </div>
         </Panel>
       ))}

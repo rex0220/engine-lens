@@ -1,7 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { initialState, inspect } from '../../src/engine';
-import { SAMPLE_IDS, sampleEngine } from '../../src/samples';
+import { MODELS } from '../../src/samples';
+import { sampleEngine } from '../../src/share/experiment';
 import { TEXTS } from '../../src/text';
 import { createPlayer } from '../../src/ui/model/player';
 import { createRecent } from '../../src/ui/model/recent';
@@ -249,7 +250,7 @@ describe('大気圧より低い圧力から始まるとき（UI-05）', () => {
     const state = run(engine, initialState(engine), ({ angle }) => angle === 90).state;
     expect(inspect(engine, state).pressure).toBeLessThan(50_000);
     const size = { width: 480, height: 360 };
-    render(<PvChart engine={engine} shown={{ state, events: [], position: 0, elapsed: null }} span={{ near: [], far: [] }} size={size} isSmall={false} text={TEXTS.ja} />);
+    render(<PvChart engine={engine} shown={{ state, events: [], position: 0, elapsed: null }} cylinder={0} span={{ near: [], far: [] }} size={size} isSmall={false} text={TEXTS.ja} />);
     const ambient = Number(/M\S+ (\S+?)H/.exec(part('ambient', PV)!.getAttribute('d')!)![1]);
     expect([ambient > 20, ambient < here(PV)[1] - 50]).toEqual([true, true]);
   });
@@ -260,7 +261,7 @@ describe('低い図（UI-10）', () => {
     const player = createPlayer(sampleEngine('idle-1'));
     for (let count = 0; count < 60; count += 1) player.step();
     player.seek(60);
-    const common = { engine: player.engine, shown: player.shown, span: createRecent(player).at(60), size: { width, height }, isSmall: false, text: TEXTS.ja };
+    const common = { engine: player.engine, shown: player.shown, cylinder: 0, span: createRecent(player).at(60), size: { width, height }, isSmall: false, text: TEXTS.ja };
     render(<WaveChart {...common} wave="torque" />);
     render(<PvChart {...common} />);
     for (const name of [WAVE, PV]) {
@@ -287,7 +288,7 @@ describe('図の文字は、どの言語でも図の中に入る（UI-04・UI-10
     const text = TEXTS[language];
     const player = createPlayer(sampleEngine('idle-1'));
     for (const width of [246, 390, 900]) {
-      const { container, unmount } = render(<WaveChart engine={player.engine} shown={player.shown} span={createRecent(player).at(0)} wave="torque" size={{ width, height: 300 }} isSmall={false} text={text} />);
+      const { container, unmount } = render(<WaveChart engine={player.engine} shown={player.shown} cylinder={0} span={createRecent(player).at(0)} wave="torque" size={{ width, height: 300 }} isSmall={false} text={text} />);
       const texts = [...container.querySelectorAll('text')];
       const marks = texts.filter((each) => each.getAttribute('text-anchor') === 'end' && (Object.values(text.wave.marks) as string[]).includes(each.textContent));
       expect(marks.length).toBeGreaterThanOrEqual(3);
@@ -307,7 +308,7 @@ describe('図の文字は、どの言語でも図の中に入る（UI-04・UI-10
     for (let count = 0; count < 48; count += 1) {
       player.step();
       player.seek(player.shown.position);
-      const { container, unmount } = render(<Cutaway engine={player.engine} shown={player.shown} size={{ width, height }} isSmall={false} strongest={0} text={TEXTS.en} />);
+      const { container, unmount } = render(<Cutaway engine={player.engine} shown={player.shown} cylinder={0} size={{ width, height }} isSmall={false} strongest={0} text={TEXTS.en} />);
       const [left, , across] = container.querySelector('svg')!.getAttribute('viewBox')!.split(' ').map(Number) as [number, number, number];
       const name = container.querySelector('[data-part="gas-name"]')!;
       const font = Number(name.parentElement!.getAttribute('font-size'));
@@ -387,7 +388,8 @@ describe('値の欄（5.10）', () => {
 
 describe('値が壊れない（UI-05）', () => {
   const LOOKS = [['波形', 'torque'], ['波形', 'pressure'], ['波形', 'temperature'], ['波形', 'speed'], ['PV 線図', 'torque']] as const;
-  it.each(SAMPLE_IDS.flatMap((id) => LOOKS.map(([name, wave]) => [id, name, wave] as const)))('%s: %s（%s）を動かしても、NaN や無限大が出ない', (id, name, wave) => {
+  // 多気筒は、気筒と並びの図も替えながら、cylinders.test.tsx で見る
+  it.each(MODELS.single.flatMap((id) => LOOKS.map(([name, wave]) => [id, name, wave] as const)))('%s: %s（%s）を動かしても、NaN や無限大が出ない', (id, name, wave) => {
     show();
     choose(id);
     press('波形');

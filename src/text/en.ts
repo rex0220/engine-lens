@@ -47,7 +47,11 @@ export const en: Text = {
     'kick-start-1': 'Kick start',
     'early-spark-1': 'Spark too early',
     'balancer-1': 'Balancer shaft',
+    'twin-1': 'Inline twin',
+    'four-1': 'Inline four',
+    'six-1': 'Inline six',
   },
+  models: { single: 'Single cylinder', multi: 'Multiple cylinders' },
   share: {
     copy: 'Copy URL',
     copyNote: 'Copies a URL that opens this state with the same view.',
@@ -68,6 +72,7 @@ export const en: Text = {
   },
   strokes: { intake: 'Intake', compression: 'Compression', expansion: 'Expansion', exhaust: 'Exhaust' },
   burning: 'Burning',
+  cylinder: { title: 'Cylinder', name: (n) => `Cyl. ${n}`, detail: (n, detail) => `Cyl. ${n}, ${detail}` },
   controls: {
     title: 'Controls',
     run: '▶ Run',
@@ -197,7 +202,7 @@ export const en: Text = {
   },
   figures: {
     title: 'Large figure',
-    names: { section: 'Cutaway', wave: 'Waveform', pv: 'PV diagram' },
+    names: { section: 'Cutaway', wave: 'Waveform', row: 'All cylinders', pv: 'PV diagram' },
     named: (figure, detail) => `${figure}: ${detail}`,
   },
   wave: {
@@ -208,6 +213,13 @@ export const en: Text = {
     shortStrokes: { intake: 'Int.', compression: 'Comp.', expansion: 'Exp.', exhaust: 'Exh.' },
     note: 'Bold line: the last 720°. Faint line: the 720° before that. ',
     torqueNote: 'Green torque turns the crank forward. Red torque turns it backward.',
+    cylinderNote: (n) => `Thin blue line: the gas torque of cylinder ${n}.`,
+  },
+  row: {
+    axis: 'Crank angle',
+    shortStrokes: { intake: 'Int.', compression: 'Comp.', expansion: 'Exp.', exhaust: 'Exh.' },
+    note: 'Click a cylinder to select it. ▼ marks the spark, and a flame marks burning. Heights follow the calculation. The spacing is schematic.',
+    item: (n, stroke, isBurning, angle, spark) => `Cylinder ${n}: ${stroke}${isBurning ? ', burning' : ''}, cylinder angle ${angle}${spark === null ? '' : `, spark at crank angle ${spark}`}`,
   },
   pv: { atmosphere: 'Atmospheric pressure', note: 'Bold line: the last 720°. Faint line: the 720° before that.' },
   cutaway: {
@@ -220,9 +232,11 @@ export const en: Text = {
     still: 'Speed 0',
     stopped: 'Stopped',
     note: 'Lengths and motion follow the calculation. Thicknesses, valve motion, and the sizes of the flywheel and the weight are schematic.',
+    enlarged: 'The small cylinder is enlarged to the size of the single cylinder.',
   },
   settings: {
     names: {
+      layout: 'Cylinder layout',
       inertia: 'Flywheel inertia',
       ratio: 'Compression ratio',
       mass: 'Reciprocating mass',
@@ -235,6 +249,8 @@ export const en: Text = {
       advance: 'Spark advance',
       spark: 'Spark',
     },
+    total: (name) => `${name} (total)`,
+    layouts: { '1': 'Single', '2-360': 'Inline twin (360°)', '2-180': 'Inline twin (180°)', '4': 'Inline four', '6': 'Inline six' },
     from: { running: 'Running', kick: 'Kick' },
     fromChoices: { running: 'Running (top of intake)', kick: 'Kick (start of compression)' },
     spark: { on: 'on', off: 'off' },
@@ -256,6 +272,7 @@ export const en: Text = {
     pressure: 'Pressure',
     temperature: 'Temperature',
     torque: 'Net torque',
+    of: { angle: (n) => `Cyl. ${n} angle`, pressure: (n) => `Cyl. ${n} pressure`, temperature: (n) => `Cyl. ${n} temp.` },
     flywheel: 'Energy left',
     flywheelNote: 'The kinetic energy of all the moving parts, including the piston, as a percentage of its value at the start of this cycle',
   },
@@ -279,6 +296,7 @@ export const en: Text = {
   rebuild: {
     apply: 'Restart with these values',
     note: 'Nothing changes until you press this. The current controls carry over, and the current results stay under “Before/after”.',
+    singleOnly: 'single cylinder only',
     range: (min, max) => `${min} to ${max}`,
     wrong: (min, max) => `Enter a number from ${min} to ${max}`,
   },

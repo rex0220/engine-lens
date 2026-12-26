@@ -1,8 +1,10 @@
 import type { Controls, EventKind, FailureReason, Stroke } from '../engine';
 import type { Cost, Gain, Milestone, Passing } from '../explain';
-import type { SampleId } from '../samples';
+import type { Model, SampleId } from '../samples';
 import type { ShareProblem } from '../share';
 import type { SettingKey, Settings } from '../share/experiment';
+import type { LayoutId } from '../share/layout';
+import type { Figure } from '../share/look';
 import type { Quantity } from './format';
 import type { AccountWords, SectionWords, StrokeWords } from './story';
 
@@ -59,7 +61,12 @@ export const ja = {
     'kick-start-1': 'キックで始動',
     'early-spark-1': '早すぎる点火',
     'balancer-1': 'バランサーの有無',
+    'twin-1': '直列 2 気筒',
+    'four-1': '直列 4 気筒',
+    'six-1': '直列 6 気筒',
   } satisfies Record<SampleId, string>,
+  /** 実験を選ぶ欄の分け方 */
+  models: { single: '単気筒', multi: '多気筒' } satisfies Record<Model, string>,
   share: {
     copy: 'URL をコピー',
     copyNote: 'いまの状態を、図の見え方ごと開ける URL をコピーします。',
@@ -81,6 +88,8 @@ export const ja = {
   },
   strokes: STROKES,
   burning: '燃焼中',
+  /** 選んで見る気筒。`n` は 1 から数えた番号 */
+  cylinder: { title: '気筒', name: (n: number) => `${n} 番`, detail: (n: number, detail: string) => `${n} 番、${detail}` },
   controls: {
     title: '操作',
     run: '▶ Run',
@@ -208,7 +217,7 @@ export const ja = {
   },
   figures: {
     title: '大きく見る図',
-    names: { section: '断面図', wave: '波形', pv: 'PV 線図' },
+    names: { section: '断面図', wave: '波形', row: '並び', pv: 'PV 線図' } satisfies Record<Figure, string>,
     /** 小さい図の題に、いま見えているものを添える */
     named: (figure: string, detail: string) => `${figure}: ${detail}`,
   },
@@ -221,6 +230,17 @@ export const ja = {
     shortStrokes: STROKES,
     note: '濃い線は直近の 720°、薄い線はその前の 720°。',
     torqueNote: '緑は正転の向きに、赤は逆の向きに回すトルクです。',
+    /** 2 気筒以上のときに足す */
+    cylinderNote: (n: number) => `細い青の線は、${n} 番のガスのトルクです。`,
+  },
+  row: {
+    axis: 'クランクの角度',
+    /** 一覧の、幅の足りないところで使う行程の名前 */
+    shortStrokes: { intake: '吸', compression: '圧', expansion: '膨', exhaust: '排' } satisfies Record<Stroke, string>,
+    note: '気筒を押すと選べます。▼は点火、炎の印は燃焼中。高さは計算のとおりで、間隔は模式です。',
+    /** 読み上げの一覧。`spark` は、点火するクランクの角度。点火を切ってあれば null */
+    item: (n: number, stroke: string, isBurning: boolean, angle: string, spark: string | null) =>
+      `${n} 番: ${stroke}行程${isBurning ? '・燃焼中' : ''}、気筒の角度 ${angle}${spark === null ? '' : `、点火はクランクの ${spark}`}`,
   },
   pv: { atmosphere: '大気圧', note: '濃い線は直近の 720°、薄い線はその前の 720°。' },
   cutaway: {
@@ -233,10 +253,13 @@ export const ja = {
     still: '速さ 0',
     stopped: '停止',
     note: '長さと動きは計算のとおり。厚み、弁の動き、はずみ車とおもりの大きさは模式です。',
+    /** 2 気筒以上のときに足す */
+    enlarged: '小さい気筒を、1 気筒のときと同じ大きさに拡大しています。',
   },
   /** 画面で変えられる値（5.11） */
   settings: {
     names: {
+      layout: '気筒の並び',
       inertia: 'はずみ車の慣性',
       ratio: '圧縮比',
       mass: '往復する部品の質量',
@@ -249,6 +272,9 @@ export const ja = {
       advance: '進角',
       spark: '点火',
     } satisfies Record<SettingKey, string>,
+    /** 2 気筒以上の、往復する部品の質量 */
+    total: (name: string) => `${name}（合計）`,
+    layouts: { '1': '1 気筒', '2-360': '直列 2 気筒（360°）', '2-180': '直列 2 気筒（180°）', '4': '直列 4 気筒', '6': '直列 6 気筒' } satisfies Record<LayoutId, string>,
     from: { running: '回転中から', kick: 'キックから' } satisfies Record<Settings['from'], string>,
     /** 選ぶ欄に出す、くわしい書き方 */
     fromChoices: { running: '回転中から（吸気の上死点）', kick: 'キックから（圧縮の初め）' } satisfies Record<Settings['from'], string>,
@@ -273,6 +299,8 @@ export const ja = {
     pressure: '圧力',
     temperature: '温度',
     torque: '正味トルク',
+    /** 2 気筒以上のときの、選んだ気筒の値の名前 */
+    of: { angle: (n: number) => `${n} 番の角度`, pressure: (n: number) => `${n} 番の圧力`, temperature: (n: number) => `${n} 番の温度` },
     flywheel: 'はずみ車の残り',
     flywheelNote: 'いまの勢い（ピストンなども含む、動く部品の全体の運動エネルギー）が、このサイクルの初めの何 % か',
   },
@@ -297,6 +325,7 @@ export const ja = {
   rebuild: {
     apply: 'この値で、始めからやり直す',
     note: '押すまでは変わりません。いまの操作の値は引き継ぎ、いまの結果は「前と後」に残します。',
+    singleOnly: '1 気筒のときだけ',
     range: (min: string, max: string) => `${min}〜${max}`,
     wrong: (min: string, max: string) => `${min}〜${max} の数を書いてください`,
   },

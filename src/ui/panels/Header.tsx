@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { SAMPLE_IDS, type SampleId } from '../../samples';
+import { type Model, MODELS, type SampleId } from '../../samples';
 import { type Language, LANGUAGES, type Text } from '../../text';
 import { Segments } from './Button';
 import { HelpButton } from './HelpButton';
@@ -30,10 +30,14 @@ export function Header({ text, language, onLanguage, sample, onSample, children 
           onChange={({ target }) => onSample(target.value as SampleId)}
           className="min-w-0 rounded border border-line bg-raised px-1.5 py-0.5 text-sm font-semibold text-ink"
         >
-          {SAMPLE_IDS.map((id) => (
-            <option key={id} value={id}>
-              {text.samples[id]}
-            </option>
+          {(Object.keys(MODELS) as Model[]).map((model) => (
+            <optgroup key={model} label={text.models[model]}>
+              {MODELS[model].map((id) => (
+                <option key={id} value={id}>
+                  {text.samples[id]}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
       </label>

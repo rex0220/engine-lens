@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { EventKind } from '../src/engine';
 import type { Extent, Story, StrokeAccount, Topic, Way } from '../src/explain';
-import { sampleEngine } from '../src/samples';
+import { sampleEngine } from '../src/share/experiment';
 import { isLanguage, LANGUAGES, type Language, languageFor, tellStory, TEXTS } from '../src/text';
 import { createPlayer } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { SAMPLE_IDS } from './helpers';
+import { SINGLES } from './helpers';
 
 const BOTH = Object.keys(LANGUAGES) as Language[];
 /** 書いてはいけない言葉（UI-07）と、計算の誤りが文に出たもの */
@@ -155,7 +155,7 @@ describe('解説の文（UI-04・UI-07、GEN-04）', () => {
     expect(events).toBe('Events: spark at 350°, top dead center at 360°');
   });
 
-  it.each(SAMPLE_IDS)('%s: 動かした記録のすべてで、2 つの言語の文が、同じ数を書く', (id) => {
+  it.each(SINGLES)('%s: 動かした記録のすべてで、2 つの言語の文が、同じ数を書く', (id) => {
     const player = createPlayer(sampleEngine(id));
     const teller = createTeller(player, createRecent(player));
     for (let i = 0; i < 200 && player.halt === null; i += 1) {

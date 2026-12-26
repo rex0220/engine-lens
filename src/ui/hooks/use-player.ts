@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import type { Settings } from '../../share/experiment';
 import { type Comparer, createComparer } from '../model/compare';
 import type { Player } from '../model/player';
 import { createRecent, type Recent } from '../model/recent';
@@ -17,6 +18,8 @@ const LONGEST_GAP = 100;
 
 export interface PlayerHandle {
   readonly player: Player;
+  /** エンジンを組み立てた値（AD-29） */
+  readonly settings: Settings;
   /** 直近の区間の、途中の値。図と値の欄で、同じものを使う */
   readonly recent: Recent;
   /** 解説 */
@@ -26,18 +29,18 @@ export interface PlayerHandle {
   /** 操作する。動きが始まれば、描画のたびに進める */
   readonly act: (change: (player: Player) => void) => void;
   /** 別の再生に替える。速さは保つ */
-  readonly open: (next: Player) => void;
+  readonly open: (next: Player, settings: Settings) => void;
   /** 図に見せる瞬間が変わりうるときに、呼んでもらう */
   readonly watch: (tell: () => void) => () => void;
 }
 
-function begin(player: Player): Pick<PlayerHandle, 'player' | 'recent' | 'teller' | 'comparer'> {
+function begin(player: Player, settings: Settings): Pick<PlayerHandle, 'player' | 'settings' | 'recent' | 'teller' | 'comparer'> {
   const recent = createRecent(player);
-  return { player, recent, teller: createTeller(player, recent), comparer: createComparer(player) };
+  return { player, settings, recent, teller: createTeller(player, recent), comparer: createComparer(player, settings) };
 }
 
-export function usePlayer(first: Player): PlayerHandle {
-  const [{ player, recent, teller, comparer }, setPlaying] = useState(() => begin(first));
+export function usePlayer(first: Player, firstSettings: Settings): PlayerHandle {
+  const [{ player, settings, recent, teller, comparer }, setPlaying] = useState(() => begin(first, firstSettings));
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const watchers = useRef(new Set<() => void>());
   /** 予約した描画の番号。替わっていたら、前の描画は何もしない */
@@ -80,9 +83,9 @@ export function usePlayer(first: Player): PlayerHandle {
   );
 
   const open = useCallback(
-    (next: Player): void => {
+    (next: Player, nextSettings: Settings): void => {
       next.setSlowness(player.slowness);
-      setPlaying(begin(next));
+      setPlaying(begin(next, nextSettings));
     },
     [player],
   );
@@ -110,7 +113,7 @@ export function usePlayer(first: Player): PlayerHandle {
     return () => calm.removeEventListener('change', apply);
   }, [act]);
 
-  return { player, recent, teller, comparer, act, open, watch };
+  return { player, settings, recent, teller, comparer, act, open, watch };
 }
 
 /** 図に見せる瞬間。変わるたびに、呼んだ部品だけを描き直す。 */

@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { initialState } from '../../src/engine';
-import { type SampleId, sampleEngine } from '../../src/samples';
+import { type SampleId } from '../../src/samples';
+import { sampleEngine, settingsOf } from '../../src/share/experiment';
 import { FIRST_LOOK, type Look } from '../../src/share/look';
 import { TEXTS } from '../../src/text';
 import { textOf } from '../../src/ui/model/opened';
@@ -31,7 +32,7 @@ beforeEach(() => {
 function textFor(sample: SampleId, move: (player: Player) => void, look: Look = FIRST_LOOK): string {
   const player = createPlayer(sampleEngine(sample));
   move(player);
-  return textOf(sample, player, look)!;
+  return textOf({ sample, settings: settingsOf(sample), player, look })!;
 }
 const steps = (count: number) => (player: Player): void => {
   for (let i = 0; i < count; i += 1) player.step();
@@ -61,7 +62,7 @@ describe('共有 URL を開く（SHR-01〜04、STP-10）', () => {
   it('同じ実験・角度・状態・見え方で、止まって開く。1 つ戻れて、Reset は定義の初めに戻る', () => {
     const text = textFor('light-flywheel-1', (player) => {
       while (player.record.state.omega !== 0 || player.record.position === 0) player.step();
-    }, { figure: 'pv', wave: 'pressure', tab: 'vibration' });
+    }, { figure: 'pv', wave: 'pressure', tab: 'vibration', cylinder: 0 });
     showAt(text);
     expect([sample(), records(), meter('角度'), meter('回転数'), isBooked(), notice()]).toEqual(['light-flywheel-1', '1 / 1', '327.8°', '0 rpm', false, null]);
     expect(['PV 線図', '振動'].map(isPressed)).toEqual([true, true]);
@@ -225,7 +226,7 @@ describe('「URL をコピー」（SHR-01・SHR-03）', () => {
     press('振動');
     const seen = [records(), meter('角度'), meter('圧力')];
     await copy();
-    expect(copied).toEqual([`${location.origin}/#${textFor('balancer-1', steps(4), { figure: 'wave', wave: 'temperature', tab: 'vibration' })}`]);
+    expect(copied).toEqual([`${location.origin}/#${textFor('balancer-1', steps(4), { figure: 'wave', wave: 'temperature', tab: 'vibration', cylinder: 0 })}`]);
     expect([status(), notice(), location.hash]).toEqual([T.copied, null, '#v=1&e=balancer-1']);
     goTo('');
     expect(['断面図', '値'].map(isPressed)).toEqual([true, true]); // 見え方も初めに戻る

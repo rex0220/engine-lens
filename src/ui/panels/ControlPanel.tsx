@@ -10,13 +10,15 @@ import { KnobSlider } from './KnobSlider';
 const LABEL = 'flex flex-wrap items-center gap-1.5 text-[0.8125rem] whitespace-nowrap text-muted';
 
 interface ControlPanelProps extends Pick<PlayerHandle, 'player' | 'act'> {
+  /** 選んだ気筒（0 から数える）。「次の行程」は、この気筒で数える（STP-11） */
+  readonly cylinder: number;
   /** Run・Pause・「止める」のボタン */
   readonly runButton: Ref<HTMLButtonElement>;
   readonly text: Text;
 }
 
 /** 操作（UI-02・UI-06・STP-07）。狭い窓では、主な 4 つのほかを畳む。 */
-export function ControlPanel({ player, act, runButton, text }: ControlPanelProps) {
+export function ControlPanel({ player, act, cylinder, runButton, text }: ControlPanelProps) {
   const [isOpen, setIsOpen] = useState(false);
   const t = text.controls;
   const { motion, record, oldest, latest } = player;
@@ -38,7 +40,7 @@ export function ControlPanel({ player, act, runButton, text }: ControlPanelProps
         <Button disabled={isLocked} onClick={() => act((p) => p.step())}>
           {t.step}
         </Button>
-        <Button disabled={isLocked} onClick={() => act((p) => p.nextStroke())}>
+        <Button disabled={isLocked} onClick={() => act((p) => p.nextStroke(cylinder))}>
           {t.nextStroke}
         </Button>
         <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className="rounded border border-line px-2 py-1 text-sm font-semibold hover:bg-raised md:hidden">

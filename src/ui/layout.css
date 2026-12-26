@@ -31,7 +31,14 @@
 .minis {
   display: grid;
   gap: 0.5rem;
-  grid-template-columns: 1fr 1fr;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+/* 2 気筒以上では、選ばなかった図が 3 つある。3 つ並べると、目盛りの文字が重なる幅では、2 つにする */
+@media (max-width: 74.99rem) {
+  .minis > :nth-child(3) {
+    display: none;
+  }
 }
 /* 3 列。ふつうの文字なら幅 320 でも収まる。文字を大きくしたら、列を減らして、数字がはみ出さないようにする */
 .meters {

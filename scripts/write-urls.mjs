@@ -28,15 +28,15 @@ if (file === undefined) throw new Error('書き出すファイルを書いてく
 
 // 画面と同じコードを、Vite に読ませる
 const server = await createServer({ configFile: false, appType: 'custom', logLevel: 'error', server: { middlewareMode: true, watch: null } });
-const [{ buildEngine, settingsOf }, { sampleEngine }, { createPlayer }, { textOf }, { FIGURES, TABS, WAVES }] = await Promise.all(
-  ['share/experiment', 'samples/index', 'ui/model/player', 'ui/model/opened', 'share/look'].map((name) => server.ssrLoadModule(`/src/${name}.ts`)),
+const [{ build, settingsOf }, { createPlayer }, { textOf }, { figuresFor, TABS, WAVES }] = await Promise.all(
+  ['share/experiment', 'ui/model/player', 'ui/model/opened', 'share/look'].map((name) => server.ssrLoadModule(`/src/${name}.ts`)),
 );
 
 const lines = [`# ${process.arch}（Node.js ${process.version}、${process.platform}）`];
 for (const [sample, changes] of ENGINES) {
-  const built = buildEngine(sample, { ...settingsOf(sampleEngine(sample).definition), ...changes });
-  if (!built.ok) throw new Error(JSON.stringify(built.diagnostics));
-  const player = createPlayer(built.engine);
+  const { settings, engine } = build(sample, { ...settingsOf(sample), ...changes });
+  const player = createPlayer(engine);
+  const figures = figuresFor(engine.chambers.length);
   const met = new Set();
   for (let count = 1; count <= SECTIONS; count += 1) {
     const isControl = count % CONTROL_EVERY === 0;
@@ -49,7 +49,7 @@ for (const [sample, changes] of ENGINES) {
     for (const { kind } of events) met.add(kind);
     if (!isControl && !isNotable && count % PICK_EVERY !== 0) continue;
     const at = lines.length;
-    const text = textOf(sample, player, { figure: FIGURES[at % FIGURES.length], wave: WAVES[at % WAVES.length], tab: TABS[at % TABS.length] });
+    const text = textOf({ sample, settings, player, look: { figure: figures[at % figures.length], wave: WAVES[at % WAVES.length], tab: TABS[at % TABS.length], cylinder: 0 } });
     if (text === null) throw new Error('URL にできません');
     lines.push(`${text}\t${cause.type}\t${events.map(({ kind, angle }) => `${kind}@${angle}`).join()}`);
   }

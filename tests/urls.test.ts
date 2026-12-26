@@ -44,11 +44,11 @@ describe('別の CPU で作った共有 URL（TST-04）', () => {
     for (const { text, cause, events } of lines) {
       const opened = openText(text);
       if (typeof opened === 'string') throw new Error(`${opened}: ${text}`);
-      const { sample, player, look, notice } = opened;
+      const { player, notice } = opened;
       const { record } = player;
       expect([text, notice, player.latest, record.position, record.cause.type, record.events.map(({ kind }) => kind)]).toEqual([text, null, 1, 1, cause, events.map(({ kind }) => kind)]);
       for (const [i, { angle }] of record.events.entries()) expect(Math.abs(angle - events[i]!.angle), text).toBeLessThan(1e-6);
-      expect(textOf(sample, player, look)).toBe(text);
+      expect(textOf(opened)).toBe(text);
 
       // 解説が出て、区間なら収支が合う
       const recent = createRecent(player);

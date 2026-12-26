@@ -1,17 +1,19 @@
-import { inspect } from '../../engine';
+import { type Chamber, cylinderAngle, inspect } from '../../engine';
 import type { Text } from '../../text';
 import { degrees, percent, pressure, speed, temperature, torque } from '../../text/format';
 import type { Player } from '../model/player';
 
-/** 計測（UI-05）。図と同じ瞬間の値を出す（5.5）。 */
-export function MetersPanel({ player: { engine, shown }, text: { meters: t } }: { readonly player: Player; readonly text: Text }) {
+/** 計測（UI-05・UI-11）。図と同じ瞬間の値を出す（5.5）。角度・圧力・温度は、選んだ気筒のもの。 */
+export function MetersPanel({ player: { engine, shown }, cylinder, text: { meters: t } }: { readonly player: Player; readonly cylinder: number; readonly text: Text }) {
   const { state } = shown;
-  const reading = inspect(engine, state);
+  const reading = inspect(engine, state, cylinder);
+  const { delay } = engine.chambers[cylinder] as Chamber;
+  const nameOf = (key: keyof typeof t.of): string => (engine.chambers.length > 1 ? t.of[key](cylinder + 1) : t[key]);
   const rows: readonly { readonly label: string; readonly value: string; readonly note?: string }[] = [
-    { label: t.angle, value: degrees(state.angle) },
+    { label: nameOf('angle'), value: degrees(cylinderAngle(state.angle, delay)) },
     { label: t.speed, value: speed(reading.rpm) },
-    { label: t.pressure, value: pressure(reading.pressure) },
-    { label: t.temperature, value: temperature(reading.temperature) },
+    { label: nameOf('pressure'), value: pressure(reading.pressure) },
+    { label: nameOf('temperature'), value: temperature(reading.temperature) },
     { label: t.torque, value: torque(reading.torque.net) },
     { label: t.flywheel, value: percent(reading.kineticEnergy / state.cycleEnergy, 0), note: t.flywheelNote },
   ];

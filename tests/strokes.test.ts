@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { type Engine, initialState, inspect } from '../src/engine';
 import { accountsOf, type StrokeAccount } from '../src/explain';
-import { type SampleId, sampleEngine } from '../src/samples';
+import { type SampleId } from '../src/samples';
+import { sampleEngine } from '../src/share/experiment';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent, type Section } from '../src/ui/model/recent';
-import { move, SAMPLE_IDS, withState } from './helpers';
+import { move, SINGLES, withState } from './helpers';
 
 function sectionsOf(player: Player): readonly Section[] {
   const { near, far } = createRecent(player).at(player.record.position);
@@ -42,7 +43,7 @@ describe('行程ごとの収支（GEN-04、AD-23）', () => {
     expect(accounts[1]!.resistance).toBeCloseTo(3.8, 1);
   });
 
-  it.each(SAMPLE_IDS)('%s: 初めの勢い ＋ ガス − 摩擦と負荷 ＝ 終わりの勢いで、前の行程の終わりが、次の初めになる', (id) => {
+  it.each(SINGLES)('%s: 初めの勢い ＋ ガス − 摩擦と負荷 ＝ 終わりの勢いで、前の行程の終わりが、次の初めになる', (id) => {
     const { engine, sections } = after(id, 90);
     const accounts = accountsOf(engine, sections);
     expect(accounts.length).toBeGreaterThan(2);

@@ -4,7 +4,7 @@ import type { Text } from '../../text';
 import { tick, UNITS } from '../../text/format';
 import type { Size } from '../hooks/use-size';
 import { lineOf, partOf, strandsOf, ticksOf } from '../model/plot';
-import { type Sample, sampleOf, type Span } from '../model/recent';
+import { cylinderCycle, type Sample, sampleOf, type Span } from '../model/recent';
 import type { Shown } from '../model/reel';
 import { type Area, Chart, FONT, gutterFor, Here, isPlain, Levels, rowsIn, scale } from './chart';
 import { GAS } from './Cutaway';
@@ -13,14 +13,14 @@ import { GAS } from './Cutaway';
 const LEAST_SPAN = 0.01;
 
 /** 目盛りと、値を画面の場所に直す決まり。`lone` は、まだ区間が無いときの、1 点だけの状態 */
-function planOf(engine: Engine, span: Span, lone: State | null, { width, height }: Size, plain: boolean) {
+function planOf(engine: Engine, span: Span, lone: State | null, cylinder: number, { width, height }: Size, plain: boolean) {
   const [volume, pressure] = [UNITS.volume.convert, UNITS.pressure.convert];
-  const samples = lone === null ? [...span.far, ...span.near].flatMap((section) => section.samples) : [sampleOf(engine, lone.cycle, lone, 0)];
+  const samples = lone === null ? [...span.far, ...span.near].flatMap((section) => section.samples) : [sampleOf(engine, lone.cycle, lone, 0, cylinder)];
   const highest = Math.max(AMBIENT.pressure, ...samples.map((sample) => sample.pressure));
   const [top, bottom] = [plain ? 7 : FONT + 10, height - (plain ? 17 : 31)];
   const rows = ticksOf(0, pressure(highest), rowsIn(bottom - top), LEAST_SPAN);
   const area: Area = { left: gutterFor(rows), right: width - 14, top, bottom };
-  // いちばん大きい容積は、下死点のもの
+  // いちばん大きい容積は、下死点のもの。どの気筒も同じ
   const columns = ticksOf(0, volume(engine.chambers[0].shapeAt(180).volume), Math.min(Math.max(Math.floor((area.right - area.left) / 60), 3), 8), 1);
   const [x, y] = [scale(0, columns.high, area.left, area.right), scale(0, rows.high, bottom, top)];
   const draw = (samples: readonly Sample[]): string => lineOf(samples, (sample) => x(volume(sample.volume)), (sample) => y(pressure(sample.pressure)));
@@ -36,10 +36,15 @@ function planOf(engine: Engine, span: Span, lone: State | null, { width, height 
   };
 }
 
+/** 図の名前。2 気筒以上なら、選んだ気筒の番号を添える */
+const pvName = ({ chambers }: Engine, cylinder: number, { figures: { names, named }, cylinder: t }: Text): string => (chambers.length > 1 ? named(names.pv, t.name(cylinder + 1)) : names.pv);
+
 interface PvChartProps {
   readonly engine: Engine;
   readonly shown: Shown;
   readonly span: Span;
+  /** 選んだ気筒（0 から数える）。`span` も、この気筒のもの */
+  readonly cylinder: number;
   readonly size: Size;
   /** 小さい図か。単位を省く */
   readonly isSmall: boolean;
@@ -47,17 +52,17 @@ interface PvChartProps {
 }
 
 /** PV 線図（UI-05）。横が容積、縦が圧力。 */
-export function PvChart({ engine, shown: { state, elapsed }, span, size, isSmall, text }: PvChartProps) {
+export function PvChart({ engine, shown: { state, elapsed }, span, cylinder, size, isSmall, text }: PvChartProps) {
   const last = span.near.at(-1);
-  const now = sampleOf(engine, last?.cycle ?? state.cycle, state, elapsed ?? 0);
+  const now = sampleOf(engine, last?.cycle ?? cylinderCycle(engine, state, cylinder), state, elapsed ?? 0, cylinder);
   const lone = last === undefined ? state : null;
   const plain = isPlain(size, isSmall);
   // いま見せている区間のほかは、区間が替わるまで変わらない
-  const { area, columns, rows, x, y, draw, past, far } = useMemo(() => planOf(engine, span, lone, size, plain), [engine, span, lone, size, plain]);
+  const { area, columns, rows, x, y, draw, past, far } = useMemo(() => planOf(engine, span, lone, cylinder, size, plain), [engine, span, lone, cylinder, size, plain]);
   const lines = last === undefined ? past : [...past, { stroke: last.stroke, line: draw(partOf(last, elapsed, now).samples) }];
   const ambient = y(UNITS.pressure.convert(AMBIENT.pressure));
   return (
-    <Chart size={size} label={text.figures.names.pv}>
+    <Chart size={size} label={pvName(engine, cylinder, text)}>
       <Levels ticks={rows} y={y} area={area} />
       {columns.values.map((value) => (
         <text key={value} x={x(value)} y={area.bottom + FONT + 2} textAnchor="middle">

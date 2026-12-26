@@ -1,10 +1,10 @@
-import { type Engine, type State, valveAreaAt } from '../../engine';
+import { type Chamber, cylinderAngle, type Engine, type State, valveAreaAt } from '../../engine';
 import { SAMPLES } from '../../samples';
 
-// 断面図の形（docs/architecture.md 5.7）。長さは mm。原点はクランクの中心で、x は右、y は下が正。
+// 断面図の形（docs/architecture.md 5.7・6.5）。長さは mm。原点はクランクの中心で、x は右、y は下が正。
 //
 // ピストン・コンロッド・クランクの位置と、すき間の高さは、定義の寸法と計算の値で決まる。
-// 部品の厚みは模式で、内径 70 mm（見本のすべて）に合わせてある。
+// 部品の厚みは模式で、内径 70 mm（1 気筒の見本のすべて）に合わせてある。2 気筒以上では、小さい気筒を、同じ内径まで拡大して描く。
 
 export type Vector = readonly [x: number, y: number];
 
@@ -13,7 +13,7 @@ const CROWN = 28;
 /** 燃焼室の天井から、弁の上の端まで */
 const VALVE_TOP = 52;
 /** 標準のはずみ車の半径と、慣性 */
-const FLYWHEEL = { radius: 78, inertia: SAMPLES['idle-1'].crankshaft.inertia, smallest: 0.4, largest: 1.4 } as const;
+const FLYWHEEL = { radius: 78, inertia: SAMPLES['idle-1'].definition.crankshaft.inertia, smallest: 0.4, largest: 1.4 } as const;
 /** おもりの、割合が 1 のときの半径。クランクのまわりのものと、バランサー軸 */
 const COUNTERWEIGHT = 58;
 const SHAFT_WEIGHT = 24;
@@ -35,6 +35,8 @@ export interface Body {
   /** 燃焼室の天井と、シリンダーの下の端の y */
   readonly head: number;
   readonly skirt: number;
+  /** 圧縮比がいちばん低いときの、燃焼室の天井の y。組み替えても変わらない */
+  readonly highest: number;
   readonly flywheel: number;
   /** おもりの半径。無ければ 0 */
   readonly counterweight: number;
@@ -44,28 +46,37 @@ export interface Body {
   readonly bottom: number;
 }
 
-export function bodyOf({ definition: { cylinders, crankshaft, balancer } }: Engine): Body {
+/** 気筒を拡大する割合。1 気筒なら 1 */
+const enlargementOf = ({ definition: { cylinders: [first, ...others] } }: Engine): number =>
+  first === undefined || others.length === 0 ? 1 : (SAMPLES['idle-1'].definition.cylinders[0]?.bore ?? first.bore) / first.bore;
+
+export function bodyOf(engine: Engine): Body {
+  const { cylinders, crankshaft, balancer } = engine.definition;
   const [cylinder] = cylinders;
   if (cylinder === undefined) throw new Error('気筒がありません');
-  const { bore, stroke, rod, compressionRatio } = cylinder;
+  const { compressionRatio } = cylinder;
+  const [bore, stroke, rod] = [cylinder.bore, cylinder.stroke, cylinder.rod].map((length) => length * enlargementOf(engine)) as [number, number, number];
   const headFor = (ratio: number): number => -(stroke / 2 + rod + CROWN + stroke / (ratio - 1));
   const { radius, inertia, smallest, largest } = FLYWHEEL;
+  const highest = headFor(LOWEST_RATIO);
   return {
     halfBore: bore / 2,
     head: headFor(compressionRatio),
     skirt: -(rod - stroke / 2 - 18),
+    highest,
     // 同じ厚みの円板なら、慣性は半径の 4 乗に比例する
     flywheel: radius * Math.min(Math.max((crankshaft.inertia / inertia) ** 0.25, smallest), largest),
     // おもりの面積を、割合に比例させる
     counterweight: COUNTERWEIGHT * Math.sqrt(balancer.counterweight),
     shaftWeight: SHAFT_WEIGHT * Math.sqrt(balancer.shaft),
-    top: headFor(LOWEST_RATIO) - VALVE_TOP - MARGIN,
+    top: highest - VALVE_TOP - MARGIN,
     bottom: radius * largest + MARGIN,
   };
 }
 
-/** ある瞬間の、動く部品の位置。 */
+/** ある瞬間の、1 つの気筒の、動く部品の位置。 */
 export interface Pose {
+  /** 気筒の角度 */
   readonly angle: number;
   /** クランクのピン */
   readonly pin: Vector;
@@ -77,12 +88,16 @@ export interface Pose {
   readonly exhaust: number;
 }
 
-export function poseOf({ definition, reciprocating: { radius, pistonAt }, chambers: [chamber] }: Engine, { angle }: State): Pose {
+export function poseOf(engine: Engine, state: State, cylinder = 0): Pose {
+  const { definition, reciprocating: { radius, pistonAt }, chambers } = engine;
+  const chamber = chambers[cylinder] as Chamber;
+  const angle = cylinderAngle(state.angle, chamber.delay);
+  const enlargement = enlargementOf(engine);
   const rod = definition.cylinders[0]?.rod ?? 0;
-  const wrist = -(radius * 1000 + rod - pistonAt(angle).travel * 1000);
+  const wrist = -(radius * 1000 + rod - pistonAt(angle).travel * 1000) * enlargement;
   return {
     angle,
-    pin: polar(angle, radius * 1000),
+    pin: polar(angle, radius * 1000 * enlargement),
     wrist,
     crown: wrist - CROWN,
     intake: (LIFT * valveAreaAt(chamber.intake, angle)) / chamber.intake.area,

@@ -1,6 +1,6 @@
 import { type Controls, type Stroke, strokeAt } from '../../engine';
 import { cycleOf, endsOf, type Ignition, ignitionOf } from '../../explain';
-import { CONTROL_KEYS, differing, type SettingKey, type Settings, settingsOf } from '../../share/experiment';
+import { CONTROL_KEYS, differing, type SettingKey, type Settings } from '../../share/experiment';
 import type { Player } from './player';
 import { type Average, averageOf, createRecent } from './recent';
 
@@ -21,7 +21,7 @@ export interface Zero {
 
 /** 動かした結果。 */
 export interface Outcome {
-  /** 定義の値 */
+  /** 組み立てた値 */
   readonly settings: Settings;
   /** 終わりの操作の値 */
   readonly controls: Controls;
@@ -67,15 +67,15 @@ export interface Comparer {
   readonly outcome: Outcome;
 }
 
-export function createComparer(player: Player): Comparer {
+/** `settings` は、組み立てた値（AD-29） */
+export function createComparer(player: Player, settings: Settings): Comparer {
   // 図は、いまの記録のまわりを見ている。同じ控えを使うと、過去を見ている間、互いに捨て合う
   const recent = createRecent(player);
   return {
     get outcome() {
-      const { engine, oldest, seen: position, firstZero, firstControl, isOpened } = player;
+      const { oldest, seen: position, firstZero, firstControl, isOpened } = player;
       const { state } = player.recordAt(position);
       const { near } = recent.at(position);
-      const settings = settingsOf(engine.definition);
       const most = (values: readonly number[]): number | null => (values.length === 0 ? null : Math.max(...values));
       return {
         settings,

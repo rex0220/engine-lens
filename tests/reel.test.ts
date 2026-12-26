@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { initialState, inspect, type Point, type State, trace } from '../src/engine';
 import { advance } from '../src/engine/section';
-import { sampleEngine } from '../src/samples';
+import { sampleEngine } from '../src/share/experiment';
 import { elapsedOf, type Leg, shownIn, stateAt, totalAngle, travelled } from '../src/ui/model/reel';
 import { engineOf, move, run, sample, SAMPLE_IDS } from './helpers';
 

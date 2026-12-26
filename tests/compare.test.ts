@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { initialState, inspect, shake, type State, strokeAt, withControls } from '../src/engine';
-import { type SampleId, sampleEngine } from '../src/samples';
-import { createComparer, differencesBetween, type Outcome } from '../src/ui/model/compare';
+import { type SampleId } from '../src/samples';
+import { sampleEngine, type Settings, settingsOf } from '../src/share/experiment';
+import { type Comparer, createComparer, differencesBetween, type Outcome } from '../src/ui/model/compare';
 import { createPlayer, type Player, type PlayerOptions } from '../src/ui/model/player';
 import { averageOf, createRecent, lastCycleOf } from '../src/ui/model/recent';
 import { move, SAMPLE_IDS, totalAngle } from './helpers';
@@ -10,7 +11,14 @@ const always = (): boolean => true;
 function settle(player: Player): void {
   while (player.isBusy) player.advance(1, always);
 }
-const playerOf = (id: SampleId, options?: PlayerOptions): Player => createPlayer(sampleEngine(id), options);
+/** 再生ごとの、組み立てた値（AD-29） */
+const built = new WeakMap<Player, Settings>();
+function playerOf(id: SampleId, options?: PlayerOptions): Player {
+  const player = createPlayer(sampleEngine(id), options);
+  built.set(player, settingsOf(id));
+  return player;
+}
+const comparerOf = (player: Player): Comparer => createComparer(player, built.get(player)!);
 function skipped(id: SampleId, cycles: number, options?: PlayerOptions): Player {
   const player = playerOf(id, options);
   player.skip(cycles);
@@ -26,7 +34,7 @@ function untilHalt(player: Player): Player {
   settle(player);
   return player;
 }
-const outcomeOf = (player: Player): Outcome => createComparer(player).outcome;
+const outcomeOf = (player: Player): Outcome => comparerOf(player).outcome;
 
 describe('直近の 720° ぶん（1A-07）', () => {
   it('平均の回転数は、進んだ角度の大きさ ÷ かかった時間。軽いはずみ車が止まるまでなら 447° と 267 rpm', () => {
@@ -197,7 +205,7 @@ describe('動かした結果（UI-08、5.11）', () => {
 
   it('`Run` の間は、図が見せ終えた記録まで。逆転を、図より先に知らせない', () => {
     const player = playerOf('light-flywheel-1');
-    const comparer = createComparer(player);
+    const comparer = comparerOf(player);
     player.run();
     let isEarly = false;
     for (let count = 0; player.isBusy; count += 1) {
@@ -214,7 +222,7 @@ describe('動かした結果（UI-08、5.11）', () => {
     // `Step` では、図が追いつく前に、着いた先を答える（解説と同じ）
     const step = playerOf('light-flywheel-1');
     while (step.firstZero === null) step.step();
-    expect([step.shown.elapsed === null, createComparer(step).outcome.zero === null]).toEqual([false, false]);
+    expect([step.shown.elapsed === null, comparerOf(step).outcome.zero === null]).toEqual([false, false]);
     // `Run` を止めた後の `Step` でも同じ
     const paused = playerOf('light-flywheel-1');
     while (paused.record.state.angle < 300) paused.step();
@@ -223,7 +231,7 @@ describe('動かした結果（UI-08、5.11）', () => {
     paused.pause();
     settle(paused);
     while (paused.firstZero === null) paused.step();
-    expect([paused.shown.elapsed === null, createComparer(paused).outcome.zero === null]).toEqual([false, false]);
+    expect([paused.shown.elapsed === null, comparerOf(paused).outcome.zero === null]).toEqual([false, false]);
   });
 
   it('`Run` の間に操作しても、見せている途中の区間と、その後の操作は、まだ入れない', () => {
@@ -252,7 +260,7 @@ describe('動かした結果（UI-08、5.11）', () => {
   it('逆転までを初めから `Run` で見直しても、もう見せた逆転は、一度も消えない（1D-03）', () => {
     const player = skipped('light-flywheel-1', 10);
     const { latest } = player;
-    const comparer = createComparer(player);
+    const comparer = comparerOf(player);
     const { zero, average } = comparer.outcome;
     expect(zero).not.toBeNull();
     player.seek(0);
@@ -274,7 +282,7 @@ describe('動かした結果（UI-08、5.11）', () => {
     const zero = untilHalt(playerOf('early-spark-1')).firstZero!;
     while (player.record.position < zero - 1) player.step();
     settle(player);
-    const comparer = createComparer(player);
+    const comparer = comparerOf(player);
     player.run();
     player.advance(0.001, always);
     expect([player.seen, comparer.outcome.zero]).toEqual([zero - 1, null]);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type Engine, initialState, type State } from '../src/engine';
 import { advance, type StepLimits } from '../src/engine/section';
 import { gasTorque, isStopped, kineticEnergy } from '../src/engine/state';
-import { changed, engineOf, ENOUGH, isBalanced, isDeepFrozen, type Json, move, rpmOf, run, sample, SAMPLE_IDS, stepPair, totalAngle, untilZero, withState, ZERO } from './helpers';
+import { changed, engineOf, ENOUGH, isBalanced, isDeepFrozen, type Json, move, rpmOf, run, sample, SAMPLE_IDS, SINGLES, stepPair, totalAngle, untilZero, withState, ZERO } from './helpers';
 
 const kinds = (events: readonly { kind: string }[]): string[] => events.map(({ kind }) => kind);
 const idle = engineOf(sample('idle-1'));
@@ -217,7 +217,8 @@ describe('刻みの粗さ（ENG-05）', () => {
     expect(fine).toBeCloseTo(955.598, 3); // 試作は 955.607（付録 A.1）。差は、ごく弱い流れの式（AD-18）による
   });
 
-  it.each(SAMPLE_IDS)('%s の結末は、刻みを 1/4 にしても変わらない', (name) => {
+  // 多気筒の実験は、時間がかかるので、samples-fine.test.ts に分ける
+  it.each(SINGLES)('%s の結末は、刻みを 1/4 にしても変わらない', (name) => {
     const engine = engineOf(sample(name));
     const ending = (limits?: StepLimits) => {
       const { events, halt } = run(engine, initialState(engine), ({ cycle }) => cycle >= 30, limits);

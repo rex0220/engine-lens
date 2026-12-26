@@ -1,30 +1,32 @@
-import { CYCLE, type Engine, type HistoryRecord, inspect, type Point, type State, type Stroke, strokeAt, trace } from '../../engine';
+import { type Chamber, CYCLE, cylinderAngle, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeAt, trace, type Trace } from '../../engine';
 import type { Passage } from '../../explain';
 import type { Player } from './player';
 import { travelled } from './reel';
 
 // 直近の区間の、途中の値（docs/architecture.md 5.8）。波形・PV 線図・値の欄・解説で使う。
 // いまの記録から 1,440° さかのぼるぶんだけを持ち、範囲から外れたら捨てる。
+// 計算の結果は気筒によらないので、見る気筒を替えても、計算し直さない（6.5）。
 
-/** 途中の 1 点の、図に描く値。SI 単位で、回転数だけ rpm。 */
+/** 途中の 1 点の、図に描く値。SI 単位で、回転数だけ rpm。速さと正味トルクのほかは、選んだ気筒のもの。 */
 export interface Sample {
   /** 区間の初めからの時間（秒） */
   readonly elapsed: number;
-  /** 区間のあるサイクルで数えた角度（度。0 以上 720 以下）。720° に着いた点は、0° にしない */
+  /** 区間のあるサイクルで数えた、気筒の角度（度。0 以上 720 以下）。720° に着いた点は、0° にしない */
   readonly angle: number;
   readonly volume: number;
   readonly pressure: number;
   readonly temperature: number;
   readonly speed: number;
-  /** 正味トルク */
+  /** 正味トルク（全体）と、選んだ気筒のガスのトルク */
   readonly torque: number;
+  readonly cylinderTorque: number;
 }
 
-/** 1 区間と、その途中の値。 */
+/** 1 区間と、選んだ気筒の途中の値。 */
 export interface Section extends Passage {
   /** 終わりの記録の番号 */
   readonly position: number;
-  /** 区間のあるサイクル。区間は 0° をまたがないので、1 つに決まる */
+  /** 区間のあるサイクル。気筒の吸気の上死点で替わる。区間は、気筒の 0° をまたがないので、1 つに決まる */
   readonly cycle: number;
   readonly stroke: Stroke;
   readonly samples: readonly Sample[];
@@ -43,31 +45,49 @@ export interface Span {
 }
 
 export interface Recent {
-  /** 記録 `position` までの区間 */
-  at(position: number): Span;
+  /** 記録 `position` までの区間。`cylinder` は、途中の値を読む気筒（0 から数える） */
+  at(position: number, cylinder?: number): Span;
 }
 
-/** 状態から、図に描く値を読む。 */
-export function sampleOf(engine: Engine, cycle: number, state: State, elapsed: number): Sample {
-  const { volume, pressure, temperature, rpm, torque } = inspect(engine, state);
-  return { elapsed, angle: (state.cycle - cycle) * CYCLE + state.angle, volume, pressure, temperature, speed: rpm, torque: torque.net };
+const delayOf = ({ chambers }: Engine, cylinder: number): number => (chambers[cylinder] as Chamber).delay;
+/** 気筒のサイクル。クランクより、遅れのぶんだけ後に替わる */
+export const cylinderCycle = (engine: Engine, { cycle, angle }: State, cylinder: number): number => (angle < delayOf(engine, cylinder) ? cycle - 1 : cycle);
+
+/** 状態から、図に描く値を読む。`cycle` は、角度を数える気筒のサイクル。 */
+export function sampleOf(engine: Engine, cycle: number, state: State, elapsed: number, cylinder = 0): Sample {
+  const { volume, pressure, temperature, rpm, torque } = inspect(engine, state, cylinder);
+  const angle = (cylinderCycle(engine, state, cylinder) - cycle) * CYCLE + cylinderAngle(state.angle, delayOf(engine, cylinder));
+  return { elapsed, angle, volume, pressure, temperature, speed: rpm, torque: torque.net, cylinderTorque: torque.cylinderGas };
 }
 
 /** 区間の中の燃焼。燃え終わった後の状態には残らないので、燃えている点から取る（1B-09）。 */
-function burnIn(engine: Engine, points: readonly Point[]): Passage['burn'] {
+function burnIn(engine: Engine, { points }: Trace, cylinder: number): Passage['burn'] {
   for (const { state } of points) {
-    const { burn } = state.chambers[0];
-    if (burn !== null) return { duration: burn.duration, isReal: inspect(engine, state).burning };
+    const burn = state.chambers[cylinder]?.burn ?? null;
+    if (burn !== null) return { duration: burn.duration, isReal: inspect(engine, state, cylinder).burning };
   }
   return null;
 }
 
-function sectionFrom(engine: Engine, from: State, position: number): Section {
-  const traced = trace(engine, from);
-  if (traced === null) throw new Error('記録にある区間を、計算し直せません');
-  const { next, balance, events, points, highestPressure, elapsed, strongestShake } = traced;
-  const cycle = Math.min(from.cycle, next.cycle);
-  const samples = points.map(({ state, elapsed }) => sampleOf(engine, cycle, state, elapsed));
+/** 計算し直した 1 区間 */
+interface Traced {
+  readonly position: number;
+  readonly from: State;
+  readonly result: Trace;
+  /** 気筒ごとに読んだもの。初めて要るときに作る */
+  readonly sections: Section[];
+}
+function traceFrom(engine: Engine, from: State, position: number): Traced {
+  const result = trace(engine, from);
+  if (result === null) throw new Error('記録にある区間を、計算し直せません');
+  return { position, from, result, sections: [] };
+}
+const sectionOf = (engine: Engine, traced: Traced, cylinder: number): Section => (traced.sections[cylinder] ??= readSection(engine, traced, cylinder));
+
+function readSection(engine: Engine, { position, from, result }: Traced, cylinder: number): Section {
+  const { next, balance, events, points, highestPressure, elapsed, strongestShake } = result;
+  const cycle = Math.min(cylinderCycle(engine, from, cylinder), cylinderCycle(engine, next, cylinder));
+  const samples = points.map(({ state, elapsed }) => sampleOf(engine, cycle, state, elapsed, cylinder));
   const [first, last] = [samples[0], samples.at(-1)];
   return {
     position,
@@ -76,7 +96,7 @@ function sectionFrom(engine: Engine, from: State, position: number): Section {
     balance,
     events,
     highestPressure,
-    burn: burnIn(engine, points),
+    burn: burnIn(engine, result, cylinder),
     cycle,
     stroke: strokeAt(((first?.angle ?? 0) + (last?.angle ?? 0)) / 2),
     samples,
@@ -113,31 +133,41 @@ const NOTHING: Span = Object.freeze({ near: [], far: [] });
 export function createRecent(history: Pick<Player, 'engine' | 'oldest' | 'recordAt'>): Recent {
   const { engine } = history;
   /** 終わりの記録の番号から引く */
-  let kept = new Map<number, Section>();
-  let last: { readonly record: HistoryRecord; readonly span: Span } | null = null;
+  let kept = new Map<number, Traced>();
+  /** 前に求めた範囲。`spans` は、気筒ごと */
+  let last: { readonly record: HistoryRecord; readonly near: readonly Traced[]; readonly far: readonly Traced[]; readonly spans: Span[] } | null = null;
+
+  const collect = (record: HistoryRecord): NonNullable<typeof last> => {
+    const { position } = record;
+    const [near, far]: [Traced[], Traced[]] = [[], []];
+    const used = new Map<number, Traced>();
+    // 向きによらず、進んだ大きさを足す。区間は途中で切らない（1A-07）
+    for (let at = position, sum = 0; at > history.oldest && sum < 2 * CYCLE; at -= 1) {
+      const { cause, state } = history.recordAt(at);
+      if (cause.type !== 'section') continue;
+      const { state: from } = history.recordAt(at - 1);
+      const before = kept.get(at);
+      const traced = before?.from === from ? before : traceFrom(engine, from, at);
+      used.set(at, traced);
+      (sum < CYCLE ? near : far).push(traced);
+      sum += travelled(from, state);
+    }
+    kept = used;
+    return { record, near: near.reverse(), far: far.reverse(), spans: [] };
+  };
 
   return {
-    at(position) {
+    at(position, cylinder = 0) {
       // まとめて進めている間に、始めたところの記録が消えることがある
-      if (position < history.oldest) return last?.record.position === position ? last.span : NOTHING;
-      const record = history.recordAt(position);
-      if (last?.record === record) return last.span;
-      const [near, far]: [Section[], Section[]] = [[], []];
-      const used = new Map<number, Section>();
-      // 向きによらず、進んだ大きさを足す。区間は途中で切らない（1A-07）
-      for (let at = position, sum = 0; at > history.oldest && sum < 2 * CYCLE; at -= 1) {
-        const { cause, state } = history.recordAt(at);
-        if (cause.type !== 'section') continue;
-        const { state: from } = history.recordAt(at - 1);
-        const before = kept.get(at);
-        const section = before?.from === from ? before : sectionFrom(engine, from, at);
-        used.set(at, section);
-        (sum < CYCLE ? near : far).push(section);
-        sum += travelled(from, state);
+      if (position < history.oldest) {
+        if (last?.record.position !== position) return NOTHING;
+      } else {
+        const record = history.recordAt(position);
+        if (last?.record !== record) last = collect(record);
       }
-      kept = used;
-      last = { record, span: { near: near.reverse(), far: far.reverse() } };
-      return last.span;
+      const { near, far, spans } = last;
+      const read = (parts: readonly Traced[]): readonly Section[] => parts.map((traced) => sectionOf(engine, traced, cylinder));
+      return (spans[cylinder] ??= { near: read(near), far: read(far) });
     },
   };
 }

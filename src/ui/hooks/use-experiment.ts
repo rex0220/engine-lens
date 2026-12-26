@@ -1,11 +1,10 @@
 import { useRef, useState } from 'react';
-import type { Engine } from '../../engine';
-import { type SampleId, sampleEngine } from '../../samples';
-import { type BuildKey, type BuildSettings, buildEngine, type Settings, settingsOf } from '../../share/experiment';
-import type { Look } from '../../share/look';
+import type { SampleId } from '../../samples';
+import { build, type Build, type BuildKey, type BuildSettings } from '../../share/experiment';
+import { type Look, lookFor } from '../../share/look';
 import type { Outcome } from '../model/compare';
 import { type Notice, type Opened, openStart, openText, textOf } from '../model/opened';
-import { createPlayer, type Player } from '../model/player';
+import { createPlayer } from '../model/player';
 import { addressText, addressWith, clearAddress, useAddressChange } from './use-address';
 import { type PlayerHandle, usePlayer } from './use-player';
 
@@ -17,7 +16,7 @@ interface Experiment {
   /** 組み替える前に、動かした結果。まだ組み替えていなければ null */
   readonly before: Outcome | null;
   readonly drafts: Drafts;
-  /** 見え方。見本を選び直しても、組み替えても変わらない */
+  /** 見え方。見本を選び直しても、組み替えても引き継ぐ。気筒の数が変わったときに、合わないところだけを直す（2aB-02） */
   readonly look: Look;
   readonly notice: Notice | null;
 }
@@ -38,12 +37,6 @@ export interface ExperimentHandle extends Experiment {
   readonly copy: () => Promise<boolean | null>;
 }
 
-function engineFrom(sample: SampleId, settings: Settings): Engine {
-  const result = buildEngine(sample, settings);
-  if (!result.ok) throw new Error(`組み替えの値が検査を通りません: ${JSON.stringify(result.diagnostics)}`);
-  return result.engine;
-}
-
 /** ページを開いたときの画面（5.12）。 */
 function openPage(): Opened {
   const text = addressText();
@@ -55,7 +48,7 @@ const experimentOf = ({ sample, look, notice }: Opened): Experiment => ({ sample
 
 export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
   const [first] = useState(openPage);
-  const handle = usePlayer(first.player);
+  const handle = usePlayer(first.player, first.settings);
   const [experiment, setExperiment] = useState(() => experimentOf(first));
   const { sample, before, drafts, look } = experiment;
   const change = (changes: Partial<Experiment>): void => setExperiment((now) => ({ ...now, ...changes }));
@@ -70,34 +63,34 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
       return;
     }
     setExperiment(experimentOf(opened));
-    handle.open(opened.player);
+    handle.open(opened.player, opened.settings);
   });
   /** 始めからやり直す。アドレスに残っている、前に開いた状態は消す */
-  const restart = (player: Player, changes: Partial<Experiment>): void => {
+  const restart = ({ sample: next, settings, engine }: Build, changes: Pick<Experiment, 'before' | 'drafts'>): void => {
     turn.current += 1;
-    change({ ...changes, notice: null });
-    handle.open(player);
+    setExperiment((now) => ({ ...now, ...changes, sample: next, look: lookFor(now.look, engine.chambers.length), notice: null }));
+    handle.open(createPlayer(engine), settings);
     clearAddress();
   };
 
   const write: ExperimentHandle['write'] = (key, text) => setExperiment((now) => ({ ...now, drafts: { ...now.drafts, [key]: text } }));
-  const choose: ExperimentHandle['choose'] = (next) => restart(createPlayer(sampleEngine(next)), { sample: next, before: null, drafts: {} });
+  const choose: ExperimentHandle['choose'] = (next) => restart(build(next), { before: null, drafts: {} });
   const rebuild: ExperimentHandle['rebuild'] = (changes) => {
     const { player, comparer } = handle;
     if (!player.finish()) return;
-    const settings = { ...settingsOf(player.engine.definition), ...player.record.state.controls, ...changes };
+    const settings = { ...handle.settings, ...player.record.state.controls, ...changes };
     // 当てはめた値のほかは、書きかけのまま残す
     const rest = Object.fromEntries(Object.entries(drafts).filter(([key]) => !Object.hasOwn(changes, key)));
     const { outcome } = comparer;
     // まだ動かしていないうちに続けて組み替えたら、動かした結果のほうを「前」に残す
-    restart(createPlayer(engineFrom(sample, settings)), { before: outcome.average.degrees > 0 ? outcome : (before ?? outcome), drafts: rest });
+    restart(build(sample, settings), { before: outcome.average.degrees > 0 ? outcome : (before ?? outcome), drafts: rest });
   };
   const see: ExperimentHandle['see'] = (changes) => setExperiment((now) => ({ ...now, look: { ...now.look, ...changes } }));
   const closeNotice = (): void => change({ notice: null });
   const copy: ExperimentHandle['copy'] = async () => {
     const mine = (turn.current += 1);
     handle.act((player) => player.release()); // つまみの値は、先に記録にする
-    const text = textOf(sample, handle.player, look);
+    const text = textOf({ sample, settings: handle.settings, player: handle.player, look });
     if (text === null) {
       change({ notice: { kind: 'too-far' } });
       return false;

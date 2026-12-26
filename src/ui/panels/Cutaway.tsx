@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { type Engine, inspect, shake, type State, type Stroke } from '../../engine';
+import { type ChamberState, type Engine, inspect, shake, type State, type Stroke } from '../../engine';
 import type { Text } from '../../text';
 import { force } from '../../text/format';
 import type { Size } from '../hooks/use-size';
@@ -120,6 +120,8 @@ function ShakeArrow({ angle, share }: { readonly angle: number; readonly share: 
 interface CutawayProps {
   readonly engine: Engine;
   readonly shown: Shown;
+  /** 描く気筒（0 から数える） */
+  readonly cylinder: number;
   readonly size: Size;
   /** 小さい図か。文字を出さない */
   readonly isSmall: boolean;
@@ -129,20 +131,22 @@ interface CutawayProps {
 }
 
 /** いまのガスの名前。行程か、燃えていれば「燃焼中」 */
-export function gasName(engine: Engine, state: State, text: Text): string {
-  const { stroke, burning } = inspect(engine, state);
+export function gasName(engine: Engine, state: State, text: Text, cylinder = 0): string {
+  const { stroke, burning } = inspect(engine, state, cylinder);
   return burning ? text.burning : text.strokes[stroke];
 }
+/** 気筒の番号を添えた文字。1 気筒なら、そのまま */
+export const withCylinder = ({ chambers }: Engine, cylinder: number, detail: string, text: Text): string => (chambers.length > 1 ? text.cylinder.detail(cylinder + 1, detail) : detail);
 
-/** 断面図（UI-03）。 */
-export function Cutaway({ engine, shown: { state, events }, size, isSmall, strongest, text }: CutawayProps) {
+/** 断面図（UI-03・UI-11）。 */
+export function Cutaway({ engine, shown: { state, events }, cylinder, size, isSmall, strongest, text }: CutawayProps) {
   const t = text.cutaway;
   const body = bodyOf(engine);
-  const pose = poseOf(engine, state);
-  const { stroke, stopped, burning } = inspect(engine, state);
-  const { fired } = state.chambers[0];
+  const pose = poseOf(engine, state, cylinder);
+  const { stroke, stopped, burning } = inspect(engine, state, cylinder);
+  const { fired } = state.chambers[cylinder] as ChamberState;
   const color = burning ? 'var(--color-burning)' : GAS[stroke];
-  const gas = gasName(engine, state, text);
+  const gas = gasName(engine, state, text, cylinder);
   const { head } = body;
 
   const height = body.bottom - body.top;
@@ -158,21 +162,21 @@ export function Cutaway({ engine, shown: { state, events }, size, isSmall, stron
   const turning = stopped ? t.stopped : state.omega === 0 ? t.still : state.omega < 0 ? t.reversed : null;
 
   return (
-    <svg viewBox={`${-width / 2} ${body.top} ${width} ${height}`} role="img" aria-label={t.describe(gas)} className="block size-full">
+    <svg viewBox={`${-width / 2} ${body.top} ${width} ${height}`} role="img" aria-label={t.describe(withCylinder(engine, cylinder, gas, text))} className="block size-full">
       <circle data-part="flywheel" r={body.flywheel} className="fill-flywheel stroke-line" strokeWidth={2} />
-      <circle data-part="mark" cx={polar(state.angle + 90, body.flywheel - 8)[0]} cy={polar(state.angle + 90, body.flywheel - 8)[1]} r={3.5} className="fill-muted" />
+      <circle data-part="mark" cx={polar(pose.angle + 90, body.flywheel - 8)[0]} cy={polar(pose.angle + 90, body.flywheel - 8)[1]} r={3.5} className="fill-muted" />
       <rect data-part="gas" x={-body.halfBore} y={head} width={2 * body.halfBore} height={pose.crown - head} fill={color} opacity={0.78} />
       <Block {...body} />
       <Valve side={-1} head={head} lift={pose.intake} color="var(--color-intake)" />
       <Valve side={1} head={head} lift={pose.exhaust} color="var(--color-exhaust)" />
       <path d={`M-3 ${head - 40}h6v36l-1 5h-4l-1 -5z`} className="fill-ink" />
       <Moving body={body} pose={pose} />
-      {body.shaftWeight > 0 ? <Shaft weight={body.shaftWeight} angle={state.angle} /> : null}
+      {body.shaftWeight > 0 ? <Shaft weight={body.shaftWeight} angle={pose.angle} /> : null}
       <TurnArrow omega={state.omega} />
       {/* まだ 1 区間も進めていなければ、いまの力が基準になる */}
       {strongest === null || shaking === 0 ? null : <ShakeArrow angle={(Math.atan2(horizontal, vertical) * 180) / Math.PI} share={shaking / Math.max(strongest, shaking)} />}
       {/* 火花の印。点火した区間の、点火の角度から後にだけ出す */}
-      {fired && events.some(({ kind }) => kind === 'spark') ? (
+      {fired && events.some((event) => event.kind === 'spark' && event.cylinder === cylinder) ? (
         <path data-part="spark" transform={`translate(0 ${head + 2})`} d="M0 -11L2.6 -3.6L10.5 -3.4L4.2 1.4L6.5 9L0 4.4L-6.5 9L-4.2 1.4L-10.5 -3.4L-2.6 -3.6z" className="fill-spark stroke-burning" strokeWidth={1.5} />
       ) : null}
       {isSmall ? null : (

@@ -1,4 +1,4 @@
-import { type ChamberState, CYCLE, type EngineEvent, type Point, type State } from '../../engine';
+import { type ChamberState, CYCLE, type EngineEvent, mapCylinders, type Point, type State } from '../../engine';
 
 // 図に見せている瞬間（docs/architecture.md 5.5）。記録と記録の間を、`trace()` の点から補う。
 
@@ -60,16 +60,18 @@ function between(from: Point, to: Point, elapsed: number): State {
   // 止まる直前でも、2 点の間から出さない
   const moved = Math.min(Math.max(cubic, Math.min(whole, 0)), Math.max(whole, 0));
   const { cycle, angle } = fold(a.cycle, a.angle + moved);
-  const [before, after] = [a.chambers[0], b.chambers[0]];
-  const chamber: ChamberState = {
-    mass: mix(before.mass, after.mass, share),
-    energy: mix(before.energy, after.energy, share),
-    fuel: mix(before.fuel, after.fuel, share),
-    // 点火と燃え終わりは必ず点になっているので、間では変わらない
-    fired: before.fired,
-    burn: before.burn === null ? null : { age: before.burn.age + since, duration: before.burn.duration },
-  };
-  return { ...a, cycle, angle, omega: mix(a.omega, b.omega, share), time: a.time + since, chambers: [chamber] };
+  const chambers = mapCylinders(a.chambers, (before, i): ChamberState => {
+    const after = b.chambers[i] as ChamberState;
+    return {
+      mass: mix(before.mass, after.mass, share),
+      energy: mix(before.energy, after.energy, share),
+      fuel: mix(before.fuel, after.fuel, share),
+      // 点火と燃え終わりは、どの気筒のものも必ず点になっているので、間では変わらない
+      fired: before.fired,
+      burn: before.burn === null ? null : { age: before.burn.age + since, duration: before.burn.duration },
+    };
+  });
+  return { ...a, cycle, angle, omega: mix(a.omega, b.omega, share), time: a.time + since, chambers };
 }
 
 /** 区間の初めから `elapsed` 秒の状態。範囲の外なら、初めか終わりの状態。 */

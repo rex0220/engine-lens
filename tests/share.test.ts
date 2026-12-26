@@ -1,25 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { type Controls, createSession, type Engine, initialState, type State, withControls } from '../src/engine';
-import { type SampleId, sampleEngine } from '../src/samples';
+import { type Controls, createSession, initialState, type State, withControls } from '../src/engine';
+import { type SampleId } from '../src/samples';
 import { decodeShare, encodeShare, MAX_LENGTH, type Shared } from '../src/share';
-import { BUILD_RANGES, buildEngine, SETTING_KEYS, type Settings, settingsOf } from '../src/share/experiment';
-import { FIGURES, FIRST_LOOK, TABS, WAVES } from '../src/share/look';
+import { build, type Build, BUILD_RANGES, differing, sampleEngine, SETTING_KEYS, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
+import { figuresFor, FIRST_LOOK, TABS, WAVES } from '../src/share/look';
 import { TEXTS, tellStory } from '../src/text';
 import { createComparer } from '../src/ui/model/compare';
 import { openStart, openText, type Opened, textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { move, picker, randomNumbers, SAMPLE_IDS, withState } from './helpers';
+import { move, picker, randomNumbers, SINGLES, withState } from './helpers';
 
 const start = (sample: SampleId): string => `v=1&e=${sample}`;
-const built = (sample: SampleId, changes: Partial<Settings> = {}): Engine => {
-  const result = buildEngine(sample, { ...settingsOf(sampleEngine(sample).definition), ...changes });
-  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
-  return result.engine;
-};
+const built = (sample: SampleId, changes: Partial<Settings> = {}): Build => build(sample, { ...settingsOf(sample), ...changes });
 const written = (shared: Partial<Shared> & Pick<Shared, 'engine' | 'opening'>): string => {
-  const text = encodeShare({ sample: 'idle-1', look: FIRST_LOOK, ...shared });
+  const text = encodeShare({ sample: 'idle-1', settings: STANDARD, look: FIRST_LOOK, ...shared });
   if (text === null) throw new Error('URL にできない');
   return text;
 };
@@ -43,23 +39,24 @@ const swapped = (list: string, index: number, value: string): string => list.spl
 const bits = (state: State): string => JSON.stringify(state, (_, value: unknown) => (Object.is(value, -0) ? '-0' : value));
 
 /** 記録 `position` の URL を開き、同じ記録になるかを見る。 */
-function checkRecord(player: Player, sample: SampleId): void {
-  const text = textOf(sample, player, FIRST_LOOK);
+function checkRecord(player: Player, sample: SampleId, settings: Settings = settingsOf(sample)): void {
+  const text = textOf({ sample, settings, player, look: FIRST_LOOK });
   if (text === null) throw new Error('URL にできない');
   const { record, oldest } = player;
-  const { player: other, notice, look } = opened(text);
+  const { player: other, settings: read, notice, look } = opened(text);
   const before = record.position > oldest ? player.recordAt(record.position - 1) : null;
   const same =
     notice === null &&
     bits(other.record.state) === bits(record.state) &&
     JSON.stringify([other.record.events, other.latest, other.engine.definition, look]) === JSON.stringify([record.events, before === null ? 0 : 1, player.engine.definition, FIRST_LOOK]) &&
+    differing(read, settings).length === 0 &&
     (before === null || (other.record.cause.type === record.cause.type && bits(other.recordAt(0).state) === bits(before.state))) &&
-    textOf(sample, other, look) === text; // 読んだ URL を書き直すと、一字ずつ同じ
+    textOf({ sample, settings: read, player: other, look }) === text; // 読んだ URL を書き直すと、一字ずつ同じ
   if (!same) throw new Error(`違う: ${text}`);
 }
 
 describe('共有 URL の往復（SHR-01・SHR-04）', () => {
-  it.each(SAMPLE_IDS)('%s のすべての記録が、直前の記録とできごとも含めて、ビットまで同じに戻る', (id) => {
+  it.each(SINGLES)('%s のすべての記録が、直前の記録とできごとも含めて、ビットまで同じに戻る', (id) => {
     const player = createPlayer(sampleEngine(id));
     checkRecord(player, id);
     let count = 0;
@@ -76,13 +73,14 @@ describe('共有 URL の往復（SHR-01・SHR-04）', () => {
     const pick = picker(random);
     let records = 0;
     for (let i = 0; i < 12; i += 1) {
-      const sample = SAMPLE_IDS[Math.floor(random() * SAMPLE_IDS.length)]!;
+      const sample = SINGLES[Math.floor(random() * SINGLES.length)]!;
       const changes = Object.fromEntries(Object.entries(BUILD_RANGES).filter(() => random() < 0.5).map(([key, { min, max }]) => [key, pick(min, max)]));
-      const player = createPlayer(built(sample, { ...changes, ...(random() < 0.5 ? { from: random() < 0.5 ? 'kick' : 'running', throttle: random(), advance: pick(-20, 60), spark: random() < 0.8 } : {}) }));
+      const { settings, engine } = built(sample, { ...changes, ...(random() < 0.5 ? { from: random() < 0.5 ? 'kick' : 'running', throttle: random(), advance: pick(-20, 60), spark: random() < 0.8 } : {}) });
+      const player = createPlayer(engine);
       for (let n = 0; n < 40; n += 1) {
         if (random() < 0.15) player.control([{ throttle: random() }, { load: pick(0, 20) }, { advance: pick(-20, 60) }, { spark: random() < 0.5 }][Math.floor(random() * 4)] as Partial<Controls>);
         else player.step();
-        checkRecord(player, sample);
+        checkRecord(player, sample, settings);
         records += 1;
       }
     }
@@ -93,13 +91,14 @@ describe('共有 URL の往復（SHR-01・SHR-04）', () => {
     const idle = sampleEngine('idle-1');
     const opening = { state: initialState(idle) };
     expect(written({ engine: idle, opening })).toBe('v=1&e=idle-1');
-    const changes: Settings = { inertia: 0.02, ratio: 9.5, mass: 0.5, weight: 0.25, shaft: 0.75, from: 'kick', rpm: 1500, throttle: 1, load: 1e-7, advance: -5, spark: false };
-    const engine = built('idle-1', changes);
+    const changes: Settings = { layout: '1', inertia: 0.02, ratio: 9.5, mass: 0.5, weight: 0.25, shaft: 0.75, from: 'kick', rpm: 1500, throttle: 1, load: 1e-7, advance: -5, spark: false };
+    const { settings, engine } = built('idle-1', changes);
     const set = 'set=inertia:0.02,ratio:9.5,mass:0.5,weight:0.25,shaft:0.75,from:kick,rpm:1500,throttle:1,load:1e-7,advance:-5,spark:0';
-    expect(written({ engine, opening: { state: initialState(engine) }, look: { figure: 'pv', wave: 'speed', tab: 'compare' } })).toBe(`v=1&e=idle-1&${set}&fig=pv&wave=speed&tab=compare`);
-    expect(settingsOf(read(`v=1&e=idle-1&${set}`).engine.definition)).toEqual(changes);
+    expect(written({ settings, engine, opening: { state: initialState(engine) }, look: { figure: 'pv', wave: 'speed', tab: 'compare', cylinder: 0 } })).toBe(`v=1&e=idle-1&${set}&fig=pv&wave=speed&tab=compare`);
+    expect(read(`v=1&e=idle-1&${set}`).settings).toEqual(changes);
     // 見本と違うものだけを書く
-    expect(written({ sample: 'kick-start-1', engine: built('kick-start-1', { from: 'running' }), opening: { state: initialState(built('kick-start-1', { from: 'running' })) } })).toBe('v=1&e=kick-start-1&set=from:running');
+    const kick = built('kick-start-1', { from: 'running' });
+    expect(written({ ...kick, opening: { state: initialState(kick.engine) } })).toBe('v=1&e=kick-start-1&set=from:running');
   });
 
   it('状態は、決まった順の 15 個。燃えていなければ、2 つは空', () => {
@@ -117,7 +116,7 @@ describe('共有 URL の往復（SHR-01・SHR-04）', () => {
     player.control({ load: 3 });
     player.control({ load: 0 });
     expect(player.record.state).toEqual(initialState(player.engine));
-    const text = textOf('idle-1', player, FIRST_LOOK)!;
+    const text = textOf({ sample: 'idle-1', settings: STANDARD, player: player, look: FIRST_LOOK })!;
     expect(text).toMatch(/^v=1&e=idle-1&now=[^&]+&last=[^&]+$/);
     const { player: other, notice } = opened(text);
     expect([notice, other.latest, other.record.cause]).toEqual([null, 1, { type: 'control', changes: { load: 0 } }]);
@@ -128,10 +127,10 @@ describe('共有 URL の往復（SHR-01・SHR-04）', () => {
     const player = createPlayer(sampleEngine('idle-1'));
     player.step();
     player.step();
-    const { player: other } = opened(textOf('idle-1', player, FIRST_LOOK)!);
+    const { player: other } = opened(textOf({ sample: 'idle-1', settings: STANDARD, player: player, look: FIRST_LOOK })!);
     other.stepBack();
     expect([other.record.state.angle, other.record.position, other.oldest]).toEqual([15, 0, 0]);
-    const text = textOf('idle-1', other, FIRST_LOOK)!;
+    const text = textOf({ sample: 'idle-1', settings: STANDARD, player: other, look: FIRST_LOOK })!;
     expect(text).toMatch(/^v=1&e=idle-1&now=[^&]+$/);
     const { player: again, notice } = opened(text);
     const before = again.record;
@@ -144,15 +143,15 @@ describe('共有 URL の往復（SHR-01・SHR-04）', () => {
     for (let i = 0; i < 20; i += 1) player.step();
     player.seek(player.oldest);
     expect(player.oldest).toBe(16);
-    expect(textOf('idle-1', player, FIRST_LOOK)).toMatch(/^v=1&e=idle-1&now=[^&]+$/);
+    expect(textOf({ sample: 'idle-1', settings: STANDARD, player: player, look: FIRST_LOOK })).toMatch(/^v=1&e=idle-1&now=[^&]+$/);
     checkRecord(player, 'idle-1');
   });
 
   it('見え方のすべての組が、往復して同じ（SHR-03）', () => {
-    const { engine, opening } = read(start('early-spark-1'));
-    for (const figure of FIGURES) for (const wave of WAVES) for (const tab of TABS) {
-      const look = { figure, wave, tab };
-      const text = written({ sample: 'early-spark-1', engine, opening, look });
+    const { settings, engine, opening } = read(start('early-spark-1'));
+    for (const figure of figuresFor(1)) for (const wave of WAVES) for (const tab of TABS) {
+      const look = { figure, wave, tab, cylinder: 0 };
+      const text = written({ sample: 'early-spark-1', settings, engine, opening, look });
       expect(read(text).look).toEqual(look);
       expect(text.split('&')).toHaveLength(2 + Number(figure !== 'section') + Number(wave !== 'torque') + Number(tab !== 'values'));
     }
@@ -161,19 +160,19 @@ describe('共有 URL の往復（SHR-01・SHR-04）', () => {
   it('時刻かサイクルが上限を超えた状態は、URL にしない（1C-07）', () => {
     const idle = sampleEngine('idle-1');
     const at = withState(initialState(idle), { time: 1e6 });
-    expect(encodeShare({ sample: 'idle-1', engine: idle, opening: { state: at }, look: FIRST_LOOK })).not.toBeNull();
-    expect(encodeShare({ sample: 'idle-1', engine: idle, opening: { state: move(idle, at).next, before: at }, look: FIRST_LOOK })).toBeNull();
+    expect(encodeShare({ sample: 'idle-1', settings: STANDARD, engine: idle, opening: { state: at }, look: FIRST_LOOK })).not.toBeNull();
+    expect(encodeShare({ sample: 'idle-1', settings: STANDARD, engine: idle, opening: { state: move(idle, at).next, before: at }, look: FIRST_LOOK })).toBeNull();
     const far = withState(initialState(idle), { cycle: -1e9 - 1 });
-    expect(encodeShare({ sample: 'idle-1', engine: idle, opening: { state: withState(far, { cycle: -1e9 }), before: far }, look: FIRST_LOOK })).toBeNull();
+    expect(encodeShare({ sample: 'idle-1', settings: STANDARD, engine: idle, opening: { state: withState(far, { cycle: -1e9 }), before: far }, look: FIRST_LOOK })).toBeNull();
   });
 
   it('書ける、いちばん長い URL でも、読める長さに収まる', () => {
     // 桁の多い数だけで作る。負の指数の付く数が、いちばん長い
     const long = 1.2345678901234568e-7;
-    const engine = built('early-spark-1', { inertia: 0.012345678901234568, ratio: 12.345678901234567, mass: 0.12345678901234568, weight: long, shaft: long, from: 'running', rpm: 1234.5678901234567, throttle: long, load: long, advance: -long, spark: false });
+    const { settings, engine } = built('early-spark-1', { inertia: 0.012345678901234568, ratio: 12.345678901234567, mass: 0.12345678901234568, weight: long, shaft: long, from: 'running', rpm: 1234.5678901234567, throttle: long, load: long, advance: -long, spark: false });
     const [content] = initialState(engine).chambers;
     const state = withState(initialState(engine), { cycle: -123456789, angle: 123.45678901234568, omega: 0, time: 123456.78901234567, cycleEnergy: long }, { mass: content.mass * 1.0000000001, energy: content.energy * 1.0000000001, fuel: long, burn: { age: long, duration: 0.012345678901234567 } });
-    const text = written({ sample: 'early-spark-1', engine, opening: { state: withControls(state, { throttle: 2 * long }), before: state }, look: { figure: 'section', wave: 'temperature', tab: 'vibration' } });
+    const text = written({ sample: 'early-spark-1', settings, engine, opening: { state: withControls(state, { throttle: 2 * long }), before: state }, look: { figure: 'section', wave: 'temperature', tab: 'vibration', cylinder: 0 } });
     expect(text.length).toBeGreaterThan(700);
     expect(text.length * 1.5).toBeLessThan(MAX_LENGTH);
     expect(problem(text)).toBe('ok');
@@ -183,7 +182,7 @@ describe('共有 URL の往復（SHR-01・SHR-04）', () => {
 describe('他人の作った URL の検査（SHR-02）', () => {
   const player = createPlayer(sampleEngine('light-flywheel-1'));
   for (let i = 0; i < 5; i += 1) player.step();
-  const FULL = textOf('light-flywheel-1', player, { figure: 'wave', wave: 'pressure', tab: 'vibration' })!;
+  const FULL = textOf({ sample: 'light-flywheel-1', settings: settingsOf('light-flywheel-1'), player, look: { figure: 'wave', wave: 'pressure', tab: 'vibration', cylinder: 0 } })!;
   const [NOW, LAST] = [/now=([^&]+)/.exec(FULL)![1]!, /last=([^&]+)/.exec(FULL)![1]!];
   const HEAD = start('light-flywheel-1');
   /** いまの状態の、`index` 番目を書き換えたもの */
@@ -265,7 +264,7 @@ describe('他人の作った URL の検査（SHR-02）', () => {
     const player = createPlayer(sampleEngine('idle-1'));
     player.control({ load: 3 });
     player.control({ load: 0 });
-    const text = textOf('idle-1', player, FIRST_LOOK)!;
+    const text = textOf({ sample: 'idle-1', settings: STANDARD, player: player, look: FIRST_LOOK })!;
     expect(problem(text)).toBe('ok');
     expect(problem(text.replace(/&last=.*/, ''))).toBe('unreadable');
   });
@@ -313,7 +312,7 @@ describe('他人の作った URL の検査（SHR-02）', () => {
 
 describe('開いた画面（SHR-03・SHR-04、STP-10）', () => {
   it('短い URL は、その実験の初めを開く', () => {
-    for (const id of SAMPLE_IDS) {
+    for (const id of SINGLES) {
       const { sample, player, look, notice } = opened(start(id));
       expect([sample, player.record, player.latest, player.motion, look, notice]).toEqual([id, createSession(sampleEngine(id)).current, 0, 'still', FIRST_LOOK, null]);
     }
@@ -323,12 +322,12 @@ describe('開いた画面（SHR-03・SHR-04、STP-10）', () => {
   it('直前の記録がつながらなければ、いまの状態だけで開いて、そう知らせる', () => {
     const player = createPlayer(sampleEngine('idle-1'));
     for (let i = 0; i < 6; i += 1) player.step();
-    const text = textOf('idle-1', player, FIRST_LOOK)!;
+    const text = textOf({ sample: 'idle-1', settings: STANDARD, player: player, look: FIRST_LOOK })!;
     const { player: other, notice } = opened(text.replace(/(&last=0),75,/, '$1,60,'));
     expect([notice, other.latest, other.record.cause, other.droppedBefore]).toEqual([{ kind: 'dropped' }, 0, { type: 'opened' }, true]);
     expect(bits(other.record.state)).toBe(bits(player.record.state));
     // 開いた記録から URL を作ると、直前の記録は入らない
-    expect(textOf('idle-1', other, FIRST_LOOK)).toBe(text.replace(/&last=.*/, ''));
+    expect(textOf({ sample: 'idle-1', settings: STANDARD, player: other, look: FIRST_LOOK })).toBe(text.replace(/&last=.*/, ''));
   });
 
   it.each([1, 2])('種 %d: 検査を通る、でたらめな状態を開いて動かしても、解説と「前と後」が壊れない', (seed) => {
@@ -336,8 +335,8 @@ describe('開いた画面（SHR-03・SHR-04、STP-10）', () => {
     const pick = picker(random);
     let tried = 0;
     for (let i = 0; i < 150; i += 1) {
-      const sample = SAMPLE_IDS[Math.floor(random() * SAMPLE_IDS.length)]!;
-      const engine = built(sample, { inertia: pick(0.001, 10), ratio: pick(4, 25) });
+      const sample = SINGLES[Math.floor(random() * SINGLES.length)]!;
+      const { settings, engine } = built(sample, { inertia: pick(0.001, 10), ratio: pick(4, 25) });
       const isStill = random() < 0.4;
       const angle = isStill ? random() * 719.99 : 15 * Math.floor(random() * 48);
       const temperature = pick(50, 20_000);
@@ -347,12 +346,12 @@ describe('開いた画面（SHR-03・SHR-04、STP-10）', () => {
         cycle: Math.round(pick(-1e9, 1e9)), angle, omega: isStill ? 0 : (random() < 0.5 ? -1 : 1) * pick(1e-9, 2000), time: pick(1e-9, 1e6), cycleEnergy: pick(1e-12, 1e6),
         controls: { throttle: random(), load: pick(0.1, 1000), advance: pick(-20, 60), spark: random() < 0.9 },
       }, { mass, energy: mass * engine.gas.heatAtVolume * temperature, fuel: mass * engine.fuel.share * random(), fired: random() < 0.5, burn: random() < 0.5 ? null : { age: duration * random() * 0.999, duration } });
-      const text = encodeShare({ sample, engine, opening: { state }, look: FIRST_LOOK });
+      const text = encodeShare({ sample, settings, engine, opening: { state }, look: FIRST_LOOK });
       if (text === null) continue;
       tried += 1;
       const { player } = opened(text);
       const recent = createRecent(player);
-      const [teller, comparer] = [createTeller(player, recent), createComparer(player)];
+      const [teller, comparer] = [createTeller(player, recent), createComparer(player, settings)];
       for (let n = 0; n < 6; n += 1) {
         const texts = Object.values(TEXTS).map((words) => Object.values(tellStory(teller.story!, words)).flat().join(' '));
         const { average, highestPressure, strongestShake, zero } = comparer.outcome;

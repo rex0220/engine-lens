@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSession, type HistoryRecord, inspect, type State, trace } from '../src/engine';
-import { type SampleId, sampleEngine } from '../src/samples';
+import { type SampleId } from '../src/samples';
+import { sampleEngine } from '../src/share/experiment';
 import { LANDMARKS } from '../src/ui/model/landmarks';
 import { createPlayer, KEY_SECONDS, type Player, type PlayerOptions, SLOWNESSES } from '../src/ui/model/player';
 import { stateAt, totalAngle } from '../src/ui/model/reel';
