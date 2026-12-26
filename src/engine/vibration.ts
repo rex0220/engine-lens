@@ -1,39 +1,57 @@
+import { cylinderAngle } from './cylinders';
 import type { Engine } from './definition/compile';
 import { inspect } from './inspect';
 import { kineticEnergy, type State } from './state';
 import { RADIANS_PER_DEGREE, RADIANS_PER_SECOND_PER_RPM } from './units';
 
-/** 台を揺らす力（N）。上と、正転でピンが上死点から動き出す側が正（PHY-08）。 */
-export interface Shake {
+/** 上下と横の成分。上と、正転でピンが上死点から動き出す側が正（PHY-08）。 */
+export interface Sway {
   readonly vertical: number;
   readonly horizontal: number;
+}
+/** 台を揺らす力（N。全気筒の合計）と、偶力。 */
+export interface Shake extends Sway {
+  /**
+   * 並びの真ん中から見た、力 × 位置の合計（N·m）（PHY-10）。台を傾けるように揺らす。上下の力によるものと、横の力によるもの。
+   * 位置は、1 番から最後の気筒へ向かう向きが正。間隔は仮の値（AD-30）
+   */
+  readonly couple: Sway;
 }
 
 /**
  * 部品が動くことで、台を揺らす力。`speed` は角度の速さ（rad/s）、`acceleration` はその変わる速さ（rad/s²）。
  * 気筒の中のガスは、シリンダーヘッドとクランクを反対向きに押すので、台を上下に揺らさない（設計書 5.3）。
  */
-function shakeAt({ reciprocating }: Engine, angle: number, speed: number, acceleration: number): Shake {
-  const { mass, radius, pistonAt, counterweight, shaft } = reciprocating;
-  const { slope, curve } = pistonAt(angle);
-  const theta = angle * RADIANS_PER_DEGREE;
-  const sin = Math.sin(theta);
-  const cos = Math.cos(theta);
+function shakeAt({ chambers, reciprocating }: Engine, angle: number, speed: number, acceleration: number): Shake {
+  const { mass, radius, pistonAt, counterweight, shaft, spacing } = reciprocating;
   const square = speed * speed;
-  return Object.freeze({
-    vertical: mass * (curve * square + slope * acceleration - (counterweight + shaft) * radius * (cos * square + sin * acceleration)) + 0,
-    horizontal: (shaft - counterweight) * mass * radius * (sin * square - cos * acceleration) + 0,
+  const force = { vertical: 0, horizontal: 0 };
+  const couple = { vertical: 0, horizontal: 0 };
+  chambers.forEach(({ delay }, i) => {
+    const local = cylinderAngle(angle, delay);
+    const { slope, curve } = pistonAt(local);
+    const theta = local * RADIANS_PER_DEGREE;
+    const sin = Math.sin(theta);
+    const cos = Math.cos(theta);
+    const vertical = mass * (curve * square + slope * acceleration - (counterweight + shaft) * radius * (cos * square + sin * acceleration));
+    const horizontal = (shaft - counterweight) * mass * radius * (sin * square - cos * acceleration);
+    const place = (i - (chambers.length - 1) / 2) * spacing;
+    force.vertical += vertical;
+    force.horizontal += horizontal;
+    couple.vertical += place * vertical;
+    couple.horizontal += place * horizontal;
   });
+  return Object.freeze({ ...force, couple: Object.freeze(couple) });
 }
 
-/** いまの瞬間に、台を揺らす力。速さの変わり方も入れる。止まっているときは 0。 */
+/** いまの瞬間に、台を揺らす力と偶力。速さの変わり方も入れる。止まっているときは 0。 */
 export function shake(engine: Engine, state: State): Shake {
   const { net, reciprocating } = inspect(engine, state).torque;
   const inertia = 2 * kineticEnergy(engine, state.angle, 1); // 往復する部品のぶんを含む
   return shakeAt(engine, state.angle, state.omega, (net + reciprocating) / inertia);
 }
 
-/** 一定の速さで回るときの、1 回転に 1 回と 2 回の揺れの大きさ（N）。 */
+/** 一定の速さで回るときの、1 回転に 1 回と 2 回の揺れの大きさ（力は N、偶力は N·m）。 */
 export interface ShakeOrders {
   readonly first: Shake;
   readonly second: Shake;
@@ -58,8 +76,11 @@ export function shakeOrders(engine: Engine, rpm: number): { readonly plain: Shak
       }
       return (2 / DIVISIONS) * Math.hypot(cos, sin);
     };
-    const shakeOf = (order: number): Shake =>
-      Object.freeze({ vertical: sizeOf(order, ({ vertical }) => vertical), horizontal: sizeOf(order, ({ horizontal }) => horizontal) });
+    const swayOf = (order: number, pick: (shaking: Shake) => Sway): Sway => ({
+      vertical: sizeOf(order, (shaking) => pick(shaking).vertical),
+      horizontal: sizeOf(order, (shaking) => pick(shaking).horizontal),
+    });
+    const shakeOf = (order: number): Shake => Object.freeze({ ...swayOf(order, (shaking) => shaking), couple: Object.freeze(swayOf(order, ({ couple }) => couple)) });
     return Object.freeze({ first: shakeOf(1), second: shakeOf(2) });
   };
   const plain: Engine = { ...engine, reciprocating: { ...engine.reciprocating, counterweight: 0, shaft: 0 } };

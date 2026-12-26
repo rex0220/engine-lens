@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { type Engine, initialState, type State } from '../src/engine';
-import { stepPair } from '../src/engine/motion';
 import { advance, type StepLimits } from '../src/engine/section';
 import { gasTorque, isStopped, kineticEnergy } from '../src/engine/state';
-import { changed, engineOf, ENOUGH, isBalanced, isDeepFrozen, type Json, move, rpmOf, run, sample, SAMPLE_IDS, totalAngle, untilZero, withState, ZERO } from './helpers';
+import { changed, engineOf, ENOUGH, isBalanced, isDeepFrozen, type Json, move, rpmOf, run, sample, SAMPLE_IDS, stepPair, totalAngle, untilZero, withState, ZERO } from './helpers';
 
 const kinds = (events: readonly { kind: string }[]): string[] => events.map(({ kind }) => kind);
 const idle = engineOf(sample('idle-1'));
@@ -38,7 +37,7 @@ describe('1 区間（STP-01・ENG-04）', () => {
     const from = withState(initialState(idle), { cycle: 3, angle: 15, omega: -100, cycleEnergy: 12 });
     const first = move(idle, from);
     expect(first.next).toMatchObject({ cycle: 3, angle: 0, cycleEnergy: 12 });
-    expect(first.events).toContainEqual({ kind: 'top-dead-center', angle: 0 });
+    expect(first.events).toContainEqual({ kind: 'top-dead-center', angle: 0, cylinder: 0 });
     expect(Object.is(first.next.angle, 0)).toBe(true); // -0 ではない
     const second = move(idle, first.next);
     expect(second.next).toMatchObject({ cycle: 2, angle: 705, cycleEnergy: 12 });
@@ -86,7 +85,7 @@ describe('できごと（STP-09）', () => {
   it.each([15, 15.000000000000057, 14.999999999999943, 15.0000001])('進角 %d° は、345° の目盛りで 1 回だけ点火する（0A-02）', (degrees) => {
     const engine = kick(700, { advance: degrees });
     const { events } = run(engine, initialState(engine), ({ angle }) => angle >= 480);
-    expect(events.filter(({ kind }) => kind === 'spark')).toEqual([{ kind: 'spark', angle: 345 }]);
+    expect(events.filter(({ kind }) => kind === 'spark')).toEqual([{ kind: 'spark', angle: 345, cylinder: 0 }]);
   });
 
   it('弁の角度が目盛りやほかの弁と重なっても、正転でも逆転でも 1 回ずつ', () => {

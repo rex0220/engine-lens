@@ -1,23 +1,35 @@
-import type { Engine } from './definition/compile';
+import { cylinderAngle } from './cylinders';
+import type { Chamber, Engine } from './definition/compile';
 import type { Controls } from './definition/types';
 import { AMBIENT, gasRates, inSeries, pressureOf, valveAreaAt } from './gas';
 import { RADIANS_PER_DEGREE } from './units';
 
-/** 1 区間の計算の途中の値。どれも、時間で足し上げていく数。 */
-export interface Moment {
-  /** 度。1 サイクルの中の角度で、終わりは 720 のこともある */
-  readonly angle: number;
-  readonly omega: number;
-  readonly mass: number;
-  readonly energy: number;
-  readonly fuel: number;
-  /** ここから下は、区間の初めからの合計（J）。収支（PHY-07）に使う */
-  readonly gasWork: number;
-  readonly resistanceWork: number;
-  readonly burnHeat: number;
-  readonly wallHeat: number;
-  readonly enthalpy: number;
-}
+/**
+ * 1 区間の計算の途中の値（AD-25）。どれも、時間で足し上げていく数。
+ * エンジン全体の 3 つの後に、気筒ごとの 7 つが、1 番から順に続く。場所は、下の定数と `placeOf()` で決める。
+ */
+export type Moment = Float64Array;
+
+/** クランクの角度（度）。1 サイクルの中の角度で、終わりは 720 のこともある */
+export const ANGLE = 0;
+export const OMEGA = 1;
+/** 摩擦と負荷に使った仕事。仕事と熱は、区間の初めからの合計（J）で、収支（PHY-07）に使う */
+export const RESISTANCE_WORK = 2;
+const SHARED = 3;
+
+export const MASS = 0;
+export const ENERGY = 1;
+export const FUEL = 2;
+export const GAS_WORK = 3;
+export const BURN_HEAT = 4;
+export const WALL_HEAT = 5;
+export const ENTHALPY = 6;
+const EACH = 7;
+
+/** 気筒ごとの値の場所。`kind` は、`MASS` から `ENTHALPY` まで。 */
+export const placeOf = (cylinder: number, kind: number): number => SHARED + cylinder * EACH + kind;
+export const createMoment = (cylinders: number): Moment => new Float64Array(placeOf(cylinders, 0));
+export const valueAt = (moment: Moment, place: number): number => moment[place] as number;
 
 export interface Burning {
   readonly age: number;
@@ -27,87 +39,91 @@ export interface Burning {
 /** 進む向き。正転が 1、逆転が -1 */
 export type Direction = 1 | -1;
 
-/** 値の変わる速さを、時間 `after`（刻みの初めから）と値から求める関数。 */
-export type RateOf = (moment: Moment, after: number) => Moment;
+/** 値の変わる速さを、時間 `after`（刻みの初めから）と値から求めて、`out` に書く関数。 */
+export type RateOf = (moment: Moment, after: number, out: Moment) => void;
 
 /**
- * 設計書 3.3 の式。抵抗の向きは、区間の初めに決めた進む向きのまま変えない。
+ * 設計書 3.3・6.3 の式。抵抗の向きは、区間の初めに決めた進む向きのまま変えない。
  * 途中の評価点で速さの符号が変わっても、式がなめらかにつながり、収支が合う。
+ *
+ * `burning` は、気筒ごとの燃焼。呼ばれるたびに読むので、刻みの組の間に入れ替えてよい。
+ * 足し算は 1 番の気筒から順に、慣性ははずみ車から、トルクは 0 から始める。1 気筒なら v1.0.0 と同じ順になる（AD-25）。
  */
-export function rateOf(engine: Engine, controls: Controls, direction: Direction, burning: Burning | null): RateOf {
-  const { inertia, friction, frictionPerSpeed, gas, fuel, chambers: [chamber] } = engine;
-  const throttleArea = chamber.throttleArea * controls.throttle;
-  return (moment, after) => {
-    const { angle, omega, energy } = moment;
-    const shape = chamber.shapeAt(angle);
-    const rates = gasRates(gas, fuel, moment, {
-      volume: shape.volume,
-      volumeRate: shape.volumeSlope * omega,
-      wallArea: shape.wallArea,
-      intakeArea: inSeries(valveAreaAt(chamber.intake, angle), throttleArea),
-      exhaustArea: valveAreaAt(chamber.exhaust, angle),
-      burn: burning === null ? null : { age: burning.age + after, duration: burning.duration },
-    });
-    const gasTorque = (pressureOf(gas, energy, shape.volume) - AMBIENT.pressure) * shape.volumeSlope;
+export function rateOf(engine: Engine, controls: Controls, direction: Direction, burning: readonly (Burning | null)[]): RateOf {
+  const { inertia, friction, frictionPerSpeed, gas, fuel, chambers } = engine;
+  return (moment, after, out) => {
+    const angle = valueAt(moment, ANGLE);
+    const omega = valueAt(moment, OMEGA);
+    let torque = 0;
+    let inertiaHalfSlope = 0;
+    let wholeInertia = inertia;
+    for (let i = 0; i < chambers.length; i += 1) {
+      const chamber = chambers[i] as Chamber;
+      const at = placeOf(i, 0);
+      const local = cylinderAngle(angle, chamber.delay);
+      const shape = chamber.shapeAt(local);
+      const burn = burning[i] ?? null;
+      const energy = valueAt(moment, at + ENERGY);
+      const rates = gasRates(gas, fuel, { mass: valueAt(moment, at + MASS), energy, fuel: valueAt(moment, at + FUEL) }, {
+        volume: shape.volume,
+        volumeRate: shape.volumeSlope * omega,
+        wallArea: shape.wallArea,
+        intakeArea: inSeries(valveAreaAt(chamber.intake, local), chamber.throttleArea * controls.throttle),
+        exhaustArea: valveAreaAt(chamber.exhaust, local),
+        burn: burn === null ? null : { age: burn.age + after, duration: burn.duration },
+      });
+      const gasTorque = (pressureOf(gas, energy, shape.volume) - AMBIENT.pressure) * shape.volumeSlope;
+      torque += gasTorque;
+      inertiaHalfSlope += shape.inertiaHalfSlope;
+      wholeInertia += shape.inertia;
+      out[at + MASS] = rates.mass;
+      out[at + ENERGY] = rates.energy;
+      out[at + FUEL] = rates.fuel;
+      out[at + GAS_WORK] = gasTorque * omega;
+      out[at + BURN_HEAT] = rates.burnHeat;
+      out[at + WALL_HEAT] = rates.wallHeat;
+      out[at + ENTHALPY] = rates.enthalpy;
+    }
     const forward = direction * omega;
     const resistance = friction + controls.load + frictionPerSpeed * forward;
-    return {
-      angle: omega / RADIANS_PER_DEGREE,
-      omega: (gasTorque - direction * resistance - shape.inertiaHalfSlope * omega * omega) / (inertia + shape.inertia),
-      mass: rates.mass,
-      energy: rates.energy,
-      fuel: rates.fuel,
-      gasWork: gasTorque * omega,
-      resistanceWork: resistance * forward,
-      burnHeat: rates.burnHeat,
-      wallHeat: rates.wallHeat,
-      enthalpy: rates.enthalpy,
-    };
+    out[ANGLE] = omega / RADIANS_PER_DEGREE;
+    out[OMEGA] = (torque - direction * resistance - inertiaHalfSlope * omega * omega) / wholeInertia;
+    out[RESISTANCE_WORK] = resistance * forward;
   };
 }
 
-const moved = (from: Moment, rate: Moment, h: number): Moment => ({
-  angle: from.angle + rate.angle * h,
-  omega: from.omega + rate.omega * h,
-  mass: from.mass + rate.mass * h,
-  energy: from.energy + rate.energy * h,
-  fuel: from.fuel + rate.fuel * h,
-  gasWork: from.gasWork + rate.gasWork * h,
-  resistanceWork: from.resistanceWork + rate.resistanceWork * h,
-  burnHeat: from.burnHeat + rate.burnHeat * h,
-  wallHeat: from.wallHeat + rate.wallHeat * h,
-  enthalpy: from.enthalpy + rate.enthalpy * h,
-});
+/** 刻みの途中の、4 つの変わる速さ（`a`〜`d`）と、それを求める値（`tried`）を書く場所。 */
+export interface Slopes {
+  readonly a: Moment;
+  readonly b: Moment;
+  readonly c: Moment;
+  readonly d: Moment;
+  readonly tried: Moment;
+}
+export function createSlopes(size: number): Slopes {
+  const room = (): Moment => new Float64Array(size);
+  return { a: room(), b: room(), c: room(), d: room(), tried: room() };
+}
 
-/** 4 次のルンゲ・クッタ法で、時間 h だけ進める（AD-01）。`first` は、初めの値での変わる速さ。 */
-export function rungeKutta(
-  rate: RateOf,
-  from: Moment,
-  h: number,
-  first: Moment = rate(from, 0),
-): { readonly next: Moment; readonly accelerations: readonly number[] } {
-  const a = first;
-  const b = rate(moved(from, a, h / 2), h / 2);
-  const c = rate(moved(from, b, h / 2), h / 2);
-  const d = rate(moved(from, c, h), h);
-  const mean = (key: keyof Moment): number => (a[key] + 2 * b[key] + 2 * c[key] + d[key]) / 6;
-  const next = moved(
-    from,
-    {
-      angle: mean('angle'),
-      omega: mean('omega'),
-      mass: mean('mass'),
-      energy: mean('energy'),
-      fuel: mean('fuel'),
-      gasWork: mean('gasWork'),
-      resistanceWork: mean('resistanceWork'),
-      burnHeat: mean('burnHeat'),
-      wallHeat: mean('wallHeat'),
-      enthalpy: mean('enthalpy'),
-    },
-    h,
-  );
-  return { next, accelerations: [a.omega, b.omega, c.omega, d.omega] };
+function move(from: Moment, rate: Moment, h: number, out: Moment): void {
+  for (let i = 0; i < out.length; i += 1) out[i] = valueAt(from, i) + valueAt(rate, i) * h;
+}
+
+/**
+ * 4 次のルンゲ・クッタ法で、時間 h だけ進めた値を `next` に書く（AD-01）。
+ * `slopes.a` には、初めの値での変わる速さを入れておく。`began` は、この刻みの始まる時間。
+ */
+export function rungeKutta(rate: RateOf, from: Moment, h: number, began: number, { a, b, c, d, tried }: Slopes, next: Moment): void {
+  move(from, a, h / 2, tried);
+  rate(tried, began + h / 2, b);
+  move(from, b, h / 2, tried);
+  rate(tried, began + h / 2, c);
+  move(from, c, h, tried);
+  rate(tried, began + h, d);
+  for (let i = 0; i < next.length; i += 1) {
+    const mean = (valueAt(a, i) + 2 * valueAt(b, i) + 2 * valueAt(c, i) + valueAt(d, i)) / 6;
+    next[i] = valueAt(from, i) + mean * h;
+  }
 }
 
 /** 1 組の刻みに許す誤差。比べる大きさに対する割合（AD-17） */
@@ -115,45 +131,58 @@ const TOLERANCE = 1e-10;
 
 /** 1 組の刻みで進めた値と、その長さを使ってよいかを決める値。 */
 export interface Pair {
+  /** 毎回、新しい場所に書く */
   readonly next: Moment;
   readonly calm: boolean;
   /** 誤差の見積もりの、許す誤差に対する比。1 以下なら使ってよい */
   readonly error: number;
 }
+export type StepPair = (from: Moment, h: number) => Pair;
 
 /**
- * 半分ずつ 2 回の刻みで、時間 h だけ進める（設計書 3.5 の 4）。
+ * 半分ずつ 2 回の刻みで、時間 h だけ進める計算を作る（設計書 3.5 の 4）。途中の値の場所を使い回すので、1 区間に 1 つ作る。
  *
  * `calm` は、その間に、速さがいまの半分を超えて変わらないか、加速度が初めの半分を超えて変わらないこと。
  * 前者なら速さは 0 にならず、後者なら速さは一方へ変わり続けるので、
  * 途中で止まったかどうかが、終わりの速さの符号だけで分かる（AD-16）。
  *
- * `error` は、速さ・質量・ガスのエネルギーの誤差の見積もりのうち、いちばん大きいもの（AD-17）。
+ * `error` は、速さと、気筒ごとの質量・ガスのエネルギーの誤差の見積もりのうち、いちばん大きいもの（AD-17）。
  * 1 回の刻みで進めた値と比べる。4 次の方法では、刻みを半分にすると誤差が 16 分の 1 になるので、差の 15 分の 1 が残りの誤差になる。
  */
-export function stepPair(rate: RateOf, from: Moment, h: number): Pair {
-  const first = rate(from, 0);
-  const whole = rungeKutta(rate, from, h, first);
-  const half = rungeKutta(rate, from, h / 2, first);
-  const rest = rungeKutta((moment, after) => rate(moment, h / 2 + after), half.next, h / 2);
-  const { next } = rest;
+export function createStepPair(rate: RateOf, cylinders: number): StepPair {
+  const whole = createMoment(cylinders);
+  const middle = createMoment(cylinders);
+  /** 初めの値からの 2 回と、真ん中の値からの 1 回。`a` のほかは、同じ場所を使う */
+  const early = createSlopes(whole.length);
+  const late: Slopes = { ...early, a: createMoment(cylinders) };
 
-  let largest = 0;
-  let change = 0;
-  for (const { accelerations } of [whole, half, rest]) {
-    for (const acceleration of accelerations) {
-      largest = Math.max(largest, Math.abs(acceleration));
-      change = Math.max(change, Math.abs(acceleration - first.omega));
+  return (from, h) => {
+    const next = createMoment(cylinders);
+    rate(from, 0, early.a);
+    const first = valueAt(early.a, OMEGA);
+    let largest = 0;
+    let change = 0;
+    const watch = ({ a, b, c, d }: Slopes): void => {
+      for (const slope of [a, b, c, d]) {
+        const acceleration = valueAt(slope, OMEGA);
+        largest = Math.max(largest, Math.abs(acceleration));
+        change = Math.max(change, Math.abs(acceleration - first));
+      }
+    };
+    rungeKutta(rate, from, h, 0, early, whole);
+    watch(early);
+    rungeKutta(rate, from, h / 2, 0, early, middle);
+    watch(early);
+    rate(middle, h / 2, late.a);
+    rungeKutta(rate, middle, h / 2, h / 2, late, next);
+    watch(late);
+    const calm = h * largest <= Math.abs(valueAt(from, OMEGA)) / 2 || change <= Math.abs(first) / 2;
+
+    const errorOf = (place: number, scale: number): number => Math.abs(valueAt(next, place) - valueAt(whole, place)) / 15 / (TOLERANCE * scale);
+    let error = errorOf(OMEGA, Math.max(Math.abs(valueAt(from, OMEGA)), Math.abs(valueAt(next, OMEGA))));
+    for (let i = 0; i < cylinders; i += 1) {
+      for (const place of [placeOf(i, MASS), placeOf(i, ENERGY)]) error = Math.max(error, errorOf(place, valueAt(from, place)));
     }
-  }
-  const calm = h * largest <= Math.abs(from.omega) / 2 || change <= Math.abs(first.omega) / 2;
-
-  const errorOf = (key: 'omega' | 'mass' | 'energy', scale: number): number =>
-    Math.abs(next[key] - whole.next[key]) / 15 / (TOLERANCE * scale);
-  const error = Math.max(
-    errorOf('omega', Math.max(Math.abs(from.omega), Math.abs(next.omega))),
-    errorOf('mass', from.mass),
-    errorOf('energy', from.energy),
-  );
-  return { next, calm, error };
+    return { next, calm, error };
+  };
 }

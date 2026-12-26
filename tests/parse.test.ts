@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { initialState, parseEngine } from '../src/engine';
-import { changed, engineOf, isDeepFrozen, type Json, problems, sample, SAMPLE_IDS } from './helpers';
+import { arranged, changed, engineOf, isDeepFrozen, type Json, LAYOUT_NAMES, LAYOUTS, MULTI, problems, sample, SAMPLE_IDS } from './helpers';
 
 const broken = (change: (json: Json) => void): string[] => problems(changed('idle-1', change));
 /** "a.b[0].c" の場所の値を書き換える。 */
@@ -70,7 +70,7 @@ describe('定義 JSON の検査（DEF-01〜DEF-03・DEF-07）', () => {
     ['balancer.counterweight', 0, 1],
     ['balancer.shaft', 0, 1],
     ['cylinders[0].compressionRatio', 4, 25],
-    ['cylinders[0].reciprocatingMass', 0.01, 5],
+    ['cylinders[0].reciprocatingMass', 0.001, 5],
     ['intake.open', -60, 40],
     ['intake.close', 150, 280],
     ['exhaust.open', 440, 570],
@@ -160,17 +160,51 @@ describe('気筒の一覧と「未対応」（DEF-04・DEF-08）', () => {
     json.cylinders.push({ ...json.cylinders[0], id: '2', delay: 360, ...changes });
   };
 
-  it('書き方の正しい 2 気筒、軽油、水素は「未対応」', () => {
-    expect(broken(second())).toEqual(['unsupported cylinders']);
+  it('軽油と水素は「未対応」。ほかの「未対応」と、まとめて知らせる', () => {
     expect(broken(put('fuel', 'diesel'))).toEqual(['unsupported fuel']);
     expect(broken(put('fuel', 'hydrogen'))).toEqual(['unsupported fuel']);
-    expect(broken((json) => (second()(json), (json.fuel = 'diesel')))).toEqual(['unsupported cylinders', 'unsupported fuel']);
+    expect(broken((json) => (second({ delay: 90 })(json), (json.fuel = 'diesel')))).toEqual(['unsupported cylinders', 'unsupported fuel']);
   });
 
   it('書き誤りがあれば、「未対応」は知らせない', () => {
-    expect(broken((json) => (second()(json), (json.start.rpm = 0)))).toEqual(['error start.rpm']);
+    expect(broken((json) => (second({ delay: 90 })(json), (json.start.rpm = 0)))).toEqual(['error start.rpm']);
     expect(broken(second({ id: '1' }))).toEqual(['error cylinders[1].id']);
     expect(broken(second({ delay: 720 }))).toEqual(['error cylinders[1].delay']);
+  });
+
+  it.each(LAYOUT_NAMES)('並び %s は動かせる（DEF-09）。気筒の名前は、違ってよい', (name) => {
+    expect(problems(arranged(name))).toEqual([]);
+    const { delays } = LAYOUTS[name];
+    const engine = engineOf(arranged(name));
+    expect(engine.chambers.map(({ delay }) => delay)).toEqual(delays);
+    expect(initialState(engine).chambers.length).toBe(delays.length);
+  });
+
+  it('ほかの並びは「未対応」。気筒の数と遅れが同じでも、順が違えば断る（DEF-09）', () => {
+    const lined = (delays: readonly number[]) =>
+      broken((json) => (json.cylinders = delays.map((delay, i) => ({ ...json.cylinders[0], id: String(i), delay }))));
+    const wrong = [
+      [0, 0], [0, 90], [0, 540], [0, 359.999999], [0, 240, 480], [0, 180, 540, 360], [0, 360, 180, 540], [0, 540, 180, 360, 90], [0, 180, 360, 540],
+      [0, 120, 240, 360, 480, 600], [0, 480, 240, 600, 360, 120], [0, 540, 180, 360, 540, 180],
+    ];
+    for (const delays of wrong) expect(lined(delays), delays.join()).toEqual(['unsupported cylinders']);
+  });
+
+  it('値の違う気筒、キック、バランサー軸のある多気筒は「未対応」（DEF-09・DEF-11、6.3）', () => {
+    for (const changes of [{ bore: 71 }, { stroke: 64 }, { rod: 121 }, { compressionRatio: 10.1 }, { reciprocatingMass: 0.26 }]) {
+      expect(broken(second(changes)), JSON.stringify(changes)).toEqual(['unsupported cylinders']);
+    }
+    for (const name of MULTI) {
+      expect(problems(arranged(name, (json) => (json.start.from = 'kick')))).toEqual(['unsupported start.from']);
+      expect(problems(arranged(name, (json) => (json.balancer.shaft = 0.1)))).toEqual(['unsupported balancer.shaft']);
+    }
+    // 最後の気筒だけが違っても、見つける
+    const six = arranged('6');
+    six.cylinders[5].bore += 0.001;
+    expect(problems(six)).toEqual(['unsupported cylinders']);
+    six.start.from = 'kick';
+    six.cylinders[5].delay = 0;
+    expect(problems(six)).toEqual(['unsupported cylinders', 'unsupported cylinders', 'unsupported start.from']);
   });
 
   it('気筒の数と、1 番の気筒の遅れ', () => {

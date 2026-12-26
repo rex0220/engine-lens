@@ -1,4 +1,5 @@
-import type { Engine } from './definition/compile';
+import { cylinderAngle } from './cylinders';
+import type { Chamber, Engine } from './definition/compile';
 import { pressureOf } from './gas';
 import { advance, type Balance, type EngineEvent, type Point, type Visit } from './section';
 import type { State } from './state';
@@ -14,10 +15,13 @@ export interface Trace {
   readonly points: readonly Point[];
   /** 区間にかかった時間（秒） */
   readonly elapsed: number;
-  /** 最高圧力（Pa）。間引く前の点から取る */
+  /** 最高圧力（Pa）。すべての気筒の中の最大で、間引く前の点から取る。下の 3 つも、間引く前の点から取る */
   readonly highestPressure: number;
-  /** 台を揺らす力の、上下と横を合わせた大きさの最大（N）。同じく、間引く前の点から取る */
+  /** 台を揺らす力の、上下と横を合わせた大きさの最大（N） */
   readonly strongestShake: number;
+  /** いちばん速いときと遅いときの、回転の速さの大きさ（rad/s）。回転の揺れに使う（UI-15） */
+  readonly fastest: number;
+  readonly slowest: number;
 }
 
 /** 途中の値を残す間隔（度） */
@@ -31,12 +35,19 @@ export function trace(engine: Engine, state: State): Trace | null {
   let elapsed = 0;
   let highestPressure = 0;
   let strongestShake = 0;
+  let fastest = 0;
+  let slowest = Infinity;
   const visit: Visit = (point, isNotable) => {
-    const { angle, chambers: [{ energy }] } = point.state;
+    const { angle, omega, chambers } = point.state;
     const { vertical, horizontal } = shake(engine, point.state);
     elapsed = point.elapsed;
-    highestPressure = Math.max(highestPressure, pressureOf(engine.gas, energy, engine.chambers[0].shapeAt(angle).volume));
+    chambers.forEach(({ energy }, i) => {
+      const { delay, shapeAt } = engine.chambers[i] as Chamber;
+      highestPressure = Math.max(highestPressure, pressureOf(engine.gas, energy, shapeAt(cylinderAngle(angle, delay)).volume));
+    });
     strongestShake = Math.max(strongestShake, Math.hypot(vertical, horizontal));
+    fastest = Math.max(fastest, Math.abs(omega));
+    slowest = Math.min(slowest, Math.abs(omega));
     const last = points.at(-1);
     if (last === undefined || isNotable || travelled(last.state, point.state) >= SPACING) points.push(Object.freeze(point));
   };
@@ -45,5 +56,5 @@ export function trace(engine: Engine, state: State): Trace | null {
   const result = advance(engine, state, undefined, visit);
   if (result.type !== 'moved') return null;
   const { next, events, balance } = result;
-  return Object.freeze({ next, events, balance, points: Object.freeze(points), elapsed, highestPressure, strongestShake });
+  return Object.freeze({ next, events, balance, points: Object.freeze(points), elapsed, highestPressure, strongestShake, fastest, slowest });
 }

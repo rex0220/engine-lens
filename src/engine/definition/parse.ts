@@ -53,7 +53,7 @@ const CYLINDER = {
   stroke: between(20, 200),
   rod: POSITIVE, // stroke との比は、別に調べる
   compressionRatio: between(4, 25),
-  reciprocatingMass: between(0.01, 5),
+  reciprocatingMass: between(0.001, 5), // 合計 0.01 kg を、6 気筒に分けられるように（6.3）
   delay: { accepts: (value: number) => value >= 0 && value < 720, expected: '0 以上 720 未満' },
 } satisfies Readonly<Record<Exclude<keyof CylinderDefinition, 'id'>, Range>>;
 // 面積とピストンの面積の比は、別に調べる
@@ -75,13 +75,13 @@ export const CONTROL_RANGES: Readonly<Record<Exclude<keyof Controls, 'spark'>, R
   load: between(0, 1000),
   advance: between(-20, 60),
 };
-/** 画面で組み替えられる数の範囲（設計書 5.11）。 */
+/** 画面で組み替えられる数の範囲（設計書 5.11）。往復する部品の質量は、全気筒の合計（6.4）。 */
 export const RANGES = Object.freeze({
   inertia: CRANKSHAFT.inertia,
   counterweight: BALANCER.counterweight,
   shaft: BALANCER.shaft,
   compressionRatio: CYLINDER.compressionRatio,
-  reciprocatingMass: CYLINDER.reciprocatingMass,
+  reciprocatingMass: between(0.01, 5),
   rpm: START_RPM,
 });
 
@@ -98,10 +98,29 @@ const isWithin = (value: number, base: number, { min, max }: { readonly min: num
 const FUELS: readonly FuelName[] = ['gasoline', 'diesel', 'hydrogen'];
 const STARTS: readonly StartDefinition['from'][] = ['running', 'kick'];
 const MAX_CYLINDERS = 6;
+/** 動かせる並び。気筒ごとの遅れを、1 番から順に書いたもの（DEF-09） */
+const DELAYS: readonly (readonly number[])[] = [[0], [0, 360], [0, 180], [0, 540, 180, 360], [0, 480, 240, 600, 120, 360]];
 
 const isFields = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const keysOf = <T extends object>(ranges: T): (keyof T & string)[] => Object.keys(ranges) as (keyof T & string)[];
+
+/** 形と値は正しいが、まだ動かせないところ（DEF-08・DEF-09・DEF-11、設計書 6.3）。 */
+function unsupportedIn({ balancer, cylinders, fuel, start }: EngineDefinition): readonly Diagnostic[] {
+  const found: Diagnostic[] = [];
+  const report = (where: string, message: string): void => void found.push({ kind: 'unsupported', where, message });
+  if (!DELAYS.some((delays) => delays.length === cylinders.length && delays.every((delay, i) => delay === cylinders[i]?.delay))) {
+    report('cylinders', 'この気筒の数と遅れの並びは、まだ動かせません。');
+  }
+  const [first] = cylinders;
+  if (cylinders.some((cylinder) => keysOf(CYLINDER).some((key) => key !== 'delay' && cylinder[key] !== first?.[key]))) {
+    report('cylinders', '寸法や質量の違う気筒を並べたエンジンは、まだ動かせません。');
+  }
+  if (cylinders.length > 1 && start.from !== 'running') report('start.from', '気筒が 2 つ以上のエンジンは、まだキックでは始められません。');
+  if (cylinders.length > 1 && balancer.shaft !== 0) report('balancer.shaft', '気筒が 2 つ以上のエンジンには、まだバランサー軸を付けられません。');
+  if (fuel !== 'gasoline') report('fuel', 'ガソリンのほかの燃料は、まだ使えません。');
+  return found;
+}
 
 /** `JSON.parse` した値を検査し、動かせるエンジンにする。見つかる誤りは、まとめて返す（DEF-02・DEF-03・DEF-08）。 */
 export function parseEngine(input: unknown): ParseResult {
@@ -223,12 +242,6 @@ export function parseEngine(input: unknown): ParseResult {
 
   // 誤りが無ければ、すべての項目がそろっている
   const definition = { name, crankshaft, balancer, cylinders, intake, exhaust, fuel, start } as EngineDefinition;
-  const unsupported: Diagnostic[] = [];
-  if (definition.cylinders.length > 1) {
-    unsupported.push({ kind: 'unsupported', where: 'cylinders', message: '気筒が 2 つ以上のエンジンは、まだ動かせません。' });
-  }
-  if (definition.fuel !== 'gasoline') {
-    unsupported.push({ kind: 'unsupported', where: 'fuel', message: 'ガソリンのほかの燃料は、まだ使えません。' });
-  }
+  const unsupported = unsupportedIn(definition);
   return unsupported.length > 0 ? failed(unsupported) : { ok: true, engine: compileEngine(definition) };
 }

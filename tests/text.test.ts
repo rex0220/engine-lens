@@ -109,7 +109,7 @@ const HEADLINES: readonly Story['headline'][] = [
 ];
 
 describe('解説の文（UI-04・UI-07、GEN-04）', () => {
-  const events = EVENTS.map((kind) => ({ kind, angle: 20 }));
+  const events = EVENTS.map((kind) => ({ kind, angle: 20, cylinder: 0 }));
   const stories: readonly Story[] = [...TOPICS.map((topic): Story => ({ headline: HEADLINES[0]!, topics: [topic], events })), ...HEADLINES.map((headline): Story => ({ headline, topics: [], events: [] }))];
 
   it('すべての話題と見出しが、2 つの言語で文になり、同じ数を書く', () => {
@@ -151,7 +151,7 @@ describe('解説の文（UI-04・UI-07、GEN-04）', () => {
       ['始めた所より 1 サイクル前の吸気行程', '1 cycle before the start, intake'],
       ['始めた所より 10 サイクル前の吸気行程', '10 cycles before the start, intake'],
     ]);
-    const events = linesOf({ headline: HEADLINES[0]!, topics: [], events: [{ kind: 'spark', angle: 350 }, { kind: 'top-dead-center', angle: 360 }] }, 'en').at(-1);
+    const events = linesOf({ headline: HEADLINES[0]!, topics: [], events: [{ kind: 'spark', angle: 350, cylinder: 0 }, { kind: 'top-dead-center', angle: 360, cylinder: 0 }] }, 'en').at(-1);
     expect(events).toBe('Events: spark at 350°, top dead center at 360°');
   });
 

@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { type State } from '../src/engine';
+import { decodeShare } from '../src/share';
 import { TEXTS, tellStory } from '../src/text';
 import { openText, textOf } from '../src/ui/model/opened';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { isBalanced } from './helpers';
+import { isBalanced, move } from './helpers';
 
 // 別の CPU で作った共有 URL を開く（TST-04、SHR-01・SHR-04、docs/architecture.md 5.15）。
 // 一覧は scripts/write-urls.mjs が作る。公開した後は書き直さない。ここが通らなくなったら、公開した URL も開けなくなっている。
@@ -60,6 +62,29 @@ describe('別の CPU で作った共有 URL（TST-04）', () => {
       const { cycle, angle, omega, time, cycleEnergy, chambers: [{ mass, energy, fuel }] } = player.record.state;
       expect(text).toContain(`&last=${[cycle, angle, omega, time, cycleEnergy, mass, energy, fuel].join()},`);
     }
+  });
+
+  it.each([arm64, x64])('$cpu で作った直前の記録から計算し直すと、できごとが同じで、値の差は割合で 1e-12 以下（TST-05、SHR-05）', ({ lines }) => {
+    // v1.0.0 の計算のまま変わっていないことの見張り。ビットまで同じかは、同じ CPU で比べる scripts/check-v1.mjs で調べる
+    const numbersOf = ({ cycle, angle, omega, time, cycleEnergy, chambers }: State): readonly number[] => [
+      cycle, angle, omega, time, cycleEnergy, ...chambers.flatMap(({ mass, energy, fuel, fired, burn }) => [mass, energy, fuel, Number(fired), burn?.age ?? -1, burn?.duration ?? -1]),
+    ];
+    let compared = 0;
+    for (const { text, cause, events } of lines) {
+      if (cause !== 'section') continue;
+      const decoded = decodeShare(text);
+      if (!decoded.ok) throw new Error(`${decoded.problem}: ${text}`);
+      const { engine, opening: { before, state } } = decoded.shared;
+      const moved = move(engine, before!);
+      expect(moved.events.map(({ kind, cylinder }) => [kind, cylinder]), text).toEqual(events.map(({ kind }) => [kind, kind === 'reversed' || kind === 'stopped' ? null : 0]));
+      const expected = [...numbersOf(state), ...events.map(({ angle }) => angle)];
+      [...numbersOf(moved.next), ...moved.events.map(({ angle }) => angle)].forEach((value, i) => {
+        const apart = Math.abs(value - expected[i]!) / Math.max(Math.abs(value), Math.abs(expected[i]!), Number.MIN_VALUE);
+        if (apart > 1e-12) throw new Error(`${i} 番目が ${expected[i]} でなく ${value}（割合で ${apart}）: ${text}`);
+        compared += 1;
+      });
+    }
+    expect(compared).toBeGreaterThan(2500);
   });
 
   it('できごとの種類と、操作の記録が、ひととおり入っている', () => {

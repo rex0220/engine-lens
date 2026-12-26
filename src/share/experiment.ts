@@ -52,9 +52,12 @@ export function settingsOf({ crankshaft, balancer, cylinders: [cylinder], start 
   };
 }
 
-/** 見本に、値を当てはめたエンジン。値は `parseEngine()` が検査する。 */
+/** 見本に、値を当てはめたエンジン。値は `parseEngine()` が検査する。質量の合計の範囲だけは、エンジンのほうが広いので、ここで調べる（6.3）。 */
 export function buildEngine(sample: SampleId, { inertia, ratio, mass, weight, shaft, ...start }: Settings): ParseResult {
   const json = SAMPLES[sample];
+  if (!BUILD_RANGES.mass.accepts(mass)) {
+    return { ok: false, diagnostics: [{ kind: 'error', where: 'cylinders', message: `往復する部品の質量の合計は、${BUILD_RANGES.mass.expected}にしてください。` }] };
+  }
   return parseEngine({
     ...json,
     crankshaft: { ...json.crankshaft, inertia },

@@ -234,6 +234,7 @@ describe('他人の作った URL の検査（SHR-02）', () => {
     ['見本と同じ点火', idle('set=spark:1'), 'unreadable'],
     ['組み替えの値が範囲の外', idle('set=inertia:0'), 'out-of-range'],
     ['操作の初めの値が範囲の外', idle('set=throttle:1.5'), 'out-of-range'],
+    ['質量の合計が、エンジンでは動かせるが、組み替えの範囲の外（6.3）', idle('set=mass:0.005'), 'out-of-range'],
     ['`last` だけがある', `${HEAD}&last=${LAST}`, 'unreadable'],
     ['直前の記録がありえない', `${HEAD}&now=${NOW}&last=${swapped(LAST, 5, '1e+300')}`, 'impossible'],
     ['直前の記録が読めない', `${HEAD}&now=${NOW}&last=${swapped(LAST, 0, '')}`, 'unreadable'],

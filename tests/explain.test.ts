@@ -338,7 +338,7 @@ describe('話題の選び方（UI-04）', () => {
     expect(kinds(story)).toEqual(['spark', 'pressure', 'energy']);
     const { burn } = player.record.state.chambers[0];
     expect(topic(story, 'spark')).toEqual({ kind: 'spark', angle: 350, duration: burn!.duration });
-    expect(story.events).toEqual([{ kind: 'top-dead-center', angle: 360 }]);
+    expect(story.events).toEqual([{ kind: 'top-dead-center', angle: 360, cylinder: 0 }]);
     expect(story.headline).toMatchObject({ isBurning: true });
     steps(player, 2);
     const later = storyOf(player);
@@ -376,7 +376,7 @@ describe('話題の選び方（UI-04）', () => {
     expect(center.topics.slice(0, 2)).toMatchObject([{ event: 'bottom-dead-center', angle: 180 }, { extent: 'whole', account: { start: 0, end: 180 } }]);
     // 上死点と弁が両方あれば、上死点を文にする
     const top = storyOf(started('idle-1', 48));
-    expect([topic(top, 'passed').event, top.events]).toEqual(['top-dead-center', [{ kind: 'intake-open', angle: 710 }]]);
+    expect([topic(top, 'passed').event, top.events]).toEqual(['top-dead-center', [{ kind: 'intake-open', angle: 710, cylinder: 0 }]]);
   });
 
   it('ふつうの区間: 圧力と、トルクと、はずみ車の受け取り。値は、状態から読んだものと同じ', () => {

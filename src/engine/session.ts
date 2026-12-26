@@ -1,8 +1,10 @@
+import { cylinderAngle } from './cylinders';
 import type { Engine } from './definition/compile';
 import type { Controls } from './definition/types';
 import { isSameState, linkBetween } from './restore';
 import { advance, type EngineEvent, type FailureReason } from './section';
-import { changesBetween, initialState, type State, withControls } from './state';
+import { initialState } from './start';
+import { changesBetween, cylinderOf, type State, withControls } from './state';
 
 /** その記録ができた理由。`changes` は、実際に変わった操作の値。 */
 export type Cause =
@@ -39,8 +41,11 @@ export interface Session {
   record(position: number): HistoryRecord;
   /** 次の記録へ移る。最新位置では 1 区間計算する。進めなければ何も変えず、理由を返す */
   step(): Halt | null;
-  /** 次の上死点か下死点、または速さが 0 になるまで、`step()` を繰り返す。進めなくなれば、その理由を返す */
-  nextStroke(): Halt | null;
+  /**
+   * 選んだ気筒（0 から数える）の、次の上死点か下死点、または速さが 0 になるまで、`step()` を繰り返す（STP-11）。
+   * 進めなくなれば、その理由を返す。無い番号なら例外
+   */
+  nextStroke(cylinder?: number): Halt | null;
   /** 1 つ前の記録へ移る。いちばん古い記録では何もせず、false を返す */
   stepBack(): boolean;
   /** 残っている記録へ移る。範囲の外なら例外 */
@@ -139,12 +144,13 @@ export function createSession(engine: Engine, options: SessionOptions = {}): Ses
     },
     record,
     step,
-    nextStroke() {
+    nextStroke(cylinder = 0) {
+      const [{ delay }] = cylinderOf(engine, record(position).state, cylinder);
       for (;;) {
         const halt = step();
         if (halt !== null) return halt;
         const { cause, state } = record(position);
-        if (cause.type === 'section' && (state.angle % 180 === 0 || state.omega === 0)) return null;
+        if (cause.type === 'section' && (cylinderAngle(state.angle, delay) % 180 === 0 || state.omega === 0)) return null;
       }
     },
     stepBack() {

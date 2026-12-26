@@ -25,7 +25,8 @@ const stripComments = (source: string): string =>
 /** ソース 1 つの違反。file は絶対パス。読み込んでよいのは、`allowed` の中のファイルだけ。 */
 function violations(file: string, source: string, allowed: readonly string[] = [ENGINE]): string[] {
   const code = stripComments(source);
-  const imported = [...code.matchAll(/(?<!['"])\b(?:from|import)\s*(['"])([^'"]+)\1/g)].map((match) => match[2] ?? '');
+  // 前に `.` があれば、文字列の中の場所の名前（'start.from'）
+  const imported = [...code.matchAll(/(?<!['".])\b(?:from|import)\s*(['"])([^'"]+)\1/g)].map((match) => match[2] ?? '');
   const isInside = (name: string): boolean => allowed.some((root) => relative(root, resolve(dirname(file), name)).split(sep)[0] !== '..');
   const outside = imported.filter((name) => !name.startsWith('.') || !isInside(name));
   return [...outside.map((name) => `import ${name}`), ...(code.match(FORBIDDEN) ?? [])];
@@ -52,6 +53,7 @@ describe('エンジンの境界（ENG-01・ENG-02）', () => {
     expect(violations(file, `import { useState } from 'react';`)).toEqual(['import react']);
     expect(violations(file, `import data from '../../samples/idle.json';`)).toEqual(['import ../../samples/idle.json']);
     expect(violations(file, `import{a}from'react';import"node:fs";export * from "vue";`)).toEqual(['import react', 'import node:fs', 'import vue']);
+    expect(violations(file, `report('start.from', '…'); import{b}from'react';`)).toEqual(['import react']);
     expect(violations(file, `const m = import('node:fs');`)).toEqual(['import(']);
     expect(violations(file, 'const m = import (`node:fs`);')).toEqual(['import (']);
     expect(violations(file, `const t = Date.now() + Math.random() + Math['random']();`)).toEqual(['Date', 'random', 'Math[', 'random']);

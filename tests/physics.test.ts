@@ -3,10 +3,9 @@ import { initialState, inspect, type State } from '../src/engine';
 import type { Engine } from '../src/engine/definition/compile';
 import { pistonAt } from '../src/engine/crank';
 import { AMBIENT, burnDuration, GASOLINE, gasRates, inSeries, isBurning, massFlow, pressureOf, type Surroundings, temperatureOf, valveAreaAt, WORKING_GAS } from '../src/engine/gas';
-import { type Moment, rateOf } from '../src/engine/motion';
 import { advance } from '../src/engine/section';
 import { gasTorque, kineticEnergy } from '../src/engine/state';
-import { changed, engineOf, integrate, move, run, sample, totalAngle, withState, ZERO } from './helpers';
+import { changed, engineOf, integrate, type Moment, move, rateOf, run, sample, totalAngle, withState, ZERO } from './helpers';
 
 const RAD = Math.PI / 180;
 const { heatAtVolume: cv, constant: R, gamma, wallTransfer, wallTemperature } = WORKING_GAS;

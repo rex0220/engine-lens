@@ -132,7 +132,7 @@ describe('履歴（STP-03〜STP-06）', () => {
       expect(few.record(few.oldest).state).toEqual(all.record(few.oldest).state);
       if (few.latest > few.oldest) expect(few.current.events).toEqual(all.current.events);
     }
-    expect(all.record(24).events).toContainEqual({ kind: 'top-dead-center', angle: 360 });
+    expect(all.record(24).events).toContainEqual({ kind: 'top-dead-center', angle: 360, cylinder: 0 });
   });
 });
 

@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { type Engine, initialState, type State } from '../src/engine';
-import { rateOf, rungeKutta } from '../src/engine/motion';
 import { advance, type StepLimits } from '../src/engine/section';
 import { gasTorque } from '../src/engine/state';
-import { changed, engineOf, isBalanced, type Json, randomNumbers, run, totalAngle, withState, ZERO } from './helpers';
+import { changed, engineOf, isBalanced, type Json, randomNumbers, rateOf, run, rungeKutta, totalAngle, withState, ZERO } from './helpers';
 
 describe('釣り合いの近く（PHY-05〜07、付録 A.7）', () => {
   const LIMITS = (micro: number): StepLimits => ({ angle: 0.25, time: micro * 1e-6 });
@@ -86,8 +85,8 @@ describe('釣り合いの近く（PHY-05〜07、付録 A.7）', () => {
         const zero = lit(before);
         if (zero === null) return true; // 点火が早くて、止まらずに回り続けた
         const [{ mass, energy, fuel, burn }] = zero.chambers;
-        const { next } = rungeKutta(rateOf({ ...unlit, inertia: 1e30 }, zero.controls, 1, burn), { ...ZERO, angle: zero.angle, mass, energy, fuel }, 1e-8);
-        return Math.abs(gasTorque(unlit, withState(zero, {}, next))) > Math.abs(gasTorque(unlit, zero));
+        const next = rungeKutta(rateOf({ ...unlit, inertia: 1e30 }, zero.controls, 1, burn), { ...ZERO, angle: zero.angle, mass, energy, fuel }, 1e-8);
+        return Math.abs(gasTorque(unlit, withState(zero, {}, { mass: next.mass, energy: next.energy, fuel: next.fuel }))) > Math.abs(gasTorque(unlit, zero));
       };
       let low = 0;
       let high = 0.5;

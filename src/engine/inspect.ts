@@ -1,15 +1,16 @@
+import { cylinderAngle } from './cylinders';
 import type { Engine } from './definition/compile';
 import { isBurning, pressureOf, temperatureOf } from './gas';
-import { gasTorque, isStopped, kineticEnergy, type State } from './state';
+import { cylinderOf, cylinderTorque, gasTorque, isStopped, kineticEnergy, type State } from './state';
 import { RADIANS_PER_SECOND_PER_RPM } from './units';
 
 export type Stroke = 'intake' | 'compression' | 'expansion' | 'exhaust';
 const STROKES: readonly Stroke[] = ['intake', 'compression', 'expansion', 'exhaust'];
 
-/** 角度（度。0 以上 720 未満）の行程。ちょうど 180° は圧縮とする。 */
+/** 気筒の角度（度。0 以上 720 未満）の行程。ちょうど 180° は圧縮とする。 */
 export const strokeAt = (angle: number): Stroke => STROKES[Math.floor(angle / 180)] as Stroke;
 
-/** 状態から読み取った値。SI 単位で、回転数だけ rpm。 */
+/** 状態から読み取った値。SI 単位で、回転数だけ rpm。行程・圧力・温度・容積・燃えているかは、選んだ気筒のもの。 */
 export interface Reading {
   readonly stroke: Stroke;
   readonly pressure: number;
@@ -18,7 +19,9 @@ export interface Reading {
   readonly rpm: number;
   /** クランクに働くトルク（N·m）。正転の向きが正 */
   readonly torque: {
+    /** すべての気筒のガスの合計と、そのうちの、選んだ気筒のぶん */
     readonly gas: number;
+    readonly cylinderGas: number;
     /** 摩擦と負荷の合計 */
     readonly resistance: number;
     /** 正味トルク。ガスと抵抗の合計 */
@@ -32,23 +35,27 @@ export interface Reading {
   readonly burning: boolean;
 }
 
-/** いまの状態を読む。状態は変えない。 */
-export function inspect(engine: Engine, state: State): Reading {
-  const { angle, omega, controls, chambers: [content] } = state;
-  const { volume, inertiaHalfSlope } = engine.chambers[0].shapeAt(angle);
+/** いまの状態を読む。状態は変えない。`cylinder` は、読む気筒の番号（0 から数える）。無い番号なら例外 */
+export function inspect(engine: Engine, state: State, cylinder = 0): Reading {
+  const { angle, omega, controls } = state;
+  const [chamber, content] = cylinderOf(engine, state, cylinder);
+  const local = cylinderAngle(angle, chamber.delay);
+  const { volume } = chamber.shapeAt(local);
+  const inertiaHalfSlope = engine.chambers.reduce((sum, { delay, shapeAt }) => sum + shapeAt(cylinderAngle(angle, delay)).inertiaHalfSlope, 0);
   const gas = gasTorque(engine, state);
   const stopped = isStopped(engine, state);
   // 止まっている間は、抵抗がガスのトルクをちょうど打ち消す
   const direction = Math.sign(omega !== 0 ? omega : gas);
   const resistance = stopped ? -gas : -direction * (engine.friction + controls.load + engine.frictionPerSpeed * Math.abs(omega));
   return Object.freeze({
-    stroke: strokeAt(angle),
+    stroke: strokeAt(local),
     pressure: pressureOf(engine.gas, content.energy, volume),
     temperature: temperatureOf(engine.gas, content),
     volume,
     rpm: omega / RADIANS_PER_SECOND_PER_RPM,
     torque: Object.freeze({
       gas: gas + 0,
+      cylinderGas: cylinderTorque(engine, state, cylinder) + 0,
       resistance: resistance + 0,
       net: gas + resistance + 0,
       reciprocating: -inertiaHalfSlope * omega * omega + 0,

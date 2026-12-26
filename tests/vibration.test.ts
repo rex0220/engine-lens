@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type Engine, initialState, inspect, shake, shakeOrders, type State } from '../src/engine';
-import { type Moment, rateOf } from '../src/engine/motion';
 import { advance } from '../src/engine/section';
-import { changed, engineOf, integrate, type Json, move, sample, untilZero, withState, ZERO } from './helpers';
+import { changed, engineOf, integrate, type Json, type Moment, move, rateOf, sample, untilZero, withState, ZERO } from './helpers';
 
 const withBalancer = (counterweight: number, shaft: number, change: (json: Json) => void = () => {}): Engine =>
   engineOf(
@@ -75,7 +74,7 @@ describe('いまの瞬間に、台を揺らす力（PHY-08）', () => {
     const turning = untilZero(engine);
     expect(Math.abs(shake(engine, turning).vertical)).toBeGreaterThan(1);
     const stopped = withState(initialState(engine), { omega: 0 });
-    expect(shake(engine, stopped)).toEqual({ vertical: 0, horizontal: 0 });
+    expect(shake(engine, stopped)).toEqual({ vertical: 0, horizontal: 0, couple: { vertical: 0, horizontal: 0 } });
   });
 
   it('おもりと軸を変えても、回転の結果はビットまで同じ（AD-21）', () => {
@@ -129,6 +128,6 @@ describe('一次と二次の大きさ（PHY-08）', () => {
     expect(sizes).toEqual([[81, 22], [802, 221], [3208, 885]]);
     // 逆向きに回っていても、大きさは同じ。止まっていれば 0
     expect(shakeOrders(engine, -3000)).toEqual(shakeOrders(engine, 3000));
-    expect(shakeOrders(engine, 0).balanced.first).toEqual({ vertical: 0, horizontal: 0 });
+    expect(shakeOrders(engine, 0).balanced.first).toEqual({ vertical: 0, horizontal: 0, couple: { vertical: 0, horizontal: 0 } });
   });
 });

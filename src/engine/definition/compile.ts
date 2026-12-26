@@ -1,4 +1,5 @@
 import { type Piston, pistonAt } from '../crank';
+import { crankAngle, mapCylinders, type PerCylinder } from '../cylinders';
 import { type FuelProperties, GASOLINE, type GasProperties, type Valve, WORKING_GAS } from '../gas';
 import { foldAngle, snapAngle } from '../units';
 import type { CylinderDefinition, EngineDefinition, ValveDefinition } from './types';
@@ -17,6 +18,8 @@ export interface Shape {
 
 /** 作動室。計算は、中が気筒かどうかを知らない（AD-10）。 */
 export interface Chamber {
+  /** 1 番の作動室からの、サイクルの遅れ（度）。どの角度も、この遅れを引いたもの（気筒の角度）で数える（AD-26） */
+  readonly delay: number;
   readonly shapeAt: (angle: number) => Shape;
   readonly intake: Valve;
   /** 絞りを全開にしたときの、有効な面積（m²） */
@@ -24,9 +27,9 @@ export interface Chamber {
   readonly exhaust: Valve;
 }
 
-/** 台を揺らす部品（PHY-08）。回転の計算には使わない（AD-21）。 */
+/** 台を揺らす部品（PHY-08・PHY-10）。どの気筒も同じ。回転の計算には使わない（AD-21）。 */
 export interface Reciprocating {
-  /** 往復する部品の質量（kg） */
+  /** 1 気筒の、往復する部品の質量（kg） */
   readonly mass: number;
   /** クランクの半径（m） */
   readonly radius: number;
@@ -34,12 +37,17 @@ export interface Reciprocating {
   /** 釣り合いおもりと、バランサー軸の割合 */
   readonly counterweight: number;
   readonly shaft: number;
+  /** 隣の気筒との間隔（m）。偶力に使う。仮の値（AD-30） */
+  readonly spacing: number;
 }
 
 export type ValveEvent = 'intake-open' | 'intake-close' | 'exhaust-open' | 'exhaust-close';
-/** 弁の開閉の角度（0 以上 720 未満）と、正転・逆転で通ったときのできごと。 */
+/** 弁の開閉の角度（どちらも 0 以上 720 未満）と、正転・逆転で通ったときのできごと。 */
 export interface ValveStop {
+  readonly cylinder: number;
+  /** 気筒の角度と、それをクランクの角度に直したもの（AD-26） */
   readonly angle: number;
+  readonly crank: number;
   readonly forward: ValveEvent;
   readonly backward: ValveEvent;
 }
@@ -53,14 +61,16 @@ export interface Engine {
   readonly frictionPerSpeed: number;
   readonly gas: GasProperties;
   readonly fuel: FuelProperties;
-  /** Phase 0・1 では、いつも 1 つ */
-  readonly chambers: readonly [Chamber];
+  readonly chambers: PerCylinder<Chamber>;
+  /** すべての気筒の、弁の開閉 */
   readonly valveStops: readonly ValveStop[];
   readonly reciprocating: Reciprocating;
 }
 
 const MM = 1e-3;
 const MM2 = 1e-6;
+/** 気筒の間隔の、内径に対する割合。内径 70 mm で 80 mm。仮の値（AD-30） */
+const SPACING = 8 / 7;
 
 /** 弁の角度は格子にそろえ、流れの計算と、できごとの角度の両方で使う（AD-14）。 */
 const compileValve = ({ open, close, area }: ValveDefinition): Valve =>
@@ -95,29 +105,34 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** 検査を通った、1 気筒のガソリンの定義から、エンジンを作る。 */
+/** 検査を通った、ガソリンの定義から、エンジンを作る。気筒は、遅れのほかは同じもの（6.3）。 */
 export function compileEngine(definition: EngineDefinition): Engine {
-  const [cylinder] = definition.cylinders;
+  const [cylinder, ...others] = definition.cylinders;
   if (cylinder === undefined) throw new Error('気筒がありません');
   const intake = compileValve(definition.intake);
   const exhaust = compileValve(definition.exhaust);
   const radius = radiusOf(cylinder);
+  const chambers = mapCylinders([cylinder, ...others], (each): Chamber => ({
+    delay: each.delay, shapeAt: cylinderShape(each), intake, throttleArea: definition.intake.throttleArea * MM2, exhaust,
+  }));
+  const valveStops = [
+    { angle: foldAngle(intake.open), forward: 'intake-open', backward: 'intake-close' },
+    { angle: foldAngle(intake.close), forward: 'intake-close', backward: 'intake-open' },
+    { angle: foldAngle(exhaust.open), forward: 'exhaust-open', backward: 'exhaust-close' },
+    { angle: foldAngle(exhaust.close), forward: 'exhaust-close', backward: 'exhaust-open' },
+  ] as const;
   return deepFreeze({
     definition,
     ...definition.crankshaft,
     gas: WORKING_GAS,
     fuel: GASOLINE,
-    chambers: [{ shapeAt: cylinderShape(cylinder), intake, throttleArea: definition.intake.throttleArea * MM2, exhaust }],
-    valveStops: [
-      { angle: foldAngle(intake.open), forward: 'intake-open', backward: 'intake-close' },
-      { angle: foldAngle(intake.close), forward: 'intake-close', backward: 'intake-open' },
-      { angle: foldAngle(exhaust.open), forward: 'exhaust-open', backward: 'exhaust-close' },
-      { angle: foldAngle(exhaust.close), forward: 'exhaust-close', backward: 'exhaust-open' },
-    ],
+    chambers,
+    valveStops: chambers.flatMap(({ delay }, index) => valveStops.map((stop) => ({ cylinder: index, crank: crankAngle(stop.angle, delay), ...stop }))),
     reciprocating: {
       mass: cylinder.reciprocatingMass,
       radius,
       pistonAt: (angle) => pistonAt(radius, cylinder.rod * MM, angle),
+      spacing: cylinder.bore * MM * SPACING,
       ...definition.balancer,
     },
   } satisfies Engine);

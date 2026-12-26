@@ -1,11 +1,11 @@
-import type { Engine } from './definition/compile';
+import { cylinderAngle, type PerCylinder } from './cylinders';
+import type { Chamber, Engine } from './definition/compile';
 import { CONTROL_RANGES } from './definition/parse';
 import type { Controls } from './definition/types';
-import { AMBIENT, type Gas, pressureOf, RESIDUAL_TEMPERATURE } from './gas';
-import { RADIANS_PER_SECOND_PER_RPM } from './units';
+import { AMBIENT, type Gas, pressureOf } from './gas';
 
 export interface ChamberState extends Gas {
-  /** この圧縮で、点火を済ませたか。180° を通ると偽に戻る（AD-15） */
+  /** この圧縮で、点火を済ませたか。気筒の角度で 180° を通ると偽に戻る（AD-15） */
   readonly fired: boolean;
   /** 燃えている途中なら、点火からの時間と、燃える時間（秒） */
   readonly burn: { readonly age: number; readonly duration: number } | null;
@@ -23,57 +23,48 @@ export interface State {
   readonly time: number;
   /** 直近に正転で 0° を通ったときの運動エネルギー（J）。まだなら、始めたときの値 */
   readonly cycleEnergy: number;
-  /** Phase 0・1 では、いつも 1 つ */
-  readonly chambers: readonly [ChamberState];
+  readonly chambers: PerCylinder<ChamberState>;
   readonly controls: Controls;
 }
 
 /** 状態を中まで凍結する。 */
 export function freezeState(state: State): State {
-  const [chamber] = state.chambers;
-  if (chamber.burn !== null) Object.freeze(chamber.burn);
-  Object.freeze(chamber);
+  for (const chamber of state.chambers) {
+    if (chamber.burn !== null) Object.freeze(chamber.burn);
+    Object.freeze(chamber);
+  }
   Object.freeze(state.chambers);
   Object.freeze(state.controls);
   return Object.freeze(state);
 }
 
 /** 回っているもの全体の運動エネルギー（J）。往復する部品のぶんを含む。 */
-export function kineticEnergy({ inertia, chambers: [chamber] }: Engine, angle: number, omega: number): number {
-  return ((inertia + chamber.shapeAt(angle).inertia) * omega * omega) / 2;
+export function kineticEnergy({ inertia, chambers }: Engine, angle: number, omega: number): number {
+  let whole = inertia;
+  for (const { delay, shapeAt } of chambers) whole += shapeAt(cylinderAngle(angle, delay)).inertia;
+  return (whole * omega * omega) / 2;
 }
 
-/** ガスがクランクを回すトルク（N·m）。大気圧との差で決まる。 */
-export function gasTorque({ gas, chambers: [chamber] }: Engine, { angle, chambers: [content] }: State): number {
-  const { volume, volumeSlope } = chamber.shapeAt(angle);
-  return (pressureOf(gas, content.energy, volume) - AMBIENT.pressure) * volumeSlope;
+/** 1 つの気筒と、その中身。番号は 0 から数える。無い番号なら例外 */
+export function cylinderOf({ chambers }: Engine, state: State, cylinder: number): readonly [Chamber, ChamberState] {
+  const [chamber, content] = [chambers[cylinder], state.chambers[cylinder]];
+  if (chamber === undefined || content === undefined) throw new RangeError(`気筒 ${cylinder} はありません（0〜${chambers.length - 1}）`);
+  return [chamber, content];
 }
+
+/** 1 つの気筒のガスが、クランクを回すトルク（N·m）。大気圧との差で決まる。 */
+export function cylinderTorque(engine: Engine, state: State, cylinder: number): number {
+  const [{ delay, shapeAt }, { energy }] = cylinderOf(engine, state, cylinder);
+  const { volume, volumeSlope } = shapeAt(cylinderAngle(state.angle, delay));
+  return (pressureOf(engine.gas, energy, volume) - AMBIENT.pressure) * volumeSlope;
+}
+/** すべての気筒のガスが、クランクを回すトルク（N·m）。1 番から順に足す（AD-25）。 */
+export const gasTorque = (engine: Engine, state: State): number =>
+  engine.chambers.reduce((sum, _, cylinder) => sum + cylinderTorque(engine, state, cylinder), 0);
 
 /** 止まっているか。速さが 0 で、ガスのトルクが摩擦と負荷を越えない（AD-07・AD-08）。 */
 export const isStopped = (engine: Engine, state: State): boolean =>
   state.omega === 0 && Math.abs(gasTorque(engine, state)) <= engine.friction + state.controls.load;
-
-/** 初めの状態（DEF-06）。 */
-export function initialState(engine: Engine): State {
-  const { from, rpm, throttle, load, advance, spark } = engine.definition.start;
-  const { gas, fuel, chambers } = engine;
-  const running = from === 'running';
-  const angle = running ? 0 : 180;
-  const temperature = running ? RESIDUAL_TEMPERATURE : AMBIENT.temperature;
-  const mass = (AMBIENT.pressure * chambers[0].shapeAt(angle).volume) / (gas.constant * temperature);
-  const omega = rpm * RADIANS_PER_SECOND_PER_RPM;
-  return freezeState({
-    cycle: 0,
-    angle,
-    omega,
-    time: 0,
-    cycleEnergy: kineticEnergy(engine, angle, omega),
-    chambers: [
-      { mass, energy: mass * gas.heatAtVolume * temperature, fuel: running ? 0 : mass * fuel.share, fired: false, burn: null },
-    ],
-    controls: { throttle, load, advance, spark },
-  });
-}
 
 /** 2 つの操作の値で、違うもの。値は `to` のほう。 */
 export function changesBetween(from: Controls, to: Controls): Partial<Controls> {

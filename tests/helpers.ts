@@ -1,6 +1,5 @@
-import { type Engine, type Halt, initialState, parseEngine, type Session, type State } from '../src/engine';
-import type { Moment, RateOf } from '../src/engine/motion';
-import { rungeKutta } from '../src/engine/motion';
+import { type ChamberState, type Controls, type Engine, type Halt, initialState, mapCylinders, parseEngine, type Session, type State } from '../src/engine';
+import * as motion from '../src/engine/motion';
 import { advance, type Balance, type EngineEvent, type StepLimits } from '../src/engine/section';
 import { freezeState } from '../src/engine/state';
 import { type SampleId, SAMPLES } from '../src/samples';
@@ -18,6 +17,38 @@ export const changed = (name: SampleId, change: (json: Json) => void): Json => {
   change(json);
   return json;
 };
+
+/**
+ * 気筒の並びの、遅れと寸法の割合（DEF-09・DEF-10、AD-28）。
+ * 画面で選ぶ並びの表は、6.10 の 2 で src/share/layout.ts に置く。それまでは、ここで分ける。
+ */
+export const LAYOUTS = {
+  '1': { delays: [0], scale: 1 },
+  '2-360': { delays: [0, 360], scale: 0.7937005259840998 },
+  '2-180': { delays: [0, 180], scale: 0.7937005259840998 },
+  '4': { delays: [0, 540, 180, 360], scale: 0.6299605249474366 },
+  '6': { delays: [0, 480, 240, 600, 120, 360], scale: 0.5503212081491045 },
+} as const satisfies Record<string, { readonly delays: readonly number[]; readonly scale: number }>;
+export type LayoutName = keyof typeof LAYOUTS;
+export const LAYOUT_NAMES = ['1', '2-360', '2-180', '4', '6'] as const satisfies readonly LayoutName[];
+/** 2 気筒以上の並び */
+export const MULTI = LAYOUT_NAMES.filter((name) => name !== '1');
+
+/** 同じ気筒を、寸法を変えずに並べた JSON。 */
+export function repeated(json: Json, name: LayoutName): Json {
+  const [cylinder] = json.cylinders;
+  return { ...json, cylinders: LAYOUTS[name].delays.map((delay, i) => ({ ...cylinder, id: String(i + 1), delay })) };
+}
+/** 1 気筒の JSON を、総排気量・往復する部品の質量・絞りの面積の合計を変えずに分けた JSON。 */
+export function arranged(name: LayoutName, change: (json: Json) => void = () => {}): Json {
+  const json = changed('idle-1', change);
+  const { delays, scale: k } = LAYOUTS[name];
+  const [c] = json.cylinders;
+  Object.assign(c, { bore: c.bore * k, stroke: c.stroke * k, rod: c.rod * k, reciprocatingMass: c.reciprocatingMass / delays.length });
+  Object.assign(json.intake, { area: json.intake.area * k * k, throttleArea: json.intake.throttleArea / delays.length });
+  json.exhaust.area *= k * k;
+  return repeated(json, name);
+}
 
 export function engineOf(json: Json): Engine {
   const result = parseEngine(json);
@@ -40,9 +71,9 @@ export function move(engine: Engine, state: State, limits?: StepLimits) {
   return result;
 }
 
-/** 収支の 2 つの残りが、PHY-07 の限りに収まるか。 */
-export const isBalanced = ({ mechanical, chamber }: Balance): boolean =>
-  [mechanical, chamber].every(({ error, scale }) => Math.abs(error) <= Math.max(1e-6 * scale, 1e-18));
+/** 収支の、機械の側と、気筒ごとの作動室の側の残りが、PHY-07 の限りに収まるか。 */
+export const isBalanced = ({ mechanical, chambers }: Balance): boolean =>
+  [mechanical, ...chambers.map(({ residual }) => residual)].every(({ error, scale }) => Math.abs(error) <= Math.max(1e-6 * scale, 1e-18));
 
 export const totalAngle = ({ cycle, angle }: State): number => cycle * 720 + angle;
 export const rpmOf = ({ omega }: State): number => (omega * 30) / Math.PI;
@@ -50,10 +81,10 @@ export const rpmOf = ({ omega }: State): number => (omega * 30) / Math.PI;
 /** 1 つの試験で進める区間の上限。壊れた計算で、テストが終わらなくなるのを防ぐ */
 export const ENOUGH = 20_000;
 
-/** 条件を満たすか、進めなくなるまで進める。通った状態とできごと（角度は通算）を返す。 */
+/** 条件を満たすか、進めなくなるまで進める。通った状態とできごと（角度は、クランクの角度の通算）を返す。 */
 export function run(engine: Engine, from: State, until: (state: State) => boolean, limits?: StepLimits) {
   let state = from;
-  const events: { kind: EngineEvent['kind']; angle: number }[] = [];
+  const events: EngineEvent[] = [];
   let halt: string | null = null;
   for (let count = 0; !until(state); count += 1) {
     if (count > ENOUGH) throw new Error(`${ENOUGH} 区間進めても終わらない`);
@@ -63,7 +94,10 @@ export function run(engine: Engine, from: State, until: (state: State) => boolea
       break;
     }
     const near = totalAngle(state);
-    for (const { kind, angle } of result.events) events.push({ kind, angle: angle + 720 * Math.round((near - angle) / 720) });
+    for (const { kind, angle, cylinder } of result.events) {
+      const crank = angle + (cylinder === null ? 0 : engine.chambers[cylinder]!.delay);
+      events.push({ kind, angle: crank + 720 * Math.round((near - crank) / 720), cylinder });
+    }
     state = result.next;
   }
   return { state, events, halt };
@@ -79,18 +113,50 @@ export function untilHalt(session: Session): Halt {
 /** 速さが 0 になるまで進めた状態。 */
 export const untilZero = (engine: Engine, from = initialState(engine)): State => run(engine, from, ({ omega }) => omega === 0).state;
 
-/** 状態の一部を書き換える。 */
-export const withState = (state: State, changes: Partial<Omit<State, 'chambers'>>, chamber: Partial<State['chambers'][0]> = {}): State =>
-  freezeState({ ...state, ...changes, chambers: [{ ...state.chambers[0], ...chamber }] });
+/** 状態の一部を書き換える。`chamber` は、`cylinder` 番目（0 から数える）の気筒の中身。 */
+export const withState = (state: State, changes: Partial<Omit<State, 'chambers'>>, chamber: Partial<ChamberState> = {}, cylinder = 0): State =>
+  freezeState({ ...state, ...changes, chambers: mapCylinders(state.chambers, (content, i) => (i === cylinder ? { ...content, ...chamber } : content)) });
+
+/** 1 気筒の、1 区間の計算の途中の値。エンジンの中では数の並び（AD-25）なので、テストでは名前で書けるようにする。 */
+const PLACES = {
+  angle: motion.ANGLE, omega: motion.OMEGA, resistanceWork: motion.RESISTANCE_WORK,
+  mass: motion.placeOf(0, motion.MASS), energy: motion.placeOf(0, motion.ENERGY), fuel: motion.placeOf(0, motion.FUEL),
+  gasWork: motion.placeOf(0, motion.GAS_WORK), burnHeat: motion.placeOf(0, motion.BURN_HEAT), wallHeat: motion.placeOf(0, motion.WALL_HEAT),
+  enthalpy: motion.placeOf(0, motion.ENTHALPY),
+} as const;
+export type Moment = Readonly<Record<keyof typeof PLACES, number>>;
+export type RateOf = (moment: Moment, after: number) => Moment;
+const readMoment = (from: motion.Moment): Moment => Object.fromEntries(Object.entries(PLACES).map(([key, place]) => [key, from[place]])) as Moment;
+function writeMoment(moment: Moment, out = motion.createMoment(1)): motion.Moment {
+  for (const [key, place] of Object.entries(PLACES)) out[place] = moment[key as keyof Moment];
+  return out;
+}
+const written = (rate: RateOf): motion.RateOf => (moment, after, out) => void writeMoment(rate(readMoment(moment), after), out);
 
 export const ZERO: Moment = {
   angle: 0, omega: 0, mass: 0, energy: 0, fuel: 0, gasWork: 0, resistanceWork: 0, burnHeat: 0, wallHeat: 0, enthalpy: 0,
 };
+/** エンジンの式で、1 気筒の値の変わる速さを求める。 */
+export const rateOf = (engine: Engine, controls: Controls, direction: motion.Direction, burn: ChamberState['burn']): RateOf => (moment, after) => {
+  const out = motion.createMoment(1);
+  motion.rateOf(engine, controls, direction, [burn])(writeMoment(moment), after, out);
+  return readMoment(out);
+};
+export function rungeKutta(rate: RateOf, from: Moment, h: number): Moment {
+  const [slopes, next] = [motion.createSlopes(motion.createMoment(1).length), motion.createMoment(1)];
+  writeMoment(rate(from, 0), slopes.a);
+  motion.rungeKutta(written(rate), writeMoment(from), h, 0, slopes, next);
+  return readMoment(next);
+}
+export function stepPair(rate: RateOf, from: Moment, h: number): { readonly next: Moment; readonly calm: boolean; readonly error: number } {
+  const { next, ...others } = motion.createStepPair(written(rate), 1)(writeMoment(from), h);
+  return { next: readMoment(next), ...others };
+}
 /** 同じ長さの刻みで、時間 `duration` だけ積分する。 */
 export function integrate(rate: RateOf, from: Moment, duration: number, steps: number): Moment {
   const h = duration / steps;
   let now = from;
-  for (let i = 0; i < steps; i += 1) now = rungeKutta((moment, after) => rate(moment, i * h + after), now, h).next;
+  for (let i = 0; i < steps; i += 1) now = rungeKutta((moment, after) => rate(moment, i * h + after), now, h);
   return now;
 }
 
