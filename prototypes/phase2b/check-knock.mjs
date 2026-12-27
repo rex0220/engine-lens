@@ -1,4 +1,4 @@
-// ノッキング（付録 E.2）。使い方: check-knock.mjs map | spark | fixes <0・1> | rise | tuned <0〜2>
+// ノッキング（付録 E.2）。使い方: check-knock.mjs map | spark | fixes <0・1> | rise | split | tuned <0〜2>
 import { cases, eventOf, KNOCK, make, rpmOf, runWith, SCALE } from './engines.mjs';
 import { advance, initialState, settle } from './model.mjs';
 const [, , mode, part] = process.argv;
@@ -49,5 +49,18 @@ if (mode === 'rise') {
   const [up, down] = [all.filter(({ before, top }) => top > before).sort((a, b) => a.left - b.left), all.filter(({ before, top }) => top <= before).sort((a, b) => b.left - a.left)];
   const say = ({ octane, load, cycle, left, angle, before, top }) => `オクタン価 ${octane} 負荷 ${load} の ${cycle} サイクル目 ${angle.toFixed(1)}° 残り ${left.toFixed(2)}% ${before.toFixed(3)} → ${top.toFixed(3)} MPa`;
   console.log('上がった', up.length, '回。いちばん残りの少ないもの:', say(up[0]), '\n上がらなかった', down.length, '回。いちばん残りの多いもの:', say(down[0]), '\n例:', say(all.find(({ octane, load, cycle }) => octane === 95 && load === 16 && cycle === 1)));
+}
+// 一気に燃え終わる前に、区間が終わるとき
+if (mode === 'split') for (const early of [11, 14, 17, 30]) {
+  const built = make(KNOCK.engine); let state = initialState(built, { ...KNOCK.start, advance: early });
+  for (;;) {
+    const points = []; const result = advance(built, state, (now) => points.push(now)); const knock = eventOf(result, 'knock');
+    if (knock) {
+      const later = []; const after = advance(built, result.next, (now) => later.push(now)); const highest = (list) => (Math.max(...list.map(({ pressure }) => pressure)) / 1e6).toFixed(3);
+      console.log('進角', early, `${knock.angle.toFixed(1)}° 残り ${(knock.left * 100).toFixed(1)}%`, `${(knock.pressure / 1e6).toFixed(3)} MPa → その区間の最高 ${highest(points.filter(({ angle }) => angle > knock.angle))}`, eventOf(result, 'burn-end') ? '同じ区間で燃え終わる' : `${eventOf(after, 'burn-end').angle.toFixed(1)}° で燃え終わる。次の区間の最高 ${highest(later)}`);
+      break;
+    }
+    state = result.next;
+  }
 }
 if (mode === 'tuned') for (const change of cases(Number(part))) { const result = runWith(KNOCK, change, 60); console.log(Object.values(change).join('/'), result.halt ?? `${rpmOf(result.state).toFixed(0)} rpm ${percent(result)}`); }
