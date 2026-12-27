@@ -1,4 +1,5 @@
 import type { ControlKey, DieselControls, EventKind, FailureReason, GasolineControls, Stroke } from '../engine';
+import type { Charge } from './hydrogen';
 import type { Delay, Unlit } from './ignition';
 import type { StrokeAccount } from './strokes';
 import type { Way } from './way';
@@ -39,8 +40,8 @@ export type Relation = 'far-above' | 'above' | 'even' | 'below' | 'against' | 'n
 
 /** 上死点・下死点と、弁の開閉 */
 export type Passing = Exclude<EventKind, 'spark' | 'burn-end' | 'injection' | 'ignition' | 'knock' | 'intake-ignition' | 'reversed' | 'stopped'>;
-/** `Run` の間も書く、大きなできごと。early は、火花より前の自然着火。unlit は、噴いた軽油に火が付かずに終わったことで、角度は噴いた所 */
-export type Milestone = 'spark' | 'injection' | 'ignition' | 'early' | 'knock' | 'unlit' | 'reversed' | 'stopped';
+/** `Run` の間も書く、大きなできごと。early は、火花より前の自然着火。unlit は、噴いた軽油に火が付かずに終わったことで、角度は噴いた所。最後の 2 つは水素のもの */
+export type Milestone = 'spark' | 'injection' | 'ignition' | 'early' | 'knock' | 'unlit' | 'reversed' | 'stopped' | 'intake-ignition' | 'hydrogen-injection';
 
 /** 1 区間の、勢いの出入り（J）。ガスから受け取れば正。`resistance` は、摩擦と負荷に使ったぶんで、0 以上 */
 export interface Works {
@@ -75,8 +76,8 @@ export type Topic =
   | { readonly kind: 'changed'; readonly changes: readonly Change[]; readonly isDiesel: boolean }
   /** 点火した。`duration` は燃える時間（秒）。燃える燃料がほとんど無ければ null。`mayKnock` は、ノッキングすると、それより早く燃え切る */
   | { readonly kind: 'spark'; readonly angle: number; readonly duration: number | null; readonly mayKnock: boolean }
-  /** 燃え終わった。`duration` は、点火か着火からの時間（秒）。ノッキングか、火花より前の自然着火で燃え切ったら null */
-  | { readonly kind: 'burnt'; readonly angle: number; readonly duration: number | null; readonly isDiesel: boolean }
+  /** 燃え終わった。`duration` は、`since`（点火か着火）からの時間（秒）。ノッキングか、火花より前の自然着火で燃え切ったら null。`returned` は、この区間がバックファイアなら、吸気側へ戻ったガス（kg） */
+  | { readonly kind: 'burnt'; readonly angle: number; readonly duration: number | null; readonly since: 'spark' | 'ignition'; readonly returned: number | null }
   /** 炎がまだ届いていない混合気に、自然に火が付いた。`left` は、その割合。圧力は、その瞬間と、その後の、区間の終わりまでの最高。`isOver` は、区間の中で燃え終わったか */
   | { readonly kind: 'knock'; readonly angle: number; readonly left: number; readonly from: number; readonly highest: number; readonly isOver: boolean }
   /** 火花が出ないうちに、混合気の全部に、自然に火が付いた。`isBeforeSpark` は、この後に、点火の角度が来るはずだったか */
@@ -85,6 +86,32 @@ export type Topic =
   | { readonly kind: 'injected'; readonly angle: number; readonly mass: number; readonly air: number; readonly lit: { readonly angle: number; readonly delay: Delay } | null; readonly hasFuel: boolean }
   /** 前の区間までに噴いた軽油に、火が付いた */
   | { readonly kind: 'lit'; readonly angle: number; readonly injected: number; readonly delay: Delay; readonly isBackward: boolean; readonly hasFuel: boolean }
+  /** 吸気中の水素に、熱い所で火が付いた（8.6） */
+  | {
+      readonly kind: 'intake-lit';
+      /** 最後に付いた角度と、この区間で付いた回数 */
+      readonly angle: number;
+      readonly count: number;
+      /** 吸気弁。closing は、同じ区間で、この後に閉じた。back は、逆向きに回っている */
+      readonly valve: 'open' | 'closing' | 'back';
+      /** 最後に付いた瞬間の圧力と、その後の、区間の終わりまでの最高 */
+      readonly from: number;
+      readonly highest: number;
+      /** その最高が、大気圧を超えていないか */
+      readonly isLow: boolean;
+      /** 区間の中で燃え終わったか */
+      readonly isOver: boolean;
+      /** この区間で燃えていたのは、この火だけか */
+      readonly isOnly: boolean;
+      /** この区間で、吸気側へ戻ったガス（kg） */
+      readonly returned: number;
+    }
+  /** 火が付かず、燃え終わりもしない区間で、火のために吸気側へ戻ったガス（kg） */
+  | { readonly kind: 'returned'; readonly mass: number }
+  /** 水素のエンジンで、正転で吸気弁が閉じた。`isPort` は、燃料の入れ方が吸気管への噴射か */
+  | { readonly kind: 'charged'; readonly angle: number; readonly isPort: boolean; readonly charge: Charge }
+  /** 火花を出したが、水素がほとんど無い。`isSpent` は、その回の吸気の間に、火が付いていたか */
+  | { readonly kind: 'spent'; readonly angle: number; readonly isSpent: boolean }
   /** 噴いた軽油に、火が付かずに終わった */
   | { readonly kind: 'unlit'; readonly unlit: Unlit }
   | { readonly kind: 'passed'; readonly event: Passing; readonly angle: number }
@@ -100,6 +127,8 @@ export type Topic =
   | { readonly kind: 'knocking' }
   /** ディーゼルの実験の始まりに添える、調速機が無いこと */
   | { readonly kind: 'governor' }
+  /** 水素の実験の始まりに添える、仮の値と、計算していないこと（8.6） */
+  | { readonly kind: 'assumed' }
   /** 始まりに添える、使い方 */
   | { readonly kind: 'guide' }
   /** `Run` の間の、直近の大きなできごと */

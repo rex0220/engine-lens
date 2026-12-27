@@ -56,7 +56,7 @@ const account = (changes: Partial<StrokeAccount> = {}): StrokeAccount => ({
 });
 const WAYS: readonly Way[] = ['compress', 'push-out', 'push-against', 'stretch', 'draw-in', 'pull', 'expand', 'atmosphere'];
 const PASSINGS = ['top-dead-center', 'bottom-dead-center', 'intake-open', 'intake-close', 'exhaust-open', 'exhaust-close'] as const;
-const EVENTS: readonly EventKind[] = [...PASSINGS, 'spark', 'burn-end', 'injection', 'ignition', 'knock', 'reversed', 'stopped'];
+const EVENTS: readonly EventKind[] = [...PASSINGS, 'spark', 'burn-end', 'injection', 'ignition', 'knock', 'intake-ignition', 'reversed', 'stopped'];
 /** 着火の遅れ。先で付いた、逆向きに回って付いた、噴いた所より手前で付いた */
 const DELAYS: readonly Delay[] = [{ angle: 5.3, age: 0.00085 }, { angle: null, age: 0.0798 }, { angle: -10.2, age: 0.042 }];
 /** すべての種類の話題。書き分けのあるものは、分かれる先を全部 */
@@ -100,9 +100,19 @@ const TOPICS: readonly Topic[] = [
   { kind: 'spark', angle: 350, duration: 0.0065, mayKnock: false },
   { kind: 'spark', angle: 350, duration: 0.0065, mayKnock: true },
   { kind: 'spark', angle: 350, duration: null, mayKnock: false },
-  { kind: 'burnt', angle: 387.3, duration: 0.0065, isDiesel: false },
-  { kind: 'burnt', angle: 387.3, duration: 0.0065, isDiesel: true },
-  { kind: 'burnt', angle: 387.3, duration: null, isDiesel: false },
+  { kind: 'burnt', angle: 387.3, duration: 0.0065, since: 'spark', returned: null },
+  { kind: 'burnt', angle: 387.3, duration: 0.0065, since: 'ignition', returned: null },
+  { kind: 'burnt', angle: 387.3, duration: null, since: 'spark', returned: null },
+  { kind: 'burnt', angle: 47.9, duration: 0.0019, since: 'ignition', returned: 3.6e-6 },
+  // 水素（8.6）
+  ...(['open', 'closing', 'back'] as const).flatMap((valve) => [1, 3].flatMap((count) => [[7.8e-6, true], [7.8e-6, false], [4e-9, true], [4e-9, false], [0, true], [0, false]].map(([returned, isOver]): Topic => ({
+    kind: 'intake-lit', angle: 31.2, count, valve, from: 0.082e6, highest: isOver && returned === 0 ? 0.095e6 : 0.188e6, isLow: isOver === true && returned === 0, isOver: isOver as boolean, isOnly: isOver === true || returned === 0, returned: returned as number,
+  })))),
+  { kind: 'intake-lit', angle: 31.2, count: 1, valve: 'open', from: 0.082e6, highest: 0.188e6, isLow: false, isOver: true, isOnly: true, returned: 0 },
+  { kind: 'returned', mass: 5.5e-6 },
+  ...[true, false].flatMap((isPort) => (isPort ? [true, false] : [false]).map((isLit): Topic => ({ kind: 'charged', angle: 220, isPort, charge: { air: 1.69e-4, share: 0.281, isLit, injection: null } }))),
+  { kind: 'charged', angle: 220, isPort: false, charge: { air: 2.203e-4, share: 0.284, isLit: false, injection: { mass: 6.4e-6, from: 0.1e6, to: 0.142e6 } } },
+  ...[true, false].map((isSpent): Topic => ({ kind: 'spent', angle: 355, isSpent })),
   ...[true, false].flatMap((isOver) => [6.4e6, 6.0e6].map((highest): Topic => ({ kind: 'knock', angle: 378.7, left: 0.1021, from: 6.08e6, highest, isOver }))),
   ...[true, false].map((isBeforeSpark): Topic => ({ kind: 'early', angle: 355.2, isBeforeSpark })),
   { kind: 'injected', angle: 350, mass: 4.5e-6, air: 699, lit: null, hasFuel: true },
@@ -122,8 +132,9 @@ const TOPICS: readonly Topic[] = [
   { kind: 'provisional' },
   { kind: 'knocking' },
   { kind: 'governor' },
+  { kind: 'assumed' },
   { kind: 'guide' },
-  ...(['spark', 'injection', 'ignition', 'early', 'knock', 'unlit', 'reversed', 'stopped'] as const).map((event): Topic => ({ kind: 'latest', event, cycle: -1, angle: 327.8 })),
+  ...(['spark', 'injection', 'ignition', 'early', 'knock', 'unlit', 'reversed', 'stopped', 'intake-ignition', 'hydrogen-injection'] as const).map((event): Topic => ({ kind: 'latest', event, cycle: -1, angle: 327.8 })),
   { kind: 'first-stroke' },
 ];
 /** 2 気筒以上では、ほかの気筒の仕事も書く。渡した・使った・ちょうど 0 と、この気筒の 3 通りを組み合わせる */

@@ -335,7 +335,7 @@ describe('`Run` の間の解説（UI-04・UI-11）', () => {
       const from = withState(started('four-1').record.state, { cycle: 1, angle: angle + 15, omega: -100 });
       const { next, events, balance } = move(engine, from);
       expect(next.angle).toBe(angle);
-      return explainRun(engine, [{ from, next, events, balance, highestPressure: 1e5, burn: null, surge: null, air: null }], cylinder)!;
+      return explainRun(engine, [{ from, next, events, balance, highestPressure: 1e5, burn: null, surge: null, air: null, hydrogen: null }], cylinder)!;
     };
     // 2 番の遅れは 540°
     expect(backTo(540, 1).headline).toEqual({ kind: 'stroke', cycle: 1, stroke: 'exhaust', isBackward: true });

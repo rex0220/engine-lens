@@ -1,5 +1,6 @@
-import { type ChamberState, type ControlKey, controlOf, type Controls, CYCLE, type Engine, type EngineEvent, type EventKind, type Halt, type HistoryRecord, inspect, isDiesel, isHydrogen, isIgnitionOn, sparkAngle, type State, strokeAt, strokeBetween, type Surge } from '../engine';
+import { AMBIENT, type Chamber, type ChamberState, type ControlKey, controlOf, type Controls, CYCLE, type Engine, type EngineEvent, type EventKind, type Halt, type HistoryRecord, inspect, isDiesel, isHydrogen, isIgnitionOn, sparkAngle, type State, strokeAt, strokeBetween, type Surge, valveAreaAt } from '../engine';
 import { angleIn, gasWorkOf, othersWorkOf } from './cylinder';
+import { type HydrogenNews, isBackfire } from './hydrogen';
 import { canAutoignite, delayOf, eventOf, phaseOf, unlitIn } from './ignition';
 import { accountsOf, cycleOf, endsOf, isWhole, type Passed, type StrokeAccount } from './strokes';
 import type { Change, Headline, JustLit, Milestone, Passing, Relation, Remaining, Seat, Story, Topic, Works } from './topics';
@@ -18,6 +19,8 @@ export interface Passage extends Passed {
   readonly surge: Surge | null;
   /** 軽油を噴いた瞬間の、空気の温度（K）。噴いていなければ null */
   readonly air: number | null;
+  /** 水素のこと。水素でなければ null */
+  readonly hydrogen: HydrogenNews | null;
 }
 
 /** 解説する記録。 */
@@ -142,7 +145,10 @@ function worstTopics(accounts: readonly StrokeAccount[]): readonly Topic[] {
 
 function pressureTopic(engine: Engine, section: Passage, cylinder: number): Topic {
   const [from, to] = [section.from, section.next].map((state) => inspect(engine, state, cylinder).pressure) as [number, number];
-  return { kind: 'pressure', from, to, way: wayOf(engine, section, cylinder), isBurning: section.burn?.isReal === true };
+  const way = wayOf(engine, section, cylinder);
+  // 水素では、吸気の間にも燃える。燃えているのは作動室の中のガスで、吸い込むガスではない
+  const isDrawn = isHydrogen(engine) && way === 'draw-in';
+  return { kind: 'pressure', from, to, way, isBurning: section.burn?.isReal === true && !isDrawn };
 }
 /** 全気筒の合計のトルク。摩擦と負荷に比べるため。 */
 function torqueTopic(engine: Engine, next: State): Topic {
@@ -167,7 +173,7 @@ function energyTopic(engine: Engine, section: Passage, cylinder: number): Topic 
   return { kind: 'energy', degrees: Math.abs(end - start), change: after - before, after, works };
 }
 
-/** 点火・噴射・着火・ノッキングと、燃え終わり（5.9 の 4、7.6）。`events` には、燃える燃料が無いときの燃え終わりは入っていない。 */
+/** 点火・噴射・着火・ノッキングと、燃え終わり（5.9 の 4、7.6）。水素は、下の `hydrogenTopics`。`events` には、燃える燃料が無いときの燃え終わりは入っていない。 */
 function burnTopics(engine: Engine, { from, next, burn, surge, air }: Passage, events: readonly EngineEvent[], cylinder: number): readonly Topic[] {
   const hasFuel = burn?.isReal === true;
   const fast = events.some(({ kind }) => kind === 'knock' || kind === 'ignition');
@@ -179,7 +185,6 @@ function burnTopics(engine: Engine, { from, next, burn, surge, air }: Passage, e
       case 'knock':
         return [{ kind, angle, left: event.left, ...(surge as Surge), isOver: next.chambers[cylinder]?.burn === null }];
       case 'injection': {
-        if (isHydrogen(engine)) return []; // 直噴の文は、まだ無い。できごとの行にだけ書く（8.10 の 3）
         const lit = eventOf(events, 'ignition', cylinder);
         const delay = lit && delayOf(engine, next, lit, cylinder);
         return [{ kind: 'injected', angle, mass: event.injected, air: air as number, lit: lit && delay && { angle: lit.angle, delay }, hasFuel: lit === null || hasFuel }];
@@ -192,18 +197,70 @@ function burnTopics(engine: Engine, { from, next, burn, surge, air }: Passage, e
         return [{ kind: 'lit', angle, injected: event.waited.angle, delay: delayOf(engine, next, event, cylinder) as NonNullable<ReturnType<typeof delayOf>>, isBackward: end < start, hasFuel }];
       }
       case 'burn-end': {
-        if (isDiesel(engine)) return burn === null ? [] : [{ kind: 'burnt', angle, duration: burn.duration, isDiesel: true }];
+        if (isDiesel(engine)) return burn === null ? [] : [{ kind: 'burnt', angle, duration: burn.duration, since: 'ignition', returned: null }];
         // 一気に燃え切ったことは、ノッキングの話題に書く。前の区間から続いていれば、角度だけを書く（2bR-05）
         if (fast || burn === null) return [];
-        // 吸気中に付いた火かもしれないので、「点火から」とは書かない（8.10 の 3）
-        if (isHydrogen(engine)) return [{ kind: 'burnt', angle, duration: null, isDiesel: false }];
         const isRapid = phaseOf(from.chambers[cylinder] as ChamberState) === 'lit';
-        return [{ kind: 'burnt', angle, duration: isRapid ? null : burn.duration, isDiesel: false }];
+        return [{ kind: 'burnt', angle, duration: isRapid ? null : burn.duration, since: 'spark', returned: null }];
       }
       default:
         return [];
     }
   });
+}
+
+/** 吸気中に付いた火のこと（8.6）。付いていなければ null */
+function intakeLitTopic(engine: Engine, section: Passage, events: readonly EngineEvent[], cylinder: number): Topic | null {
+  const { from, next, hydrogen } = section;
+  const lit = events.filter(({ kind }) => kind === 'intake-ignition');
+  const last = lit.at(-1);
+  if (last === undefined || hydrogen === null || hydrogen.fire === null) return null;
+  const [start, end] = endsOf(engine, section, cylinder);
+  const isClosing = events.some(({ kind }) => kind === 'intake-close');
+  return {
+    kind: 'intake-lit',
+    angle: last.angle,
+    count: lit.length,
+    valve: isClosing ? 'closing' : end < start ? 'back' : 'open',
+    ...hydrogen.fire,
+    isLow: hydrogen.fire.highest <= AMBIENT.pressure,
+    isOver: next.chambers[cylinder]?.burn === null,
+    isOnly: lit.length === 1 && from.chambers[cylinder]?.burn === null,
+    returned: hydrogen.returned,
+  };
+}
+
+/** 水素の、点火・吸気中の着火・直噴・燃え終わりと、吸気弁が閉じたこと、吸気側へ戻ったガス（8.6）。起きた順。 */
+function hydrogenTopics(engine: Engine, section: Passage, events: readonly EngineEvent[], cylinder: number): readonly Topic[] {
+  const { next, burn, hydrogen } = section;
+  if (hydrogen === null) return [];
+  const { charge, spark } = hydrogen;
+  const { intake } = engine.chambers[cylinder] as Chamber;
+  const { fired, hydrogen: gas } = next.chambers[cylinder] as ChamberState;
+  const lit = intakeLitTopic(engine, section, events, cylinder);
+  const back = isBackfire(hydrogen.returned) ? hydrogen.returned : null;
+  const [firstLit, sparked] = [events.findIndex(({ kind }) => kind === 'intake-ignition'), events.findIndex(({ kind }) => kind === 'spark')];
+  const topics = events.flatMap(({ kind, angle }, i): readonly Topic[] => {
+    switch (kind) {
+      case 'spark':
+        return spark?.isReal === true ? [{ kind, angle, duration: spark.duration, mayKnock: false }] : [{ kind: 'spent', angle, isSpent: gas?.lit !== 'none' }];
+      case 'intake-ignition':
+        return i === firstLit && lit !== null ? [lit] : [];
+      case 'intake-close':
+        return charge === null ? [] : [{ kind: 'charged', angle, isPort: engine.definition.fuel === 'hydrogen' && engine.definition.supply === 'port', charge }];
+      case 'burn-end': {
+        // この区間で付いた火の燃え終わりは、できごとの行に書く
+        if (burn === null || (firstLit >= 0 && i > firstLit)) return [];
+        // 「点火から」と書けるのは、この圧縮で火花を出した後の火だけ。180° より前は、前の回の火花（8.6）
+        const isSpark = fired && !(sparked > i) && angle >= 180 && valveAreaAt(intake, angle) === 0;
+        return [{ kind: 'burnt', angle, duration: burn.duration, since: isSpark ? 'spark' : 'ignition', returned: lit === null ? back : null }];
+      }
+      default:
+        return [];
+    }
+  });
+  const isTold = lit !== null || topics.some((topic) => topic.kind === 'burnt');
+  return back === null || isTold ? topics : [...topics, { kind: 'returned', mass: back }];
 }
 
 /** 進んだ 1 区間の解説。 */
@@ -233,17 +290,37 @@ function tellSection(engine: Engine, sections: readonly Passage[], urgent: reado
   const unlit: readonly Topic[] = over === null ? [] : [{ kind: 'unlit', unlit: over }];
 
   const choose = (): readonly Topic[] => {
-    if (ending !== null) return [...accountTopics(account), ...unlit, ...ignitionTopics(engine, account, sections, cylinder), ...worstTopics(accounts)];
+    const told = accountTopics(account);
+    if (ending !== null) {
+      const fire = endingFire(engine, section, own, cylinder);
+      // 入りきらなければ、収支の断りより、火が付いたことを残す（8.6）
+      const kept = fire.length > 0 && urgent.length + told.length + fire.length > TOPICS ? told.slice(0, 1) : told;
+      return [...kept, ...unlit, ...fire, ...ignitionTopics(engine, account, sections, cylinder), ...worstTopics(accounts)];
+    }
     const usual = [pressureTopic(engine, section, cylinder), energyTopic(engine, section, cylinder)];
-    const burning = burnTopics(engine, section, own, cylinder);
-    if (burning.length > 0) return [...unlit, ...burning, ...usual];
+    const burning = isHydrogen(engine) ? hydrogenTopics(engine, section, own, cylinder) : burnTopics(engine, section, own, cylinder);
+    // 圧力は、もう書いてある。火で上がったのに、ピストンのせいのように書くのも防ぐ（8.6）
+    if (burning.some(({ kind }) => kind === 'intake-lit')) usual[0] = torqueTopic(engine, next);
+    const charged = burning.find((topic) => topic.kind === 'charged');
+    // 噴射で上がった圧力を、ピストンが押し縮めたように書かない
+    if (charged !== undefined) return [...burning, ...told, ...(charged.charge.injection === null ? usual : usual.slice(1))];
     const passings = events.filter(isPassing);
     const passed = passings.find(isCenter) ?? passings[0];
-    if (passed !== undefined) return [...unlit, { kind: 'passed', event: passed.kind, angle: passed.angle }, ...accountTopics(account), ...usual];
+    const isAlone = burning.every(({ kind }) => kind === 'returned');
+    if (!isAlone || (burning.length > 0 && passed === undefined)) return [...unlit, ...burning, ...usual];
+    if (passed !== undefined) return [...unlit, ...burning, { kind: 'passed', event: passed.kind, angle: passed.angle }, ...told, ...usual];
     return [usual[0] as Topic, torqueTopic(engine, next), usual[1] as Topic];
   };
   const topics = [...urgent, ...choose()].slice(0, TOPICS);
   return { seat: seatOf(engine, cylinder), headline, topics, events: [...events.filter((event) => !isTold(event, topics)), ...othersSparks(section, cylinder)] };
+}
+
+/** 速さが 0 になった区間の、吸気中に付いた火か、戻ったガスのこと。1 つだけ */
+function endingFire(engine: Engine, section: Passage, events: readonly EngineEvent[], cylinder: number): readonly Topic[] {
+  const lit = intakeLitTopic(engine, section, events, cylinder);
+  if (lit !== null) return [lit];
+  const returned = section.hydrogen?.returned ?? null;
+  return isBackfire(returned) ? [{ kind: 'returned', mass: returned }] : [];
 }
 
 /** 速さが 0 になったのと同じ区間で火が付いたときに、足した文に書いてあるできごと */
@@ -259,7 +336,13 @@ function isTold({ kind, angle }: Remaining, topics: readonly Topic[]): boolean {
       case 'knock':
         return topic.kind === kind;
       case 'burnt':
-        return kind === 'burn-end';
+        return kind === 'burn-end' && topic.angle === angle;
+      case 'intake-lit':
+        return kind === 'intake-ignition';
+      case 'charged':
+        return kind === 'intake-close' || kind === 'hydrogen-injection';
+      case 'spent':
+        return kind === 'spark';
       case 'injected':
         return kind === 'injection' || (kind === 'ignition' && topic.lit !== null);
       case 'early':
@@ -294,6 +377,7 @@ export function explain(engine: Engine, { record: { cause, state }, before, sect
   const kind = ({ initial: 'start', opened: 'opened', section: 'oldest' } as const)[cause.type];
   const about = (): readonly Topic[] => {
     if (seat !== null) return [{ kind: 'provisional' }];
+    if (isHydrogen(engine)) return [{ kind: 'assumed' }];
     if (!canAutoignite(engine)) return [];
     return [{ kind: isDiesel(engine) ? 'governor' : 'knocking' }];
   };
@@ -307,7 +391,8 @@ function milestonesIn(engine: Engine, section: Passage, cylinder: number): reado
   return ownEvents(engine, section, cylinder).flatMap((event): readonly { readonly event: Milestone; readonly angle: number }[] => {
     const { kind, angle } = event;
     if (kind === 'ignition') return [{ event: event.waited === null ? 'early' : kind, angle }];
-    if (kind === 'spark' || kind === 'injection' || kind === 'knock' || kind === 'reversed' || kind === 'stopped') return [{ event: kind, angle }];
+    if (kind === 'injection' && isHydrogen(engine)) return [{ event: 'hydrogen-injection', angle }];
+    if (kind === 'spark' || kind === 'injection' || kind === 'intake-ignition' || kind === 'knock' || kind === 'reversed' || kind === 'stopped') return [{ event: kind, angle }];
     // 火を待つのが終わるのは、排気弁が開いたところか、逆転して圧縮の始まりに着いたところ
     return unlit !== null && (kind === 'exhaust-open' || kind === 'bottom-dead-center') ? [{ event: 'unlit', angle: unlit.injected }] : [];
   });

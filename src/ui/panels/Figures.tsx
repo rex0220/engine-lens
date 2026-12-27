@@ -36,7 +36,7 @@ function Drawing({ figure, handle, look: { wave, tab, cylinder }, onLook, isSmal
       const strongest = tab === 'vibration' ? Math.max(0, ...[...span.far, ...span.near].map(({ strongestShake }) => strongestShake)) : null;
       const latest = span.near.at(-1);
       // 操作の記録で止まっているときは、その前の区間のことを出さない（ほかの印と同じ）
-      const returned = shown.elapsed === null && latest?.position === shown.position ? latest.returned : null;
+      const returned = shown.elapsed === null && latest?.position === shown.position ? (latest.hydrogen?.returned ?? null) : null;
       return <Cutaway {...common} strongest={strongest} returned={returned} />;
     }
     return figure === 'wave' ? <WaveChart {...common} span={span} wave={wave} /> : <PvChart {...common} span={span} />;

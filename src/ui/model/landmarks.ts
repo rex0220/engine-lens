@@ -1,11 +1,12 @@
-import { type Engine, type EventKind, isDiesel, type Session } from '../../engine';
+import { type Engine, type EventKind, isDiesel, isHydrogen, type Session } from '../../engine';
 import { canAutoignite } from '../../explain';
 
-/** 「できごとの直前へ」で選ぶできごと（UI-06・STP-13）。`knock` は、火花より前の自然着火も探す（2bB-09） */
-export type Landmark = Extract<EventKind, 'stopped' | 'reversed' | 'spark' | 'knock' | 'ignition'>;
-/** その実験で選べるもの（7.5） */
+/** 「できごとの直前へ」で選ぶできごと（UI-06・STP-13・STP-14）。`knock` は、火花より前の自然着火も探す（2bB-09）。`backfire` は、ガスが戻らなかった吸気中の着火も探す */
+export type Landmark = Extract<EventKind, 'stopped' | 'reversed' | 'spark' | 'knock' | 'ignition'> | 'backfire';
+/** その実験で選べるもの（7.5・8.5） */
 export function landmarksOf(engine: Engine): readonly Landmark[] {
   if (isDiesel(engine)) return ['stopped', 'reversed', 'ignition'];
+  if (isHydrogen(engine)) return ['stopped', 'reversed', 'spark', 'backfire'];
   return ['stopped', 'reversed', 'spark', ...(canAutoignite(engine) ? (['knock'] as const) : [])];
 }
 type Zero = 'stopped' | 'reversed';
@@ -21,7 +22,7 @@ export interface Landmarks {
 }
 
 export function createLandmarks(session: Session): Landmarks {
-  /** 逆転と停止は、エンジン全体のもの。点火と自然着火は、気筒ごと。`fires` は、ノッキングと自然着火を合わせたもの */
+  /** 逆転と停止は、エンジン全体のもの。点火と自然着火は、気筒ごと。`fires` は、ノッキングと自然着火と、水素の吸気中の着火を合わせたもの */
   let zeros: Readonly<Record<Zero, number[]>> = { stopped: [], reversed: [] };
   let sparks: readonly number[][] = session.engine.chambers.map(() => []);
   let fires: readonly number[][] = session.engine.chambers.map(() => []);
@@ -41,7 +42,7 @@ export function createLandmarks(session: Session): Landmarks {
         if (kind === 'stopped' || kind === 'reversed') zeros[kind].push(position);
         else if (cylinder === null) continue;
         else if (kind === 'spark') sparks[cylinder]?.push(position);
-        else if (kind === 'knock' || kind === 'ignition') fires[cylinder]?.push(position);
+        else if (kind === 'knock' || kind === 'ignition' || kind === 'intake-ignition') fires[cylinder]?.push(position);
       }
     }
     seen = latest;

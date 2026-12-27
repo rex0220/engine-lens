@@ -89,7 +89,7 @@ describe('動かした結果（UI-08、5.11）', () => {
 
   it('まだ進めていなければ、求められない。操作しただけでも同じ', () => {
     const player = playerOf('idle-1');
-    const nothing = { zero: null, isCut: false, cycle: 0, average: { degrees: 0, rpm: null }, highestPressure: null, strongestShake: null, swing: null, couples: null, knock: null, delay: null };
+    const nothing = { zero: null, isCut: false, cycle: 0, average: { degrees: 0, rpm: null }, highestPressure: null, strongestShake: null, swing: null, couples: null, knock: null, delay: null, closing: null, backfire: null };
     expect(outcomeOf(player)).toMatchObject({ ...nothing, isControlled: false });
     player.control({ load: 3 });
     expect(outcomeOf(player)).toMatchObject({ ...nothing, isControlled: true, controls: { load: 3 }, settings: { load: 0 } });

@@ -1,5 +1,5 @@
-import { type ControlKey, controlOf, type Controls, CYCLE, isDiesel, RADIANS_PER_SECOND_PER_RPM, type Shake, shakeOrders, type State, type Stroke, strokeBetween } from '../../engine';
-import { canAutoignite, cycleOf, endsOf, type Ignition, ignitionOf, type Knocking, knockingIn, type Lag, lagIn } from '../../explain';
+import { type ControlKey, controlOf, type Controls, CYCLE, isDiesel, isHydrogen, RADIANS_PER_SECOND_PER_RPM, type Shake, shakeOrders, type State, type Stroke, strokeBetween } from '../../engine';
+import { type Backfire, backfireIn, canAutoignite, type Charge, chargeIn, cycleOf, endsOf, type Ignition, ignitionOf, type Knocking, knockingIn, type Lag, lagIn } from '../../explain';
 import { CONTROL_KEYS, differing, type SettingKey, type Settings } from '../../share/experiment';
 import type { Player } from './player';
 import { type Average, averageOf, createRecent, type Section } from './recent';
@@ -24,6 +24,12 @@ export interface Zero {
   /** 点火の前か後か。正転の圧縮だけに付ける（5.9） */
   readonly ignition: Ignition | null;
 }
+
+/** 直近の 720° で、いちばん新しく、正転で吸気弁が閉じたとき（8.5）。open は、閉じていない。unknown は、記録が足りない */
+export type Closing =
+  /** `rate` は、1 秒あたりに入った空気（kg/s）。720° に届かないか、途中で速さが 0 になったか、その吸気で火が付いていれば null */
+  | { readonly kind: 'closed'; readonly charge: Charge; readonly rate: number | null }
+  | { readonly kind: 'open' | 'unknown' };
 
 /** 動かした結果。 */
 export interface Outcome {
@@ -53,6 +59,9 @@ export interface Outcome {
   /** 同じ範囲の、いちばん新しいノッキングと、着火の遅れ（7.5）。計算しない実験なら null */
   readonly knock: Knocking | null;
   readonly delay: Lag | null;
+  /** 同じ範囲の、吸気弁が閉じたときの空気と、バックファイア（8.5）。水素でなければ null */
+  readonly closing: Closing | null;
+  readonly backfire: Backfire | null;
 }
 
 /** 比べる値の違い。`end` は、終わりの操作の値の違い */
@@ -96,6 +105,18 @@ function ignitionsIn({ engine }: Player, state: State, sections: readonly Sectio
   return { knock: canAutoignite(engine) ? knockingIn(sections, isWhole, FIRST) : null, delay: null };
 }
 
+/** 水素の結果（8.5）。回転数が違うと、1 回あたりだけでは比べられないので、1 秒あたりも求める */
+function hydrogenIn({ engine }: Player, sections: readonly Section[], isWhole: boolean): Pick<Outcome, 'closing' | 'backfire'> {
+  if (!isHydrogen(engine)) return { closing: null, backfire: null };
+  const charge = chargeIn(sections);
+  const isSteady = isWhole && !charge?.isLit && sections.every(({ slowest }) => slowest > 0);
+  const seconds = sections.reduce((sum, { elapsed }) => sum + elapsed, 0);
+  return {
+    closing: charge === null ? { kind: isWhole ? 'open' : 'unknown' } : { kind: 'closed', charge, rate: isSteady ? charge.air / seconds : null },
+    backfire: backfireIn(sections, isWhole, FIRST),
+  };
+}
+
 export interface Comparer {
   /** いまの結果。`Run` の間は、図が一度でも見せ終えた記録まで */
   readonly outcome: Outcome;
@@ -127,6 +148,7 @@ export function createComparer(player: Player, settings: Settings): Comparer {
         swing: swingOf(near),
         couples: couplesOf(player, average.rpm),
         ...ignitionsIn(player, state, near, isWhole),
+        ...hydrogenIn(player, near, isWhole),
       };
     },
   };

@@ -5,7 +5,7 @@ import { build, sampleEngine, settingsOf } from '../src/share/experiment';
 import { type Landmark, landmarksOf } from '../src/ui/model/landmarks';
 import { createPlayer, KEY_SECONDS, type Player, type PlayerOptions, SLOWNESSES } from '../src/ui/model/player';
 import { stateAt, totalAngle } from '../src/ui/model/reel';
-import { coldDiesel, diesel, engineOf, knocking, randomNumbers, SAMPLE_IDS } from './helpers';
+import { backfire, coldDiesel, diesel, engineOf, HYDROGEN, hydrogen, knocking, randomNumbers, SAMPLE_IDS } from './helpers';
 
 const FRAME = 1 / 60;
 const always = (): boolean => true;
@@ -895,9 +895,9 @@ describe('ノッキングと自然着火の直前へ（STP-13、7.5、2bB-09）'
     return player;
   };
 
-  it('選べるもの: 公開済みの実験では 3 つのまま。ノッキングの実験では 4 つ、軽油では、点火の代わりに自然着火', () => {
+  it('選べるもの: 公開済みの実験では 3 つのまま。ノッキングと水素の実験では 4 つ、軽油では、点火の代わりに自然着火', () => {
     for (const id of SAMPLE_IDS) {
-      const expected = id === 'knock-1' ? ['stopped', 'reversed', 'spark', 'knock'] : id.startsWith('diesel') ? ['stopped', 'reversed', 'ignition'] : ['stopped', 'reversed', 'spark'];
+      const expected = id === 'knock-1' ? ['stopped', 'reversed', 'spark', 'knock'] : HYDROGEN.includes(id) ? ['stopped', 'reversed', 'spark', 'backfire'] : id.startsWith('diesel') ? ['stopped', 'reversed', 'ignition'] : ['stopped', 'reversed', 'spark'];
       expect([id, landmarksOf(sampleEngine(id))]).toEqual([id, expected]);
     }
   });
@@ -926,6 +926,19 @@ describe('ノッキングと自然着火の直前へ（STP-13、7.5、2bB-09）'
   it('軽油では、火が付いた区間を探す。付かなければ、押せない', () => {
     expect(foundOf(advanced(engineOf(diesel()), 100), 'ignition')).toEqual([72, 24]);
     expect(foundOf(advanced(engineOf(coldDiesel()), 100), 'ignition')).toEqual([]);
+  });
+
+  it('水素: 吸気中に火が付いた区間を探す。ガスが戻らなかったものも探し、続きの区間は探さない（STP-14）', () => {
+    const player = advanced(engineOf(backfire()), 60);
+    const found = foundOf(player, 'backfire');
+    expect(found).toEqual(having(player, 'intake-ignition'));
+    // 9 と 14 は、戻ったガスが 0.1 mg に届かない。10〜12 は、続きの火で戻った区間
+    expect(found.filter((position) => position < 48)).toEqual([14, 9, 6, 3]);
+    player.goBefore('backfire');
+    expect(player.hasBefore('backfire')).toBe(false);
+    player.step();
+    expect([player.record.position, player.record.events.map(({ kind }) => kind)]).toEqual([3, ['intake-ignition']]);
+    for (const engine of [engineOf(hydrogen()), engineOf(backfire((json) => { json.supply = 'direct'; }))]) expect(foundOf(advanced(engine, 100), 'backfire')).toEqual([]);
   });
 
   it('後の記録が捨てられたら忘れ、作り直した記録から探す。Reset の後も、残さない', () => {

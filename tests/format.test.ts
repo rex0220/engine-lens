@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barePressure, degrees, energy, fixed, force, load, mass, milliseconds, percent, pressure, signed, signedForce, speed, strength, temperature, tick, time, torque, UNITS, volume } from '../src/text/format';
+import { barePressure, degrees, energy, finePressure, fixed, force, grams, load, mass, milliseconds, percent, pressure, signed, signedForce, speed, strength, temperature, tick, time, torque, UNITS, volume } from '../src/text/format';
 
 describe('数の書き方（GEN-04、UI-05）', () => {
   it('桁をそろえ、3 桁ごとに区切り、「-0」と書かない', () => {
@@ -11,6 +11,9 @@ describe('数の書き方（GEN-04、UI-05）', () => {
     expect([degrees(375), degrees(327.8142), degrees(0), degrees(-5)]).toEqual(['375°', '327.8°', '0°', '-5°']);
     expect([speed(954.6), speed(-842.2)]).toEqual(['955 rpm', '-842 rpm']);
     expect([pressure(101_325), pressure(9_316_000)]).toEqual(['0.10 MPa', '9.32 MPa']);
+    // 吸気の間の、大気圧の近くの上がり下がり（8.6）
+    expect([finePressure(101_325), finePressure(81_960), finePressure(1_416_000)]).toEqual(['0.101 MPa', '0.082 MPa', '1.416 MPa']);
+    expect([grams(0.0026897), grams(0.000_004), grams(0.0123456)]).toEqual(['2.69 g', '0.00 g', '12.35 g']);
     expect([temperature(273.15), temperature(2998.4), temperature(253.15)]).toEqual(['0 ℃', '2,725 ℃', '-20 ℃']);
     expect([torque(47.046), torque(-377.94), torque(0)]).toEqual(['+47.0 N·m', '-377.9 N·m', '0.0 N·m']);
     expect([load(0), load(2.5), load(12)]).toEqual(['0 N·m', '2.5 N·m', '12 N·m']);

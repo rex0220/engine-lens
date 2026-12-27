@@ -75,6 +75,7 @@ export function ControlPanel({ player, act, cylinder, runButton, text }: Control
           <Segments
             label={t.before}
             isDense={landmarks.length > 3}
+            isDenser={landmarks.includes('backfire')}
             choices={landmarks.map((key) => ({ key, label: t.landmarks[key], note: key === 'spark' && player.engine.chambers.length > 1 ? t.beforeSpark(cylinder + 1) : t.beforeNotes[key], disabled: isLocked || !player.hasBefore(key, cylinder) }))}
             onChoose={(kind) => act((p) => p.goBefore(kind, cylinder))}
           />

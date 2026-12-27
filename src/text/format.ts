@@ -30,10 +30,14 @@ export const speed = (rpm: number): string => `${fixed(rpm, 0)} rpm`;
 /** 単位を付けない圧力。「0.59 から 1.20 MPa」のように、2 つ並べるときに使う */
 export const barePressure = (pascals: number): string => fixed(UNITS.pressure.convert(pascals), 2);
 export const pressure = (pascals: number): string => `${barePressure(pascals)} MPa`;
+/** 桁を増やした圧力。吸気の間の、大気圧の近くの上がり下がりを書く（8.6） */
+export const finePressure = (pascals: number): string => `${fixed(UNITS.pressure.convert(pascals), 3)} MPa`;
 export const temperature = (kelvins: number): string => `${fixed(UNITS.temperature.convert(kelvins), 0)} ℃`;
 export const volume = (cubicMeters: number): string => `${fixed(UNITS.volume.convert(cubicMeters), 1)} cm³`;
 /** ガスと燃料の質量 */
 export const mass = (kilograms: number): string => `${fixed(kilograms * 1e6, 1)} mg`;
+/** 1 秒あたりの質量。単位は、言葉の側で「1 秒に」を付ける */
+export const grams = (kilograms: number): string => `${fixed(kilograms * 1e3, 2)} g`;
 export const time = (seconds: number): string => `${fixed(seconds, 3)} s`;
 /** 目盛りの数。桁は、目盛りの間隔 `step` に合わせる */
 export const tick = (value: number, step: number): string => fixed(value, Math.max(0, -Math.floor(Math.log10(step) + 1e-9)));
@@ -49,6 +53,8 @@ export const energy = (joules: number): string => `${fixed(joules, joules < 3 ? 
 export const NO_ENERGY = '0 J';
 /** 書ける、いちばん小さいエネルギー（J） */
 export const LEAST_ENERGY = 0.01;
+/** ちょうど 0 の質量。小さすぎて書けない値と区別する（2cR-04） */
+export const NO_MASS = '0 mg';
 export const milliseconds = (seconds: number): string => `${fixed(seconds * 1000, 1)} ms`;
 /** 着火の遅れ。10 ms より短ければ、桁を増やす */
 export const ignitionDelay = (seconds: number): string => `${fixed(seconds * 1000, seconds < 0.009995 ? 2 : 1)} ms`;

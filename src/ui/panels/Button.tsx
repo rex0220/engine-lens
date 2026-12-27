@@ -60,10 +60,12 @@ interface SegmentsProps<T> {
   readonly isTight?: boolean;
   /** 高さは変えずに、文字と左右の余白を詰めるか。4 つ並べても、操作の欄の段を増やさないため（7.5） */
   readonly isDense?: boolean;
+  /** `isDense` より、さらに左右の余白を詰めるか。英語の「Backfire」が長く、幅 1200 と 768 の窓で、段が増えるため（8.5） */
+  readonly isDenser?: boolean;
 }
 
 /** 区切り線でつないだ、1 列のボタン。 */
-export function Segments<T extends string | number>({ label, choices, current, onChoose, isCompact = false, isTight = false, isDense = false }: SegmentsProps<T>) {
+export function Segments<T extends string | number>({ label, choices, current, onChoose, isCompact = false, isTight = false, isDense = false, isDenser = false }: SegmentsProps<T>) {
   return (
     <div role="group" aria-label={label} className="flex max-w-full flex-wrap overflow-hidden rounded border border-line">
       {choices.map(({ key, label: text, note, disabled = false, name, lang }) => (
@@ -76,7 +78,7 @@ export function Segments<T extends string | number>({ label, choices, current, o
           lang={lang}
           aria-pressed={current === undefined ? undefined : key === current}
           onClick={() => onChoose(key)}
-          className={`border-line ${isDense ? 'px-[0.3125rem]' : 'px-2'} ${isTight ? 'max-[32rem]:px-1.5' : ''} ${isCompact ? 'text-[0.8125rem] leading-5.5' : isDense ? 'py-1 text-[0.8125rem] leading-5' : 'py-1 text-sm'} font-semibold whitespace-nowrap not-first:border-l focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:text-faint ${
+          className={`border-line ${isDense ? (isDenser ? 'px-[0.21875rem]' : 'px-[0.3125rem]') : 'px-2'} ${isTight ? 'max-[32rem]:px-1.5' : ''} ${isCompact ? 'text-[0.8125rem] leading-5.5' : isDense ? 'py-1 text-[0.8125rem] leading-5' : 'py-1 text-sm'} font-semibold whitespace-nowrap not-first:border-l focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:text-faint ${
             key === current ? 'bg-here/20 text-here underline underline-offset-4' : 'text-ink enabled:hover:bg-raised'
           }`}
         >

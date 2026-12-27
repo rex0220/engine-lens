@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Engine, type EngineEvent, initialState, type State, trace } from '../src/engine';
-import { canAutoignite, happenedIn, hydrogenMarksIn, isBackfire, marksIn, passedIn, phaseOf, type Story } from '../src/explain';
+import { canAutoignite, happenedIn, hydrogenMarksIn, isBackfire, marksIn, passedIn, phaseOf } from '../src/explain';
 import { decodeShare, encodeShare } from '../src/share';
 import { build, buildEngine, type Settings, settingsOf } from '../src/share/experiment';
 import { FIRST_LOOK } from '../src/share/look';
@@ -8,7 +8,6 @@ import { landmarksOf } from '../src/ui/model/landmarks';
 import { besideOf, type MarkAt } from '../src/ui/model/plot';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent, type Section } from '../src/ui/model/recent';
-import { createTeller } from '../src/ui/model/teller';
 import { backfire, engineOf, HYDROGEN, hydrogen, type Json, sample, SAMPLE_IDS, SHARED_IDS, withState } from './helpers';
 
 // 水素の実験（8.4）と、図に出すものの読み取り（8.5、UI-18）。画面は tests/ui/hydrogen.test.tsx。
@@ -42,7 +41,7 @@ describe('水素を見る 2 つの実験（DEF-14、設計書 8.4）', () => {
 
   it('自然着火（ノッキング・軽油の着火）を計算するのは、前のまま、ノッキングと軽油の 3 つだけ（SHR-05）', () => {
     expect(SAMPLE_IDS.filter((id) => canAutoignite(build(id).engine))).toEqual(['knock-1', 'diesel-idle-1', 'diesel-cold-1']);
-    for (const id of HYDROGEN) expect([id, landmarksOf(build(id).engine)]).toEqual([id, ['stopped', 'reversed', 'spark']]);
+    for (const id of HYDROGEN) expect([id, landmarksOf(build(id).engine)]).toEqual([id, ['stopped', 'reversed', 'spark', 'backfire']]);
   });
 
   it('共有 URL は、まだ作らず、渡されても開かない（8.7）', () => {
@@ -107,24 +106,24 @@ describe('バックファイアと書く区間（AD-45、2cB-01）', () => {
 
   it('区間が持つ量は、計算の値と同じ。水素でない実験では、持たない', () => {
     const player = playerAt(engineOf(backfire()), 30);
-    for (const { position, returned } of sectionsAt(player)) expect([position, returned]).toEqual([position, trace(player.engine, player.recordAt(position - 1).state)!.returned[0]]);
-    for (const id of ['idle-1', 'knock-1', 'diesel-idle-1', 'four-1'] as const) expect([id, new Set(sectionsAt(playerAt(build(id).engine, 30)).map(({ returned }) => returned))]).toEqual([id, new Set([null])]);
+    for (const { position, hydrogen: news } of sectionsAt(player)) expect([position, news?.returned]).toEqual([position, trace(player.engine, player.recordAt(position - 1).state)!.returned[0]]);
+    for (const id of ['idle-1', 'knock-1', 'diesel-idle-1', 'four-1'] as const) expect([id, new Set(sectionsAt(playerAt(build(id).engine, 30)).map(({ hydrogen: news }) => news))]).toEqual([id, new Set([null])]);
   });
 
   it('火の付いた区間でなく、ガスの戻った区間に書く。1 サイクル目の 204° の火では、次の区間になる', () => {
     const player = playerAt(engineOf(backfire()), 24);
-    const told = sectionsAt(player).map(({ next, events, returned }) => ({ to: next.angle, isLit: kinds(events).includes('intake-ignition'), isBackfire: isBackfire(returned) }));
+    const told = sectionsAt(player).map(({ next, events, hydrogen: news }) => ({ to: next.angle, isLit: kinds(events).includes('intake-ignition'), isBackfire: isBackfire(news!.returned) }));
     expect(told.filter(({ isLit }) => isLit)).toEqual([{ to: 45, isLit: true, isBackfire: true }, { to: 90, isLit: true, isBackfire: true }, { to: 135, isLit: true, isBackfire: false }, { to: 210, isLit: true, isBackfire: false }]);
     expect(told.filter((each) => each.isBackfire).map(({ to }) => to)).toEqual([45, 60, 90, 105, 150, 165, 180, 225]);
     // 戻った量は、204° の火の区間では、0 ではないが 0.1 mg に届かない
-    const { returned } = sectionsAt(player).find(({ next }) => next.angle === 210)!;
+    const { returned } = sectionsAt(player).find(({ next }) => next.angle === 210)!.hydrogen!;
     expect([returned! > 0, returned! < 1e-8]).toEqual([true, true]);
   });
 
   it('アイドルでも、直噴に替えても、熱い所を 400 ℃ に下げても、起きない（付録 F.3）', () => {
     for (const engine of [build('hydrogen-idle-1').engine, rebuilt({ supply: 'direct' }), rebuilt({ spot: 400 })]) {
       const sections = [...createRecent(playerAt(engine, 144)).at(144).far, ...sectionsAt(playerAt(engine, 144))];
-      expect(sections.some(({ events, returned }) => isBackfire(returned) || kinds(events).includes('intake-ignition'))).toBe(false);
+      expect(sections.some(({ events, hydrogen: news }) => isBackfire(news!.returned) || kinds(events).includes('intake-ignition'))).toBe(false);
     }
   });
 });
@@ -197,23 +196,5 @@ describe('波形の印（UI-18）', () => {
       }
       expect(count).toBeGreaterThan(300);
     });
-  });
-});
-
-describe('解説は、まだできごとの行だけ（8.10 の 3 まで）', () => {
-  it('自然着火・ノッキング・軽油の噴射の話題を、水素には出さない。始まりにも出さない', () => {
-    for (const engine of [engineOf(backfire()), rebuilt({ supply: 'direct', spark: false }), rebuilt({ supply: 'direct' }), engineOf(hydrogen())]) {
-      const player = createPlayer(engine);
-      const teller = createTeller(player, createRecent(player));
-      for (let i = 0; i <= 60; i += 1) {
-        const { topics } = teller.story as Story;
-        expect(topics.map(({ kind }) => kind).filter((kind) => ['injected', 'lit', 'early', 'unlit', 'knock', 'knocking', 'governor', 'ignition'].includes(kind))).toEqual([]);
-        for (const topic of topics) {
-          if (topic.kind === 'burnt') expect(topic.duration).toBeNull();
-          if (topic.kind === 'spark') expect(topic.mayKnock).toBe(false);
-        }
-        player.step();
-      }
-    }
   });
 });

@@ -442,38 +442,7 @@ describe('波形（UI-05・UI-18）', () => {
   });
 });
 
-describe('この段で作っていないもの（8.10 の 3・4 まで）', () => {
-  it('値の欄・「直前へ」・前と後・解説に、自然着火とノッキングのものを出さない', () => {
-    show();
-    for (const id of HYDROGEN) {
-      choose(id);
-      step(25);
-      press('値');
-      expect(values().textContent).not.toMatch(/着火の遅れ|着火の進み|オクタン価/);
-      // 前と後の表は、組み替えると出る
-      supplyBy('direct');
-      step(25);
-      press('前と後');
-      const rows = [...values().querySelectorAll('tr')].map((row) => row.textContent);
-      expect([id, rows.length > 5, rows.filter((row) => /ノッキング|着火の遅れ/.test(row))]).toEqual([id, true, []]);
-      expect([id, screen.queryByRole('button', { name: 'ノッキング' }), screen.queryByRole('button', { name: '自然着火' })]).toEqual([id, null, null]);
-      expect(region('解説').textContent).not.toMatch(/ノッキング|軽油|オクタン価|自然着火/);
-    }
-  });
-
-  it('できごとの行には、「吸気中の着火」と「水素の噴射」を書く（GEN-04）', () => {
-    show();
-    choose('backfire-1');
-    step(3);
-    expect(region('解説').textContent).toContain('吸気中の着火');
-    supplyBy('direct');
-    step(15);
-    expect(region('解説').textContent).toContain('水素の噴射');
-    expect(region('解説').textContent).not.toContain('軽油');
-    press('English');
-    expect(document.body.textContent).toContain('hydrogen injection');
-  });
-
+describe('この段で作っていないもの（8.10 の 4 まで）', () => {
   it('URL のコピーを押すと、URL にできないと知らせる（8.7）', () => {
     show();
     choose('backfire-1');

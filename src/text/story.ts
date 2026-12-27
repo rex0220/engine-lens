@@ -1,5 +1,5 @@
 import type { Stroke } from '../engine';
-import type { Change, Cost, Delay, Extent, Gain, Headline, JustLit, Seat, Story, StrokeAccount, Topic } from '../explain';
+import { type Change, type Cost, type Delay, type Extent, type Gain, type Headline, isBackfire, type JustLit, LEAST_BACKFIRE, type Seat, type Story, type StrokeAccount, type Topic } from '../explain';
 import * as f from './format';
 import type { Text } from './index';
 
@@ -113,6 +113,28 @@ function latelyText(lately: JustLit | null, { story: t, gap }: Text): string {
   }
 }
 
+/** 吸気側へ戻ったガスの量。0 より大きく、「バックファイア」と書く量に届かなければ「0.1 mg 未満」（2cR-04） */
+export function returnedText(kilograms: number, { story: t }: Text): string {
+  if (kilograms === 0) return f.NO_MASS;
+  return isBackfire(kilograms) ? f.mass(kilograms) : t.less(f.mass(LEAST_BACKFIRE));
+}
+
+/** 吸気中に付いた火の、圧力と、戻ったガスのこと（8.6）。上がったかどうかは、書いた桁で決める */
+function fireText({ from, highest, isLow, isOver, isOnly, returned }: Extract<Topic, { kind: 'intake-lit' }>, text: Text): readonly string[] {
+  const { hydrogen: t, knock: { burning } } = text.story;
+  const [before, after, gas] = [f.finePressure(from), f.finePressure(highest), returnedText(returned, text)];
+  const hasRisen = highest > from && before !== after;
+  if (isBackfire(returned)) {
+    if (isOnly && hasRisen) return [t.backfire(before, after, gas)];
+    return [...(hasRisen ? [t.jumped(before, after)] : []), t.returned(gas)];
+  }
+  const rise = !hasRisen ? [] : [isOver ? t.jumped(before, after) : t.rising(after)];
+  if (returned > 0) return [...rise, t.faint(gas), ...(isOver ? [] : [burning])];
+  // 付いたばかりで、まだ何も変わっていなければ、書かない。燃えていることは、見出しにある
+  if (!isOver) return hasRisen ? [...rise, burning] : [];
+  return isLow ? [t.low(after)] : [...rise, t.kept];
+}
+
 const isGain = (way: Cost | Gain): way is Gain => way === 'expand' || way === 'atmosphere';
 
 /** 変えた操作の、前と後 */
@@ -172,8 +194,22 @@ function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
       return t.changed.all(topic.changes.map((change) => changeText(change, topic.isDiesel, text)));
     case 'spark':
       return t.spark(f.degrees(topic.angle), topic.duration === null ? null : f.milliseconds(topic.duration), topic.mayKnock);
-    case 'burnt':
-      return t.burnt(f.degrees(topic.angle), topic.duration === null ? null : f.milliseconds(topic.duration), topic.isDiesel);
+    case 'burnt': {
+      const told = t.burnt(f.degrees(topic.angle), topic.duration === null ? null : f.milliseconds(topic.duration), topic.since === 'ignition');
+      return topic.returned === null ? told : `${told}${gap}${t.hydrogen.returned(f.mass(topic.returned))}`;
+    }
+    case 'intake-lit':
+      return [t.hydrogen.lit(f.degrees(topic.angle), topic.count === 1 ? null : f.fixed(topic.count, 0)), t.hydrogen.valve[topic.valve], ...fireText(topic, text)].join(gap);
+    case 'returned':
+      return t.hydrogen.returned(f.mass(topic.mass));
+    case 'charged': {
+      const { angle, isPort, charge: { air, share, isLit, injection } } = topic;
+      const [at, gas, part] = [f.degrees(angle), f.mass(air), f.percent(share, 1)];
+      if (injection !== null) return t.hydrogen.injected(at, f.mass(injection.mass), f.finePressure(injection.from), f.finePressure(injection.to), gas);
+      return t.hydrogen.closed[!isPort ? 'direct' : isLit ? 'lit' : 'port'](at, gas, part);
+    }
+    case 'spent':
+      return `${t.hydrogen.empty(f.degrees(topic.angle))}${topic.isSpent ? `${gap}${t.hydrogen.spent}` : ''}`;
     case 'knock':
       return `${t.knock.lit(f.degrees(topic.angle), f.percent(topic.left, 1))}${gap}${surgeText(topic, text)}`;
     case 'early':
@@ -216,6 +252,8 @@ function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
       return `${t.knocking.real}${gap}${t.knocking.omitted}`;
     case 'governor':
       return t.governor;
+    case 'assumed':
+      return `${t.hydrogen.assumed}${gap}${t.hydrogen.omitted}`;
     case 'guide':
       return t.guide;
     case 'latest':

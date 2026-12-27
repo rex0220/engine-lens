@@ -1,5 +1,6 @@
+import { LEAST_BACKFIRE } from '../../explain';
 import { cycleName, delayWords, nameSetting, type Text, writeSetting } from '../../text';
-import { degrees, force, percent, pressure, progress, speed, strength } from '../../text/format';
+import { degrees, finePressure, fixed, force, grams, mass, percent, pressure, progress, speed, strength } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import { differencesBetween, type Outcome } from '../model/compare';
@@ -33,6 +34,25 @@ function delayText({ delay }: Outcome, { compare: { delay: t, unknown } }: Text)
   }
 }
 
+/** いちばん新しく吸気弁が閉じたときの空気（8.5）。 */
+function closingText({ closing }: Outcome, { compare: { charge: t, unknown } }: Text): string {
+  if (closing?.kind === 'closed') return t.closed(mass(closing.charge.air), closing.rate === null ? null : grams(closing.rate), closing.charge.isLit);
+  return closing?.kind === 'open' ? t.open : unknown;
+}
+/** バックファイア（8.5）。0.1 mg に届かない区間は、いくつ重なっても、そうは呼ばない */
+function backfireText({ backfire }: Outcome, { compare: { backfire: t, unknown } }: Text): string {
+  switch (backfire?.kind) {
+    case 'returned':
+      return t.returned(backfire.count === 0 ? null : fixed(backfire.count, 0), finePressure(backfire.highest), mass(backfire.mass));
+    case 'lit':
+      return t.lit(fixed(backfire.count, 0), backfire.hasReturned ? mass(LEAST_BACKFIRE) : null);
+    case 'none':
+      return t.none;
+    default:
+      return unknown;
+  }
+}
+
 /** 組み替えの前と後（UI-08・UI-15、5.11・6.6）。 */
 export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 'before'> & Pick<PlayerHandle, 'comparer'> & { readonly text: Text }) {
   const { compare: t, settings: s } = text;
@@ -53,6 +73,7 @@ export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 
     // この実験で見たいことなので、低い窓でも見える上のほうに置く（7.5）
     ...(both.some(({ knock }) => knock !== null) ? [rowOf(t.knock.name, (outcome) => knockText(outcome, text))] : []),
     ...(both.some(({ delay }) => delay !== null) ? [rowOf(t.delay.name, (outcome) => delayText(outcome, text))] : []),
+    ...(both.some(({ closing }) => closing !== null) ? [rowOf(t.charge.name, (outcome) => closingText(outcome, text)), rowOf(t.backfire.name, (outcome) => backfireText(outcome, text))] : []),
     rowOf(t.zero.name, (outcome) => zeroText(outcome, text)),
     rowOf(t.speed, ({ average }) => known(average.rpm, speed)),
     rowOf(t.pressure, ({ highestPressure }) => known(highestPressure, pressure)),

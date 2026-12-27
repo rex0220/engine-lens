@@ -1,5 +1,5 @@
 import { type ChamberState, CYCLE, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeBetween, trace, type Trace } from '../../engine';
-import { angleIn, cylinderCycle, eventOf, type IgnitionPhase, type Passage, phaseOf } from '../../explain';
+import { angleIn, cylinderCycle, eventOf, type IgnitionPhase, newsIn, type Passage, phaseOf } from '../../explain';
 import type { Player } from './player';
 import { travelled } from './reel';
 
@@ -34,8 +34,6 @@ export interface Section extends Passage {
   readonly samples: readonly Sample[];
   /** かかった時間（秒） */
   readonly elapsed: number;
-  /** 吸気中に付いた火のために、吸気側へ戻ったガス（kg）。水素でなければ null */
-  readonly returned: number | null;
   /** 全気筒の中の、最高圧力（Pa） */
   readonly highestOfAll: number;
   /** 台を揺らす力の、上下と横を合わせた大きさの最大（N） */
@@ -111,11 +109,11 @@ function readSection(engine: Engine, { position, from, result }: Traced, cylinde
     burn: burnIn(engine, result, cylinder),
     surge: result.surges[cylinder] ?? null,
     air: airIn(engine, result, cylinder),
+    hydrogen: newsIn(engine, result, cylinder),
     cycle,
     stroke: strokeBetween(first?.angle ?? 0, last?.angle ?? 0),
     samples,
     elapsed,
-    returned: result.returned[cylinder] ?? null,
     highestOfAll: highestPressure,
     strongestShake,
     fastest,

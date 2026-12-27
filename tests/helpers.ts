@@ -237,6 +237,12 @@ export function toldEvents({ headline, topics }: Story): readonly string[] {
         return [...told, 'ignition'];
       case 'burnt':
         return [...told, 'burn-end'];
+      case 'intake-lit':
+        return [...told, ...Array<string>(topic.count).fill('intake-ignition')];
+      case 'charged':
+        return [...told, 'intake-close', ...(topic.charge.injection === null ? [] : ['hydrogen-injection'])];
+      case 'spent':
+        return [...told, 'spark'];
       default:
         return told;
     }

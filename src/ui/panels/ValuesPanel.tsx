@@ -1,6 +1,6 @@
-import { type ChamberState, CYCLE, inspect, isDiesel } from '../../engine';
-import { accountsOf, canAutoignite, eventOf, knockingIn } from '../../explain';
-import type { Text } from '../../text';
+import { type ChamberState, CYCLE, inspect, isDiesel, isHydrogen } from '../../engine';
+import { accountsOf, canAutoignite, chargeIn, eventOf, knockingIn, returnedIn } from '../../explain';
+import { returnedText, type Text } from '../../text';
 import { degrees, fixed, ignitionDelay, mass, percent, progress, signed, temperature, time, torque, volume } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
@@ -70,14 +70,24 @@ function Accounts({ text, ...seen }: Seen) {
   );
 }
 
-/** 名前と値の 1 行。`note` は、重ねると出る説明 */
-type Row = readonly [name: string, value: string, note?: string];
+/** 名前と値の 1 行。値を分けて渡すと、その間で折り返してよい。`note` は、重ねると出る説明 */
+type Row = readonly [name: string, value: string | readonly string[], note?: string];
 const Rows = ({ rows }: { readonly rows: readonly Row[] }) => (
   <dl className="readings mt-1">
     {rows.map(([name, value, note]) => (
       <div key={name} title={note} className="flex justify-between gap-2 border-b border-raised">
         <dt className="text-muted">{name}</dt>
-        <dd className="font-mono whitespace-nowrap tabular-nums">{value}</dd>
+        {typeof value === 'string' ? (
+          <dd className="font-mono whitespace-nowrap tabular-nums">{value}</dd>
+        ) : (
+          <dd className="flex flex-wrap justify-end gap-x-2 text-right font-mono tabular-nums">
+            {value.map((part) => (
+              <span key={part} className="whitespace-nowrap">
+                {part}
+              </span>
+            ))}
+          </dd>
+        )}
       </div>
     ))}
   </dl>
@@ -135,6 +145,29 @@ function Ignition({ text, ...seen }: Seen) {
   );
 }
 
+/** 水素の組（8.5）。水素の実験だけに出す。 */
+function Hydrogen({ text, ...seen }: Seen) {
+  const { player: { engine, shown: { state } }, cylinder } = seen;
+  const { values: { ignition: { nothing }, hydrogen: t } } = text;
+  const { hydrogen, autoignition } = inspect(engine, state, cylinder);
+  if (hydrogen === null || autoignition === null) return null;
+  // 閉じたときの空気と、戻ったガスは、見せ終えた区間だけから読む（2cB-07）
+  const near = lastCycleOf(finishedOf(seen));
+  const charge = chargeIn(near);
+  const rows: readonly Row[] = [
+    [t.share, percent(hydrogen.share, 1), t.shareNote],
+    [t.charge, charge === null ? nothing : [mass(charge.air), ...(charge.injection === null ? [] : [t.injected(mass(charge.injection.mass))]), ...(charge.isLit ? [t.lit] : [])], t.chargeNote],
+    [t.progress, progress(autoignition.progress), t.progressNote],
+    [t.returned, near.length === 0 ? nothing : returnedText(returnedIn(near), text), t.returnedNote],
+  ];
+  return (
+    <section aria-label={t.title} className="mt-1">
+      <h3 className="font-semibold text-muted">{t.title}</h3>
+      <Rows rows={rows} />
+    </section>
+  );
+}
+
 interface ValuesPanelProps {
   readonly handle: PlayerHandle;
   readonly experiment: ExperimentHandle;
@@ -148,8 +181,9 @@ interface ValuesPanelProps {
 /** 値の欄（5.10・6.6）。 */
 export function ValuesPanel({ handle, experiment, tab, cylinder, onTab, text }: ValuesPanelProps) {
   const { title, names } = text.tabs;
-  /** 自然着火を計算する実験か。計算しないガソリンの実験では、そのことを終わりに 1 行で書く（SHR-05） */
+  /** 自然着火を計算する実験か。計算しない実験では、そのことを終わりに 1 行で書く（SHR-05、8.5） */
   const hasIgnition = canAutoignite(handle.player.engine);
+  const hasHydrogen = isHydrogen(handle.player.engine);
   const draw = () => {
     if (tab === 'rebuild') return <RebuildPanel {...handle} {...experiment} text={text} />;
     if (tab === 'compare') return <ComparePanel {...handle} {...experiment} text={text} />;
@@ -158,8 +192,9 @@ export function ValuesPanel({ handle, experiment, tab, cylinder, onTab, text }: 
       <div className="text-xs">
         <Accounts {...handle} cylinder={cylinder} text={text} />
         {hasIgnition ? <Ignition {...handle} cylinder={cylinder} text={text} /> : null}
+        {hasHydrogen ? <Hydrogen {...handle} cylinder={cylinder} text={text} /> : null}
         <Readings {...handle} cylinder={cylinder} text={text} />
-        {hasIgnition ? null : <p className="mt-1 text-muted">{text.values.ignition.omitted}</p>}
+        {hasIgnition ? null : <p className="mt-1 text-muted">{text.values[hasHydrogen ? 'hydrogen' : 'ignition'].omitted}</p>}
       </div>
     );
   };

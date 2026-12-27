@@ -142,13 +142,14 @@ export const ja = {
     speed: '速さ',
     speedNote: (slowness: number) => `実際の 1/${slowness} の速さ`,
     before: '直前へ',
-    landmarks: { stopped: '止まった', reversed: '逆転', spark: '点火', knock: 'ノッキング', ignition: '自然着火' },
+    landmarks: { stopped: '止まった', reversed: '逆転', spark: '点火', knock: 'ノッキング', ignition: '自然着火', backfire: 'バックファイア' },
     beforeNotes: {
       stopped: '止まった区間の直前へ戻ります。',
       reversed: '逆転した区間の直前へ戻ります。',
       spark: '点火した区間の直前へ戻ります。',
       knock: 'ノッキングした区間の直前へ戻ります。火花より前の自然着火も探します。',
       ignition: '自然に火が付いた区間の直前へ戻ります。',
+      backfire: '吸気中に火が付いた区間の直前へ戻ります。ガスが吸気側へ戻らなかったものも探します。',
     },
     /** 2 気筒以上のときの、点火の直前へ戻る説明 */
     beforeSpark: (n: number) => `${n} 番が点火した区間の直前へ戻ります。`,
@@ -215,8 +216,8 @@ export const ja = {
     /** `mayKnock` は、ノッキングを計算する実験。起きれば、それより早く燃え切る */
     spark: (angle: string, duration: string | null, mayKnock: boolean) =>
       duration === null ? `${angle} で点火しましたが、燃える燃料がほとんどありません。` : `${angle} で点火しました。${mayKnock ? 'ノッキングしなければ、' : ''}${duration} かけて燃えます。`,
-    /** ノッキングした分が燃え終わったなら、`duration` は null */
-    burnt: (angle: string, duration: string | null, isDiesel: boolean) => `${angle} で燃え終わりました。${duration === null ? '' : `${isDiesel ? '火が付いて' : '点火'}から ${duration} です。`}`,
+    /** ノッキングした分が燃え終わったなら、`duration` は null。`isLit` は、火花でなく、着火から数えたとき */
+    burnt: (angle: string, duration: string | null, isLit: boolean) => `${angle} で燃え終わりました。${duration === null ? '' : `${isLit ? '火が付いて' : '点火'}から ${duration} です。`}`,
     knock: {
       lit: (angle: string, left: string) => `${angle} で、炎がまだ届いていない ${left} に、自然に火が付きました（ノッキング）。`,
       jumped: (from: string, to: string) => `圧力は ${from} から ${to} に跳ね上がりました。`,
@@ -238,6 +239,34 @@ export const ja = {
       early: (isBeforeSpark: boolean) => `${isBeforeSpark ? '点火の前に' : '火花が無いのに'}、混合気の全部に、自然に火が付きました。`,
     },
     faint: '燃える燃料は、ほとんどありません。',
+    /** 水素の、吸気中の着火・バックファイア・直噴（8.6） */
+    hydrogen: {
+      /** `count` は、1 区間に 2 回以上付いたときの回数。`angle` は、最後の角度 */
+      lit: (angle: string, count: string | null) =>
+        count === null ? `${angle} で、熱い所に触れた混合気に火が付きました。` : `この区間で ${count} 回、熱い所に触れた混合気に火が付きました。最後は ${angle} です。`,
+      /** `closing` は、同じ区間で、この後に閉じた。`back` は、逆向きに回っている */
+      valve: { open: '吸気弁は、まだ開いています。', closing: '吸気弁が閉じる前です。', back: '吸気弁は、開いています。' },
+      backfire: (from: string, to: string, mass: string) => `圧力は ${from} から ${to} に上がり、${mass} のガスが吸気側へ戻りました（バックファイア）。`,
+      jumped: (from: string, to: string) => `圧力は ${from} から ${to} に上がりました。`,
+      rising: (to: string) => `圧力は、この区間の終わりまでに ${to} に上がりました。`,
+      /** 0.1 mg に届かない。`mass` は「0.1 mg 未満」 */
+      faint: (mass: string) => `吸気側へ戻ったガスは、${mass}です。`,
+      low: (highest: string) => `圧力は ${highest} までで、大気圧を超えず、ガスは吸気側へ戻りませんでした。`,
+      kept: 'ガスは、吸気側へ戻りませんでした。',
+      returned: (mass: string) => `この区間で、${mass} のガスが吸気側へ戻りました（バックファイア）。`,
+      injected: (angle: string, mass: string, from: string, to: string, air: string) =>
+        `${angle} で吸気弁が閉じ、水素を ${mass} 噴きました。圧力は ${from} から ${to} に上がりました。空気は、もう ${air} 入っています。`,
+      /** 吸気弁が閉じた。`lit` は、その吸気で火が付いていたとき */
+      closed: {
+        port: (angle: string, air: string, share: string) => `${angle} で吸気弁が閉じました。空気は ${air} です。水素が体積の ${share} を占め、そのぶん空気が入れません。`,
+        lit: (angle: string, air: string, share: string) => `${angle} で吸気弁が閉じました。吸気の間に火が付いて、空気も使いました。残った空気は ${air} です。水素は、体積の ${share} です。`,
+        direct: (angle: string, air: string, share: string) => `${angle} で吸気弁が閉じました。空気は ${air} です。水素は、体積の ${share} です。`,
+      },
+      empty: (angle: string) => `${angle} で点火しましたが、燃える水素は、ほとんどありません。`,
+      spent: '吸気の間に、もう燃えています。',
+      assumed: '熱い所の温度は、仮の値です。',
+      omitted: '吸気管の中の燃え広がりと、吸気弁が閉じた後の早すぎる着火は、計算していません。',
+    },
     unlit: {
       exhausted: (progress: string) => `噴いた軽油に、火は付きませんでした。着火の進みは ${progress} までで、燃えずに排気されます。`,
       turned: '逆転して、圧縮の始まる 180° まで戻ったので、火を待つのをやめました。噴いた軽油は、燃えずに残っています。',
@@ -300,6 +329,8 @@ export const ja = {
       unlit: (place: string, angle: string) => `${place} ${angle} で噴いた軽油には、火が付きませんでした。`,
       reversed: (place: string, angle: string) => `直近の逆転は、${place} ${angle} です。`,
       stopped: (place: string, angle: string) => `直近に止まったのは、${place} ${angle} です。`,
+      'intake-ignition': (place: string, angle: string) => `直近の吸気中の着火は、${place} ${angle} です。`,
+      'hydrogen-injection': (place: string, angle: string) => `直近の水素の噴射は、${place} ${angle} です。`,
     } satisfies Record<Milestone, (place: string, angle: string) => string>,
     firstStroke: '動かし始めてから、1 つ目の行程です。',
     less: (amount: string) => `${amount} ${LESS}`,
@@ -490,6 +521,21 @@ export const ja = {
       /** ノッキングを計算しない、ガソリンの実験（SHR-05） */
       omitted: 'この実験では、ノッキングを計算していません。',
     },
+    /** 水素の組（8.5） */
+    hydrogen: {
+      title: '水素',
+      share: '水素の割合',
+      shareNote: '作動室のガスの体積のうち、水素が占める割合',
+      charge: '吸気弁が閉じたときの空気',
+      chargeNote: '直近の 720° で、いちばん新しく吸気弁が閉じたときに、作動室に入っていた空気',
+      injected: (mass: string) => `水素 ${mass}`,
+      lit: '吸気中に火が付いた',
+      progress: '熱い所での着火の進み',
+      progressNote: '100% になると、火が付きます。吸気弁が開いている間だけ進みます。',
+      returned: '火が付いて戻ったガス',
+      returnedNote: '直近の 720° で、吸気中に付いた火のために、吸気側へ戻ったガスの合計',
+      omitted: 'この実験では、水素のノッキングと、吸気弁が閉じた後の早すぎる着火を、計算していません。',
+    },
   },
   rebuild: {
     apply: 'この値で、始めからやり直す',
@@ -534,6 +580,21 @@ export const ja = {
       turned: '付く前に逆転した',
       waiting: (injected: string) => `着火待ち（${injected} で噴射）`,
       none: '噴射していない',
+    },
+    /** 直近の 720° の、いちばん新しく吸気弁が閉じたとき（8.5）。\u200b は、折り返してよいところ */
+    charge: {
+      name: '閉じたときの\u200b空気',
+      /** `rate` は、1 秒あたりの質量。求められないか、火が付いていれば null */
+      closed: (mass: string, rate: string | null, isLit: boolean) => `1 回に ${mass}${isLit ? '（吸気中に火が付いた）' : rate === null ? '' : `（1 秒に ${rate}）`}`,
+      open: '閉じていない',
+    },
+    /** 直近の 720° の、バックファイア */
+    backfire: {
+      name: 'バックファイア',
+      /** `count` は、火の付いた回数。付いたのが、この範囲より前なら null */
+      returned: (count: string | null, highest: string, mass: string) => `${count === null ? 'それより前に火が付いた' : `${count} 回火が付いた`}。最高圧力 ${highest}、戻ったガス ${mass}`,
+      lit: (count: string, least: string | null) => `${count} 回火が付いた。${least === null ? 'ガスは戻っていない' : `${least} 以上戻った区間は無い`}`,
+      none: '起きていない',
     },
     speed: '平均の回転数',
     pressure: '最高圧力',
