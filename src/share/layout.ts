@@ -1,4 +1,4 @@
-import type { CylinderDefinition, IntakeDefinition, ValveDefinition } from '../engine';
+import type { CylinderDefinition, ValveDefinition } from '../engine';
 
 // 気筒の並び（DEF-09・DEF-10、docs/architecture.md 6.4、AD-28）。
 // 共有 URL に名前が入るので、公開した後は、表も分け方も変えない（SHR-01）。別の比べ方を足すときは、別の名前にする。
@@ -22,7 +22,8 @@ export const isLayoutId = (value: string): value is LayoutId => Object.hasOwn(LA
 /** 気筒に分けると変わるところ */
 interface Divided {
   readonly cylinders: readonly CylinderDefinition[];
-  readonly intake: IntakeDefinition;
+  /** 軽油の定義には、絞りが無い */
+  readonly intake: ValveDefinition & { readonly throttleArea?: number };
   readonly exhaust: ValveDefinition;
 }
 
@@ -47,7 +48,7 @@ export function divide<T extends Divided>(definition: T, layout: LayoutId): T {
         reciprocatingMass: cylinder.reciprocatingMass / delays.length,
       })),
     ),
-    intake: { ...intake, area: intake.area * area, throttleArea: intake.throttleArea / delays.length },
+    intake: { ...intake, area: intake.area * area, ...(intake.throttleArea === undefined ? {} : { throttleArea: intake.throttleArea / delays.length }) },
     exhaust: { ...exhaust, area: exhaust.area * area },
   };
 }

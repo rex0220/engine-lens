@@ -1,8 +1,9 @@
-import { controlOf, type Controls, type Engine, type GasolineControls, parseEngine, type ParseResult, RANGES, type Span, type StartDefinition } from '../engine';
+import { type ControlKey, controlOf, type Controls, type DieselControls, type Engine, type GasolineControls, parseEngine, type ParseResult, RANGES, type Span, type StartDefinition } from '../engine';
 import { MODELS, type SampleId, SAMPLES } from '../samples';
 import { divide, type LayoutId } from './layout';
 
-// 画面で変えられる値（docs/architecture.md 5.11・5.12・6.4、AD-24・AD-29）。単位は、定義の JSON と同じ。
+// 画面で変えられる値（docs/architecture.md 5.11・5.12・6.4・7.4、AD-24・AD-29・AD-36）。単位は、定義の JSON と同じ。
+// 実験によって、無い値がある。無い値は、`undefined` を入れるのでなく、項目も置かない。
 
 /** 組み替える値。変えたら、始めからやり直す（DEF-05） */
 export interface BuildSettings {
@@ -12,6 +13,10 @@ export interface BuildSettings {
   readonly inertia: number;
   /** 圧縮比 */
   readonly ratio: number;
+  /** オクタン価。ノッキングを計算する実験だけにある（DEF-12） */
+  readonly octane?: number;
+  /** 壁の温度（℃）。ディーゼルだけにある（DEF-13） */
+  readonly wall?: number;
   /** 往復する部品の質量（kg）。全気筒の合計 */
   readonly mass: number;
   /** 釣り合いおもりと、バランサー軸の割合 */
@@ -20,22 +25,28 @@ export interface BuildSettings {
   readonly from: StartDefinition['from'];
   readonly rpm: number;
 }
-/** 組み替える値と、操作の初めの値。いまは、ガソリンの実験だけ（7.10 の 1） */
-export interface Settings extends BuildSettings, GasolineControls {}
+/** どちらの燃料にもある操作は必ずあり、片方だけの操作は、その燃料の実験だけにある（AD-35） */
+type StartControls = Pick<GasolineControls, 'load' | 'advance'> & Partial<Omit<GasolineControls, 'load' | 'advance'> & Omit<DieselControls, 'load' | 'advance'>>;
+/** 組み替える値と、操作の初めの値 */
+export interface Settings extends BuildSettings, StartControls {}
 
 export type BuildKey = keyof BuildSettings;
 export type SettingKey = keyof Settings;
 /** 数で書く、組み替える値 */
 export type NumberKey = Exclude<BuildKey, 'layout' | 'from'>;
 
-export const BUILD_KEYS = ['layout', 'inertia', 'ratio', 'mass', 'weight', 'shaft', 'from', 'rpm'] as const satisfies readonly BuildKey[];
-export const CONTROL_KEYS = ['throttle', 'load', 'advance', 'spark'] as const satisfies readonly (keyof GasolineControls)[];
+export const BUILD_KEYS = ['layout', 'inertia', 'ratio', 'octane', 'wall', 'mass', 'weight', 'shaft', 'from', 'rpm'] as const satisfies readonly BuildKey[];
+export const CONTROL_KEYS = ['throttle', 'amount', 'load', 'advance', 'spark', 'injection'] as const satisfies readonly ControlKey[];
+/** その燃料にある操作 */
+export const controlKeysOf = (controls: Controls): readonly ControlKey[] => CONTROL_KEYS.filter((key) => controlOf(controls, key) !== undefined);
 /** 並べる順。共有 URL も、この順で書く（5.12） */
 export const SETTING_KEYS: readonly SettingKey[] = [...BUILD_KEYS, ...CONTROL_KEYS];
 
 export const BUILD_RANGES: Readonly<Record<NumberKey, Span>> = {
   inertia: RANGES.inertia,
   ratio: RANGES.compressionRatio,
+  octane: RANGES.octane,
+  wall: RANGES.wallTemperature,
   mass: RANGES.reciprocatingMass,
   weight: RANGES.counterweight,
   shaft: RANGES.shaft,
@@ -44,12 +55,15 @@ export const BUILD_RANGES: Readonly<Record<NumberKey, Span>> = {
 
 /** 見本の値。組み替えた後の値は、エンジンの定義から逆算せず、エンジンと一緒に持つ（AD-29） */
 export function settingsOf(sample: SampleId): Settings {
-  const { definition: { crankshaft, balancer, cylinders: [cylinder], start }, layout } = SAMPLES[sample];
+  const { definition, layout } = SAMPLES[sample];
+  const { crankshaft, balancer, cylinders: [cylinder], start } = definition;
   if (cylinder === undefined) throw new Error('気筒がありません');
   return {
     layout,
     inertia: crankshaft.inertia,
     ratio: cylinder.compressionRatio,
+    ...('octane' in definition ? { octane: definition.octane } : {}),
+    ...('wallTemperature' in definition ? { wall: definition.wallTemperature } : {}),
     mass: cylinder.reciprocatingMass,
     weight: balancer.counterweight,
     ...start,
@@ -59,7 +73,7 @@ export function settingsOf(sample: SampleId): Settings {
 }
 
 /** 見本に、値を当てはめたエンジン。値は `parseEngine()` が検査する。質量の合計の範囲だけは、エンジンのほうが広いので、ここで調べる（6.3）。 */
-export function buildEngine(sample: SampleId, { layout, inertia, ratio, mass, weight, shaft, ...start }: Settings): ParseResult {
+export function buildEngine(sample: SampleId, { layout, inertia, ratio, octane, wall, mass, weight, shaft, ...start }: Settings): ParseResult {
   const { definition } = SAMPLES[sample];
   if (!BUILD_RANGES.mass.accepts(mass)) {
     return { ok: false, diagnostics: [{ kind: 'error', where: 'cylinders', message: `往復する部品の質量の合計は、${BUILD_RANGES.mass.expected}にしてください。` }] };
@@ -69,6 +83,8 @@ export function buildEngine(sample: SampleId, { layout, inertia, ratio, mass, we
     crankshaft: { ...definition.crankshaft, inertia },
     balancer: { counterweight: weight, shaft },
     cylinders: definition.cylinders.map((cylinder) => ({ ...cylinder, compressionRatio: ratio, reciprocatingMass: mass })),
+    ...(octane === undefined ? {} : { octane }),
+    ...(wall === undefined ? {} : { wallTemperature: wall }),
     start,
   };
   return parseEngine(divide(rebuilt, layout));
@@ -97,6 +113,12 @@ export const isSingleOnly = (key: SettingKey): key is keyof typeof SINGLE_ONLY =
 
 /** 標準の値。いちばん新しい `idle` の値とする（5.4） */
 export const STANDARD: Settings = Object.freeze(settingsOf('idle-1'));
+/** 燃料ごとの、比べる相手。標準のアイドルにはオクタン価が無いので、いちばんノッキングしにくい 100 とする（AD-36） */
+const STANDARDS = Object.freeze({ gasoline: Object.freeze({ ...STANDARD, octane: 100 }), diesel: Object.freeze(settingsOf('diesel-idle-1')) }) satisfies Readonly<Record<string, Settings>>;
+/** 軽油の実験の値か */
+export const isDieselSettings = ({ amount }: Settings): boolean => amount !== undefined;
+/** その実験の値を比べる、標準の値。その実験に無い値が入っていることがある */
+export const standardFor = (settings: Settings): Settings => STANDARDS[isDieselSettings(settings) ? 'diesel' : 'gasoline'];
 
 /** 2 つの値で、違うもの。並べる順に返す。 */
 export const differing = (one: Settings, other: Settings): readonly SettingKey[] => SETTING_KEYS.filter((key) => one[key] !== other[key]);
@@ -109,11 +131,12 @@ export interface Change {
 
 /** 組み立てた値と、いまの操作の値の、標準と違うもの。 */
 export function changesFrom(settings: Settings, controls: Controls): readonly Change[] {
+  const standard = standardFor(settings);
   return [
-    ...BUILD_KEYS.filter((key) => settings[key] !== STANDARD[key]).map((key) => ({ kind: 'setting', key }) as const),
-    ...CONTROL_KEYS.flatMap((key): readonly Change[] => {
-      if (controlOf(controls, key) !== STANDARD[key]) return [{ kind: 'control', key }];
-      return settings[key] !== STANDARD[key] ? [{ kind: 'start', key }] : [];
+    ...BUILD_KEYS.filter((key) => settings[key] !== undefined && settings[key] !== standard[key]).map((key) => ({ kind: 'setting', key }) as const),
+    ...controlKeysOf(controls).flatMap((key): readonly Change[] => {
+      if (controlOf(controls, key) !== standard[key]) return [{ kind: 'control', key }];
+      return settings[key] !== standard[key] ? [{ kind: 'start', key }] : [];
     }),
   ];
 }

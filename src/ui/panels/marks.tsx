@@ -1,0 +1,28 @@
+// 図に置く、火の印（docs/architecture.md 7.5）。どれも、真ん中を原点に描く。
+
+interface MarkProps {
+  readonly x: number;
+  readonly y: number;
+  /** 大きさの割合。1 なら、縦 14 ほど */
+  readonly scale?: number;
+  readonly part?: string;
+}
+const placeOf = ({ x, y, scale = 1 }: MarkProps): string => `translate(${x} ${y})${scale === 1 ? '' : ` scale(${scale})`}`;
+
+/** 炎。燃えていることと、自然着火 */
+export const Flame = (props: MarkProps) => (
+  <path data-part={props.part ?? 'flame'} transform={placeOf(props)} d="M0.5 -7C3.5 -4 5 -1.5 5 1.5A5 5 0 0 1 -5 1.5C-5 -0.5 -4 -2 -3 -3C-2.6 -2 -2 -1.4 -1.2 -1.2C-1.6 -3.4 -1 -5.4 0.5 -7z" className="fill-burning" />
+);
+/** 縁を付けた炎。燃えているガスの色の上でも見えるようにする */
+export const EdgedFlame = (props: MarkProps) => (
+  <g className="stroke-panel" strokeWidth={1.5} style={{ paintOrder: 'stroke' }}>
+    <Flame {...props} />
+  </g>
+);
+/** ノッキング。跳ねる圧力の形 */
+export const Jolt = (props: MarkProps) => (
+  <g data-part={props.part ?? 'jolt'} transform={placeOf(props)} className="fill-none" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M-6 3L-3 -4L0 3L3 -4L6 3" className="stroke-panel" strokeWidth={4.5} />
+    <path d="M-6 3L-3 -4L0 3L3 -4L6 3" className="stroke-spark" strokeWidth={2} />
+  </g>
+);

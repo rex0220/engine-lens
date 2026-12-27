@@ -1,4 +1,4 @@
-import { type ChamberState, controlOf, type Controls, CYCLE, type Engine, type EngineEvent, type EventKind, type GasolineControls, type Halt, type HistoryRecord, inspect, isIgnitionOn, sparkAngle, type State, strokeAt, strokeBetween } from '../engine';
+import { type ChamberState, type ControlKey, controlOf, type Controls, CYCLE, type Engine, type EngineEvent, type EventKind, type Halt, type HistoryRecord, inspect, isDiesel, isIgnitionOn, sparkAngle, type State, strokeAt, strokeBetween } from '../engine';
 import { angleIn, gasWorkOf, othersWorkOf } from './cylinder';
 import { accountsOf, cycleOf, endsOf, isWhole, type Passed, type StrokeAccount } from './strokes';
 import type { Change, Headline, Milestone, Passing, Relation, Remaining, Seat, Story, Topic, Works } from './topics';
@@ -193,7 +193,7 @@ function isTold({ kind, angle }: Remaining, topics: readonly Topic[]): boolean {
   });
 }
 
-const changeOf = (key: keyof GasolineControls, before: Controls | null, { controls }: State): Change => ({ key, from: (before && controlOf(before, key)) ?? null, to: controlOf(controls, key) }) as Change;
+const changeOf = (key: ControlKey, before: Controls | null, { controls }: State): Change => ({ key, from: (before && controlOf(before, key)) ?? null, to: controlOf(controls, key) }) as Change;
 
 /** 記録の解説。`sections` も、見ている気筒で読んだもの。 */
 export function explain(engine: Engine, { record: { cause, state }, before, sections, halt }: Told, cylinder: number): Story {
@@ -207,8 +207,8 @@ export function explain(engine: Engine, { record: { cause, state }, before, sect
 
   if (cause.type === 'section' && sections.length > 0) return tellSection(engine, sections, urgent, cylinder);
   if (cause.type === 'control') {
-    const changes = (Object.keys(cause.changes) as (keyof GasolineControls)[]).map((key) => changeOf(key, before, state));
-    return { seat, headline: { kind: 'control', cycle, angle }, topics: [...urgent, { kind: 'changed', changes }], events: [] };
+    const changes = (Object.keys(cause.changes) as ControlKey[]).map((key) => changeOf(key, before, state));
+    return { seat, headline: { kind: 'control', cycle, angle }, topics: [...urgent, { kind: 'changed', changes, isDiesel: isDiesel(engine) }], events: [] };
   }
   const kind = ({ initial: 'start', opened: 'opened', section: 'oldest' } as const)[cause.type];
   const provisional: readonly Topic[] = seat === null ? [] : [{ kind: 'provisional' }];

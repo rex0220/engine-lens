@@ -24,7 +24,7 @@ export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 
   const rows = [
     ...differencesBetween(before, after).map(({ kind, key }) => {
       // 片方でも 2 気筒以上なら、質量は合計と書く
-      const own = nameSetting(text, key, before.settings.layout === '1' ? after.settings.layout : before.settings.layout);
+      const own = nameSetting(text, key, before.settings.layout === '1' ? after.settings : before.settings);
       const name = { setting: own, start: s.start(own), end: s.end(own) }[kind];
       return rowOf(name, ({ settings, controls }) => writeSetting(text, key, kind === 'end' ? { ...settings, ...controls }[key] : settings[key]));
     }),

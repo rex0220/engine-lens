@@ -1,4 +1,4 @@
-import { type ControlChanges, type ControlKey, controlOf, createSession, CYCLE, type Engine, type GasolineControls, type Halt, type HistoryRecord, initialState, type Opening, type State, trace } from '../../engine';
+import { type ControlChanges, type ControlKey, controlOf, createSession, CYCLE, type Engine, type Halt, type HistoryRecord, initialState, type Opening, type State, trace } from '../../engine';
 import { createLandmarks, type Landmark } from './landmarks';
 import { elapsedOf, type Leg, type Shown, shownIn, travelled } from './reel';
 
@@ -29,7 +29,7 @@ const SAME_MOMENT = 1e-9;
 export type Motion = 'still' | 'run' | 'follow' | 'skip';
 
 /** つまみで変えられる値 */
-export type KnobKey = Exclude<keyof GasolineControls, 'spark'>;
+export type KnobKey = Exclude<ControlKey, 'spark' | 'injection'>;
 /** つまみの、まだ記録にしていない値 */
 export interface Draft {
   readonly key: KnobKey;

@@ -105,11 +105,13 @@ export function RebuildPanel({ player: { motion }, settings: now, sample, drafts
   const writtenOf = (key: BuildKey): string => {
     if (isFixed(key)) return String(SINGLE_ONLY[key]);
     const value = now[key];
-    return drafts[key] ?? (typeof value === 'number' ? writeNumber(key as NumberKey, value) : value);
+    return drafts[key] ?? (typeof value === 'number' ? writeNumber(key as NumberKey, value) : (value ?? ''));
   };
   /** 書いてある値。読めなければ null */
   const readOf = (key: BuildKey): string | number | null => (key === 'layout' || key === 'from' ? writtenOf(key) : readNumber(key, writtenOf(key)));
-  const values = BUILD_KEYS.map((key) => [key, readOf(key)] as const);
+  /** この実験にある値 */
+  const keys = BUILD_KEYS.filter((key) => now[key] !== undefined);
+  const values = keys.map((key) => [key, readOf(key)] as const);
   const canApply = motion !== 'skip' && values.some(([key, value]) => value !== now[key]) && values.every(([, value]) => value !== null);
 
   const submit = (event: FormEvent): void => {
@@ -126,13 +128,13 @@ export function RebuildPanel({ player: { motion }, settings: now, sample, drafts
         <p className="min-w-0 flex-[1_1_14rem] text-muted">{t.note}</p>
       </div>
       <div className="fields">
-        {BUILD_KEYS.map((key) => {
-          const common = { label: nameSetting(text, key, layout), onWrite: (written: string) => write(key, written) };
+        {keys.map((key) => {
+          const common = { label: nameSetting(text, key, { ...now, layout }), onWrite: (written: string) => write(key, written) };
           if (key === 'layout') return canDivide(sample) ? <ChoiceField key={key} {...common} value={layout} choices={LAYOUT_IDS} names={s.layouts} /> : null;
           if (key === 'from') {
             return <ChoiceField key={key} {...common} value={writtenOf(key) as BuildSettings['from']} choices={STARTS} names={s.fromChoices} note={isFixed(key) ? t.singleOnly : null} />;
           }
-          return <NumberField key={key} {...common} name={key} value={writtenOf(key)} isFixed={isFixed(key)} longest={longestOf(key, now[key])} text={text} />;
+          return <NumberField key={key} {...common} name={key} value={writtenOf(key)} isFixed={isFixed(key)} longest={longestOf(key, now[key] ?? 0)} text={text} />;
         })}
       </div>
     </form>

@@ -1,4 +1,4 @@
-import type { EventKind, FailureReason, GasolineControls, Stroke } from '../engine';
+import type { ControlKey, DieselControls, EventKind, FailureReason, GasolineControls, Stroke } from '../engine';
 import type { StrokeAccount } from './strokes';
 import type { Way } from './way';
 
@@ -27,8 +27,9 @@ export type Headline =
 /** `whole` は終わった行程、`so-far` は行程の途中まで、`part` は初めの欠けた行程 */
 export type Extent = 'whole' | 'so-far' | 'part';
 
+type AllControls = GasolineControls & DieselControls;
 /** 変えた操作の値。前の記録が残っていなければ、`from` は null */
-export type Change = { readonly [K in keyof GasolineControls]: { readonly key: K; readonly from: GasolineControls[K] | null; readonly to: GasolineControls[K] } }[keyof GasolineControls];
+export type Change = { readonly [K in ControlKey]: { readonly key: K; readonly from: AllControls[K] | null; readonly to: AllControls[K] } }[ControlKey];
 
 /** ガスのトルクと、摩擦と負荷の比べ方。`even` はほぼ同じ、`against` はガスも回転を妨げている、`none` はほぼ 0 */
 export type Relation = 'far-above' | 'above' | 'even' | 'below' | 'against' | 'none';
@@ -59,7 +60,8 @@ export type Topic =
   | { readonly kind: 'ignition'; readonly phase: 'after'; readonly angle: number | null; readonly highest: number }
   /** 直近の `among` 個の行程で、いちばん勢いを失ったのは、`ago` 個前 */
   | { readonly kind: 'worst'; readonly account: StrokeAccount; readonly ago: number; readonly among: number }
-  | { readonly kind: 'changed'; readonly changes: readonly Change[] }
+  /** 軽油では、進角を、噴射の時期と書く */
+  | { readonly kind: 'changed'; readonly changes: readonly Change[]; readonly isDiesel: boolean }
   /** 点火した。`duration` は燃える時間（秒）。燃える燃料がほとんど無ければ null */
   | { readonly kind: 'spark'; readonly angle: number; readonly duration: number | null }
   | { readonly kind: 'burnt'; readonly angle: number; readonly duration: number }

@@ -362,7 +362,7 @@ export function advance(engine: Engine, state: State, limits: StepLimits = STAND
         const progress = placeOf(i, PROGRESS);
         if (valueAt(before, progress) < 1 && valueAt(now, progress) >= 1) {
           // 炎の燃え終わりと同時でも、ノッキングとする（7.3）
-          happen(aged === null ? { kind: 'ignition', waited: waiting[i] ?? null } : { kind: 'knock', left: leftAfter(aged) }, angle, i);
+          happen(aged === null ? { kind: 'ignition', waited: Object.freeze(waiting[i] ?? null) } : { kind: 'knock', left: leftAfter(aged) }, angle, i);
           now[progress] = 1;
           fired[i] = true;
           burning[i] = { age: 0, duration: areDiesel(controls) ? burnDuration(engine.fuel, Math.abs(valueAt(now, OMEGA))) : RAPID_BURN };

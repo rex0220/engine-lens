@@ -1,5 +1,5 @@
-import type { EventKind, FailureReason, GasolineControls, Stroke } from '../engine';
-import type { Cost, Gain, Milestone, Passing } from '../explain';
+import type { ControlKey, EventKind, FailureReason, Stroke } from '../engine';
+import type { Cost, Gain, IgnitionMark, Milestone, Passing, Wait } from '../explain';
 import type { Model, SampleId } from '../samples';
 import type { ShareProblem } from '../share';
 import type { SettingKey, Settings } from '../share/experiment';
@@ -90,9 +90,12 @@ export const ja = {
     'twin-1': '直列 2 気筒',
     'four-1': '直列 4 気筒',
     'six-1': '直列 6 気筒',
+    'knock-1': 'ノッキング',
+    'diesel-idle-1': 'ディーゼルのアイドル',
+    'diesel-cold-1': '圧縮比の足りない始動',
   } satisfies Record<SampleId, string>,
   /** 実験を選ぶ欄の分け方 */
-  models: { single: '単気筒', multi: '多気筒' } satisfies Record<Model, string>,
+  models: { single: '単気筒', multi: '多気筒', diesel: 'ディーゼル' } satisfies Record<Model, string>,
   share: {
     copy: 'URL をコピー',
     copyNote: 'いまの状態を、図の見え方ごと開ける URL をコピーします。',
@@ -114,6 +117,8 @@ export const ja = {
   },
   strokes: STROKES,
   burning: '燃焼中',
+  /** 噴いた軽油に、まだ火が付いていない */
+  waiting: '着火待ち',
   /** 選んで見る気筒。`n` は 1 から数えた番号 */
   cylinder: { title: '気筒', name: (n: number) => `${n} 番`, detail: (n: number, detail: string) => `${n} 番、${detail}` },
   controls: {
@@ -140,9 +145,13 @@ export const ja = {
     /** `oldest` は、古い記録が捨てられた後の、戻れるいちばん古い番号 */
     historyText: (at: string, latest: string, oldest: string | null) => `${at} / ${latest}${oldest === null ? '' : `（${oldest} から）`}`,
     throttle: '絞り',
+    amount: '噴く量',
     load: '負荷',
     advance: '進角',
+    timing: '噴射の時期',
+    timingNote: '上死点の何度前に噴くか',
     spark: '点火する',
+    injection: '噴射する',
   },
   story: {
     title: '解説',
@@ -178,7 +187,8 @@ export const ja = {
     worst: (words: StrokeWords, ago: string, among: string, before: string, lost: string | null) =>
       `直近の ${among} つの行程で、いちばん勢いを失ったのは、${ago} つ前の${strokeName(words)}です。${lost === null ? joined(before, 'を、すべて') : `${joined(before, 'のうち')}、${joined(lost, 'を')}`}失いました。`,
     changed: {
-      names: { throttle: '絞り', load: '負荷', advance: '進角', spark: '点火' } satisfies Record<keyof GasolineControls, string>,
+      names: { throttle: '絞り', amount: '噴く量', load: '負荷', advance: '進角', spark: '点火', injection: '噴射' } satisfies Record<ControlKey, string>,
+      timing: '噴射の時期',
       spark: { on: 'オン', off: 'オフ' },
       one: (name: string, from: string | null, to: string) => `${name}を${from === null ? '' : `${spaced(from)}から`}${spaced(to)}に`,
       all: (changes: readonly string[]) => `${changes.join('、')}変えました。時間は進んでいません。`,
@@ -268,7 +278,11 @@ export const ja = {
     quantity: '波形の縦軸',
     quantities: { torque: '正味トルク', pressure: '圧力', temperature: '温度', speed: '回転数' } satisfies Partial<Record<Quantity, string>>,
     withUnit: (name: string, unit: string) => `${name}（${unit}）`,
-    marks: { intake: '吸気弁', exhaust: '排気弁', spark: '点火' },
+    marks: { intake: '吸気弁', exhaust: '排気弁', spark: '点火', injection: '噴射' },
+    /** 実際に火が付いた角度の印。`early` は、火花より前の自然着火 */
+    ignitions: { ignition: '着火', early: '自然着火', knock: 'ノッキング' } satisfies Record<IgnitionMark['kind'], string>,
+    /** 噴いた軽油が、火を待っていた間。`unlit` は、付かずに終わった */
+    waits: { lit: '着火の遅れ', waiting: '着火待ち', unlit: '着火せず' } satisfies Record<Wait['result'], string>,
     /** 狭い図で使う、行程の名前 */
     shortStrokes: STROKES,
     note: '濃い線は直近の 720°、薄い線はその前の 720°。',
@@ -287,7 +301,7 @@ export const ja = {
   },
   pv: { atmosphere: '大気圧', note: '濃い線は直近の 720°、薄い線はその前の 720°。' },
   cutaway: {
-    describe: (gas: string) => `断面図: ${gas}`,
+    describe: (gas: string, news: readonly string[]) => `断面図: ${[gas, ...news].join('、')}`,
     intake: '吸気',
     exhaust: '排気',
     shaft: 'バランサー軸',
@@ -295,9 +309,14 @@ export const ja = {
     reversed: '逆転',
     still: '速さ 0',
     stopped: '停止',
+    /** 軽油の着火の遅れ。`angle` は、噴いてから進んだ角度。逆向きに回っていて付いたら null */
+    delay: { title: '着火まで', text: (angle: string | null, time: string) => (angle === null ? time : `${angle}・${time}`) },
+    knock: 'ノッキング',
     note: '長さと動きは計算のとおり。厚み、弁の動き、はずみ車とおもりの大きさは模式です。',
     /** 2 気筒以上のときに足す */
     enlarged: '小さい気筒を、1 気筒のときと同じ大きさに拡大しています。',
+    /** 自然着火を計算する実験のときに足す */
+    marks: '霧・炎・ノッキングの印も模式で、どこから火が付くかは計算していません。',
   },
   /** 画面で変えられる値（5.11） */
   settings: {
@@ -305,16 +324,22 @@ export const ja = {
       layout: '気筒の並び',
       inertia: 'はずみ車の慣性',
       ratio: '圧縮比',
+      octane: 'オクタン価',
+      wall: '壁の温度',
       mass: '往復する部品の質量',
       weight: '釣り合いおもり',
       shaft: 'バランサー軸',
       from: '始め方',
       rpm: '初めの回転数',
       throttle: '絞り',
+      amount: '噴く量',
       load: '負荷',
       advance: '進角',
       spark: '点火',
+      injection: '噴射',
     } satisfies Record<SettingKey, string>,
+    /** 軽油の、進角 */
+    timing: '噴射の時期',
     /** 2 気筒以上の、往復する部品の質量 */
     total: (name: string) => `${name}（合計）`,
     layouts: { '1': '1 気筒', '2-360': '直列 2 気筒（360°）', '2-180': '直列 2 気筒（180°）', '4': '直列 4 気筒', '6': '直列 6 気筒' } satisfies Record<LayoutId, string>,

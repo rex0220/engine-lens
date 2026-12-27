@@ -2,15 +2,19 @@ import { type ChamberState, type Controls, createSession, type Engine, type Halt
 import * as motion from '../src/engine/motion';
 import { advance, type Balance, type EngineEvent, type StepLimits } from '../src/engine/section';
 import { freezeState } from '../src/engine/state';
-import { MODELS, type SampleId, SAMPLES } from '../src/samples';
+import { MODELS, SAMPLE_IDS, type SampleId, SAMPLES } from '../src/samples';
 import { divide, LAYOUT_IDS, type LayoutId, LAYOUTS } from '../src/share/layout';
 
 // oxlint-disable-next-line typescript/no-explicit-any -- テストで、JSON をわざと壊すため
 export type Json = any;
 
-export { SAMPLE_IDS } from '../src/samples';
-/** 1 気筒の実験。多気筒の 3 つは、名前に `multi` の付いたテストで確かめる */
+export { SAMPLE_IDS };
+/** 1 気筒のガソリンの実験。多気筒の 3 つは、名前に `multi` の付いたテストで確かめる */
 export const SINGLES = MODELS.single;
+/** まだ共有 URL にできず、案内と README にも載せていない実験（設計書 7.10 の 4 で無くす） */
+export const UNSHARED: readonly SampleId[] = ['knock-1', 'diesel-idle-1', 'diesel-cold-1'];
+export const SHARED_IDS = SAMPLE_IDS.filter((id) => !UNSHARED.includes(id));
+export const SHARED_SINGLES = SINGLES.filter((id) => !UNSHARED.includes(id));
 /** 見本の定義 JSON。2 気筒以上なら、分けた後のもの。呼ぶたびに新しい値なので、書き換えてよい。 */
 export function sample(id: SampleId): Json {
   const { definition, layout } = SAMPLES[id];

@@ -1,7 +1,7 @@
 import type { State } from '../src/engine';
 import type { SampleId } from '../src/samples';
 import { decodeShare, encodeShare, type Shared } from '../src/share';
-import { build, type Build, differing, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
+import { build, type Build, BUILD_RANGES, differing, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
 import { FIRST_LOOK, type Look } from '../src/share/look';
 import { openText, type Opened, textOf } from '../src/ui/model/opened';
 import type { Player } from '../src/ui/model/player';
@@ -29,6 +29,8 @@ export const opened = (text: string): Opened => {
   if (typeof result === 'string') throw new Error(`${result}: ${text}`);
   return result;
 };
+/** その実験にある、数で書く組み替えの値と、その範囲 */
+export const rangesFor = (sample: SampleId) => Object.entries(BUILD_RANGES).filter(([key]) => key in settingsOf(sample));
 /** `,` でつないだ値の、`index` 番目を書き換える。 */
 export const swapped = (list: string, index: number, value: string): string => list.split(',').map((each, i) => (i === index ? value : each)).join();
 /** `key` の値 */

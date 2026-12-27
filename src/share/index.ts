@@ -1,6 +1,6 @@
 import { type ChamberState, controlOf, type Engine, type GasolineControls, initialState, mapCylinders, type Opening, type PerCylinder, restoreState, type State } from '../engine';
 import { isSampleId, type SampleId } from '../samples';
-import { type Build, buildEngine, canDivide, CONTROL_KEYS, differing, SETTING_KEYS, type SettingKey, type Settings, settingsOf } from './experiment';
+import { type Build, buildEngine, canDivide, controlKeysOf, differing, type SettingKey, type Settings, settingsOf } from './experiment';
 import { isLayoutId } from './layout';
 import { FIGURES, figuresFor, FIRST_LOOK, type Look, TABS, WAVES } from './look';
 
@@ -23,6 +23,11 @@ export type ShareProblem = 'unreadable' | 'newer' | 'unknown-sample' | 'out-of-r
 export type ShareResult = { readonly ok: true; readonly shared: Shared } | { readonly ok: false; readonly problem: ShareProblem };
 
 const VERSION = '1';
+/** 自然着火を計算する実験は、まだ URL にできない（7.10 の 4） */
+const isUnsupported = (sample: SampleId): boolean => {
+  const { octane, wall } = settingsOf(sample);
+  return octane !== undefined || wall !== undefined;
+};
 /** これより長い文字は読まず、書かない（SHR-06） */
 export const MAX_LENGTH = 2000;
 /** 書く順 */
@@ -47,7 +52,7 @@ function writeState(state: State): string {
     const values = { mass, energy, fuel, fired, age: burn?.age ?? '', duration: burn?.duration ?? '' };
     return CONTENT_KEYS.map((key) => values[key]);
   });
-  return [...WHOLE_KEYS.map((key) => state[key]), ...contents, ...CONTROL_KEYS.map((key) => controlOf(state.controls, key) ?? '')].map(write).join();
+  return [...WHOLE_KEYS.map((key) => state[key]), ...contents, ...controlKeysOf(state.controls).map((key) => controlOf(state.controls, key) ?? '')].map(write).join();
 }
 
 /** 読んだ値。書き方の違うものは null */
@@ -60,10 +65,10 @@ function readContent([mass, energy, fuel, fired, age, duration]: readonly string
   return isRead(content) && (burn === null || isRead(burn)) ? { ...content, burn, autoignition: null } : null;
 }
 /** `writeState()` の書いたものを読む。値の数が合わなければ null。ありうる状態かどうかは調べない。 */
-function readState(text: string, { chambers }: Engine): State | null {
+function readState(text: string, { chambers, definition: { start } }: Engine): State | null {
   const parts = text.split(',');
   const end = WHOLE_KEYS.length + CONTENT_KEYS.length * chambers.length;
-  if (parts.length !== end + CONTROL_KEYS.length) return null;
+  if (parts.length !== end + controlKeysOf(start).length) return null;
 
   const [cycle, angle, omega, time, cycleEnergy] = parts;
   const whole: Read<Pick<State, (typeof WHOLE_KEYS)[number]>> = { cycle: readNumber(cycle), angle: readNumber(angle), omega: readNumber(omega), time: readNumber(time), cycleEnergy: readNumber(cycleEnergy) };
@@ -82,11 +87,10 @@ function readSetting(key: SettingKey, text: string): Settings[SettingKey] | null
   if (key === 'layout') return isLayoutId(text) ? text : null;
   return key === 'spark' ? readBoolean(text) : readNumber(text);
 }
-const isSettingKey = (name: string): name is SettingKey => (SETTING_KEYS as readonly string[]).includes(name);
-
-/** `set` を読む。知らない名前、重なった名前、見本と同じ値、並びを組み替えられない実験の `layout` は断る。 */
+/** `set` を読む。その実験に無い名前、重なった名前、見本と同じ値、並びを組み替えられない実験の `layout` は断る。 */
 function readSettings(text: string, sample: SampleId): Settings | null {
   const usual = settingsOf(sample);
+  const isSettingKey = (name: string): name is SettingKey => Object.hasOwn(usual, name);
   const changes = new Map<SettingKey, Settings[SettingKey]>();
   for (const item of text.split(',')) {
     const [name = '', written = '', ...rest] = item.split(':');
@@ -109,6 +113,7 @@ function readChoice<T extends string>(text: string | undefined, choices: readonl
  * 2,000 文字を超えるときは、直前の記録が無いものとして書く（SHR-04・SHR-06）。
  */
 export function encodeShare({ sample, settings, engine, opening: { state, before }, look }: Shared): string | null {
+  if (isUnsupported(sample)) return null;
   if ([state, before].some((each) => each !== undefined && restoreState(engine, each) === null)) return null;
   const now = writeState(state);
   /** 省けるものは空 */
@@ -116,7 +121,7 @@ export function encodeShare({ sample, settings, engine, opening: { state, before
     const values: Readonly<Record<Key, string>> = {
       v: VERSION,
       e: sample,
-      set: differing(settingsOf(sample), settings).map((key) => `${key}:${write(settings[key])}`).join(),
+      set: differing(settingsOf(sample), settings).map((key) => `${key}:${write(settings[key] ?? '')}`).join(),
       now: last === '' && now === writeState(initialState(engine)) ? '' : now,
       last,
       fig: look.figure === FIRST_LOOK.figure ? '' : look.figure,
@@ -149,7 +154,7 @@ export function decodeShare(text: string): ShareResult {
   if ([...values.keys()].some((key) => !(KEYS as readonly string[]).includes(key))) return no('unreadable');
   const sample = values.get('e');
   if (sample === undefined) return no('unreadable');
-  if (!isSampleId(sample)) return no('unknown-sample');
+  if (!isSampleId(sample) || isUnsupported(sample)) return no('unknown-sample');
   const set = values.get('set');
   const settings = set === undefined ? settingsOf(sample) : readSettings(set, sample);
   if (settings === null) return no('unreadable');

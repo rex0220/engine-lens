@@ -78,7 +78,7 @@ describe('線（UI-05）', () => {
   });
 
   it('線と、線から高さ `base` までの塗り', () => {
-    const at = (angle: number, torque: number): Sample => ({ elapsed: 0, angle, torque, cylinderTorque: 0, volume: 0, pressure: 0, temperature: 0, speed: 0 });
+    const at = (angle: number, torque: number): Sample => ({ elapsed: 0, angle, torque, cylinderTorque: 0, volume: 0, pressure: 0, temperature: 0, speed: 0, ignition: null });
     const [x, y] = [({ angle }: Sample) => angle, ({ torque }: Sample) => 100 - torque];
     expect(lineOf([at(0, 1), at(10, 2.25)], x, y)).toBe('M0.0 99.0L10.0 97.8');
     expect(areaOf([at(0, 1), at(10, 2)], x, y, 100)).toBe('M0.0 100.0L0.0 99.0L10.0 98.0L10.0 100.0z');

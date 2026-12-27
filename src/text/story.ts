@@ -1,4 +1,4 @@
-import type { GasolineControls, Stroke } from '../engine';
+import type { Stroke } from '../engine';
 import type { Change, Cost, Extent, Gain, Headline, Seat, Story, StrokeAccount, Topic } from '../explain';
 import * as f from './format';
 import type { Text } from './index';
@@ -84,12 +84,13 @@ function tellHeadline(headline: Headline, seat: Seat | null, text: Text): string
 const isGain = (way: Cost | Gain): way is Gain => way === 'expand' || way === 'atmosphere';
 
 /** 変えた操作の、前と後 */
-function changeText({ key, from, to }: Change, { story: { changed: t } }: Text): string {
-  const write = (value: GasolineControls[keyof GasolineControls]): string => {
+function changeText({ key, from, to }: Change, isDiesel: boolean, { story: { changed: t } }: Text): string {
+  const write = (value: number | boolean): string => {
     if (typeof value === 'boolean') return value ? t.spark.on : t.spark.off;
-    return { throttle: f.percent(value, 1), load: f.load(value), advance: f.degrees(value), spark: '' }[key];
+    if (key === 'load') return f.load(value);
+    return key === 'advance' ? f.degrees(value) : f.percent(value, 1);
   };
-  return t.one(t.names[key], from === null ? null : write(from), write(to));
+  return t.one(key === 'advance' && isDiesel ? t.timing : t.names[key], from === null ? null : write(from), write(to));
 }
 
 function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
@@ -135,7 +136,7 @@ function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
       return t.worst(strokeWords(account), f.fixed(ago, 0), f.fixed(among, 0), energy(account.before), account.after === 0 ? null : energy(account.before - account.after));
     }
     case 'changed':
-      return t.changed.all(topic.changes.map((change) => changeText(change, text)));
+      return t.changed.all(topic.changes.map((change) => changeText(change, topic.isDiesel, text)));
     case 'spark':
       return t.spark(f.degrees(topic.angle), topic.duration === null ? null : f.milliseconds(topic.duration));
     case 'burnt':

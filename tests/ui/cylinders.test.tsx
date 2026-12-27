@@ -168,16 +168,17 @@ describe('並びの図（UI-12）', () => {
 });
 
 describe('気筒の並びを組み替える（UI-14）', () => {
-  it('実験の欄は「単気筒」「多気筒」に分かれる。並びの欄が出るのは、組み替えられる 4 つの実験だけ', () => {
+  it('実験の欄は「単気筒」「多気筒」「ディーゼル」に分かれる。並びの欄が出るのは、組み替えられる 4 つの実験だけ', () => {
     show();
     const groups = [...screen.getByRole('combobox', { name: /^実験/ }).querySelectorAll('optgroup')];
-    expect(groups.map(({ label, children }) => [label, ...[...children].map((each) => (each as HTMLOptionElement).value)])).toEqual([['単気筒', ...MODELS.single], ['多気筒', ...MODELS.multi]]);
+    expect(groups.map(({ label, children }) => [label, ...[...children].map((each) => (each as HTMLOptionElement).value)])).toEqual([['単気筒', ...MODELS.single], ['多気筒', ...MODELS.multi], ['ディーゼル', ...MODELS.diesel]]);
     press('組み替え');
     const seen = SAMPLE_IDS.filter((id) => {
       choose(id);
       return within(values()).queryByRole('combobox', { name: '気筒の並び' }) !== null;
     });
     expect(seen).toEqual(['idle-1', 'twin-1', 'four-1', 'six-1']);
+    choose('six-1');
     expect([list('気筒の並び').value, [...list('気筒の並び').options].map(({ value }) => value)]).toEqual(['6', ['1', '2-360', '2-180', '4', '6']]);
   });
 

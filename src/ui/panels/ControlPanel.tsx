@@ -1,5 +1,5 @@
 import { type Ref, useState } from 'react';
-import { isIgnitionOn } from '../../engine';
+import { isDiesel, isIgnitionOn } from '../../engine';
 import type { Text } from '../../text';
 import { degrees, fixed, load, percent } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';
@@ -18,12 +18,13 @@ interface ControlPanelProps extends Pick<PlayerHandle, 'player' | 'act'> {
   readonly text: Text;
 }
 
-/** 操作（UI-02・UI-06・STP-07）。狭い窓では、主な 4 つのほかを畳む。 */
+/** 操作（UI-02・UI-06・STP-07・STP-12）。狭い窓では、主な 4 つのほかを畳む。 */
 export function ControlPanel({ player, act, cylinder, runButton, text }: ControlPanelProps) {
   const [isOpen, setIsOpen] = useState(false);
   const t = text.controls;
   const { motion, record, oldest, latest } = player;
-  const spark = isIgnitionOn(record.state.controls);
+  const isOn = isIgnitionOn(record.state.controls);
+  const hasInjection = isDiesel(player.engine);
   /** まとめて進めている間は、「止める」と Reset のほかを押せない（5.5） */
   const isLocked = motion === 'skip';
   const knob = { player, act, disabled: isLocked };
@@ -93,12 +94,16 @@ export function ControlPanel({ player, act, cylinder, runButton, text }: Control
             {historyText}
           </span>
         </label>
-        <KnobSlider {...knob} name="throttle" label={t.throttle} min={0} max={1} step={0.001} write={(value) => percent(value, 1)} />
+        {hasInjection ? (
+          <KnobSlider {...knob} name="amount" label={t.amount} min={0} max={1} step={0.01} write={(value) => percent(value, 0)} />
+        ) : (
+          <KnobSlider {...knob} name="throttle" label={t.throttle} min={0} max={1} step={0.001} write={(value) => percent(value, 1)} />
+        )}
         <KnobSlider {...knob} name="load" label={t.load} min={0} max={50} step={0.5} write={load} />
-        <KnobSlider {...knob} name="advance" label={t.advance} min={-20} max={60} step={1} write={degrees} />
+        <KnobSlider {...knob} name="advance" label={hasInjection ? t.timing : t.advance} note={hasInjection ? t.timingNote : undefined} min={-20} max={60} step={1} write={degrees} />
         <label className={LABEL}>
-          <input type="checkbox" checked={spark} disabled={isLocked} onChange={({ target }) => act((p) => p.control({ spark: target.checked }))} className="size-4 accent-accent" />
-          {t.spark}
+          <input type="checkbox" checked={isOn} disabled={isLocked} onChange={({ target: { checked } }) => act((p) => p.control(hasInjection ? { injection: checked } : { spark: checked }))} className="size-4 accent-accent" />
+          {hasInjection ? t.injection : t.spark}
         </label>
       </div>
     </section>

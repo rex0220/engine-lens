@@ -20,7 +20,7 @@ describe('画面の部品（UI-01・UI-02・UI-10）', () => {
       'URL をコピーコピーしました', 'JA', 'EN', '?', '▶ Run', '◀ Step Back', 'Step ▶', '次の行程', 'ほかの操作', '10 サイクル', '100 サイクル', 'Reset', '1/10', '1/50', '1/200', '止まった', '逆転', '点火',
       '断面図', '波形', 'PV 線図', '値', '組み替え', '前と後', '振動',
     ]);
-    expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label') ?? each.getAttribute('label'))).toEqual(['単気筒', '多気筒', '言語', '速さ', '直前へ', '大きく見る図', '値の欄']);
+    expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label') ?? each.getAttribute('label'))).toEqual(['単気筒', '多気筒', 'ディーゼル', '言語', '速さ', '直前へ', '大きく見る図', '値の欄']);
     expect(screen.getAllByRole('slider')).toEqual(['履歴', '絞り', '負荷', '進角'].map(slider));
     // 動いている間に読み上げが続かないように、知らせる場所は、コピーできたことと、進めないわけの 2 か所だけ
     expect(screen.getAllByRole('status')).toHaveLength(2);

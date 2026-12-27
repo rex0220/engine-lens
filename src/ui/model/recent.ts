@@ -1,5 +1,5 @@
-import { CYCLE, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeBetween, trace, type Trace } from '../../engine';
-import { angleIn, cylinderCycle, type Passage } from '../../explain';
+import { type ChamberState, CYCLE, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeBetween, trace, type Trace } from '../../engine';
+import { angleIn, cylinderCycle, type IgnitionPhase, type Passage, phaseOf } from '../../explain';
 import type { Player } from './player';
 import { travelled } from './reel';
 
@@ -20,6 +20,8 @@ export interface Sample {
   /** 正味トルク（全体）と、選んだ気筒のガスのトルク */
   readonly torque: number;
   readonly cylinderTorque: number;
+  /** 自然着火のようす（7.5） */
+  readonly ignition: IgnitionPhase;
 }
 
 /** 1 区間と、選んだ気筒の途中の値。 */
@@ -58,7 +60,7 @@ export interface Recent {
 export function sampleOf(engine: Engine, cycle: number, state: State, elapsed: number, cylinder = 0): Sample {
   const { volume, pressure, temperature, rpm, torque } = inspect(engine, state, cylinder);
   const angle = (cylinderCycle(engine, state, cylinder) - cycle) * CYCLE + angleIn(engine, state, cylinder);
-  return { elapsed, angle, volume, pressure, temperature, speed: rpm, torque: torque.net, cylinderTorque: torque.cylinderGas };
+  return { elapsed, angle, volume, pressure, temperature, speed: rpm, torque: torque.net, cylinderTorque: torque.cylinderGas, ignition: phaseOf(state.chambers[cylinder] as ChamberState) };
 }
 
 /** 区間の中の燃焼。燃え終わった後の状態には残らないので、燃えている点から取る（1B-09）。 */

@@ -66,6 +66,8 @@ export const RANGES = Object.freeze({
   compressionRatio: CYLINDER.compressionRatio,
   reciprocatingMass: between(0.01, 5),
   rpm: START_RPM,
+  octane: OCTANE,
+  wallTemperature: WALL,
 });
 
 const ROD_PER_STROKE = { min: 1, max: 5 };

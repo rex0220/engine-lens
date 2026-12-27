@@ -11,10 +11,11 @@ const start = initialState(idle);
 describe('渡された状態の検査（SHR-02、設計書 5.3）', () => {
   it.each(SAMPLE_IDS)('%s で作られる状態は、すべて通り、ビットまで同じで、前の記録とつながる', (id) => {
     const session = createSession(engineOf(sample(id)));
+    const isDiesel = 'amount' in session.current.state.controls;
     const states = [session.current.state];
     for (let i = 0; i < 400 && session.step() === null; i += 1) {
       states.push(session.current.state);
-      if (i % 90 === 50 && session.control({ load: i % 4, throttle: 0.2 + i / 1000 })) states.push(session.current.state);
+      if (i % 90 === 50 && session.control({ load: i % 4, [isDiesel ? 'amount' : 'throttle']: 0.2 + i / 1000 })) states.push(session.current.state);
     }
     expect(checkRoundTrip(session.engine, states)).toBeGreaterThan(20);
   });

@@ -45,9 +45,9 @@ function Drawing({ figure, handle, look: { wave, tab, cylinder }, onLook, isSmal
 }
 
 /** 図の下の説明。線の濃さと、色の読み方。 */
-function Caption({ look: { figure, wave, cylinder }, isMulti, text }: { readonly look: Look; readonly isMulti: boolean; readonly text: Text }) {
+function Caption({ look: { figure, wave, cylinder }, isMulti, ignites, text }: { readonly look: Look; readonly isMulti: boolean; readonly ignites: boolean; readonly text: Text }) {
   const extra = (note: string): string => (isMulti ? `${text.gap}${note}` : '');
-  if (figure === 'section') return `${text.cutaway.note}${extra(text.cutaway.enlarged)}`;
+  if (figure === 'section') return `${text.cutaway.note}${extra(text.cutaway.enlarged)}${ignites ? `${text.gap}${text.cutaway.marks}` : ''}`;
   if (figure === 'wave') return `${text.wave.note}${wave === 'torque' ? `${text.wave.torqueNote}${extra(text.wave.cylinderNote(cylinder + 1))}` : ''}`;
   if (figure === 'row') return text.row.note;
   return (
@@ -71,7 +71,7 @@ function Caption({ look: { figure, wave, cylinder }, isMulti, text }: { readonly
 export function FigurePanel({ handle, look, onLook, text }: FiguresProps) {
   const { figure, wave, cylinder } = look;
   const { figures: t, wave: w, cylinder: c } = text;
-  const { chambers } = handle.player.engine;
+  const { chambers, ignitionDelay } = handle.player.engine;
   const isMulti = chambers.length > 1;
   return (
     <Panel
@@ -106,7 +106,7 @@ export function FigurePanel({ handle, look, onLook, text }: FiguresProps) {
       <div className="flex h-full flex-col">
         <Drawing key={figure} figure={figure} handle={handle} look={look} onLook={onLook} isSmall={false} text={text} />
         <p className="text-xs text-muted">
-          <Caption look={look} isMulti={isMulti} text={text} />
+          <Caption look={look} isMulti={isMulti} ignites={ignitionDelay !== null} text={text} />
         </p>
       </div>
     </Panel>

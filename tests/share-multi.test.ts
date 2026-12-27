@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { type Controls, cylinderAngle, initialState, mapCylinders, type State, withControls } from '../src/engine';
-import { MODELS, SAMPLE_IDS, type SampleId } from '../src/samples';
+import { MODELS, type SampleId } from '../src/samples';
 import { decodeShare, encodeShare, MAX_LENGTH } from '../src/share';
-import { BUILD_RANGES, canDivide, sampleEngine, SETTING_KEYS, type Settings, settingsOf } from '../src/share/experiment';
+import { canDivide, sampleEngine, SETTING_KEYS, type Settings, settingsOf } from '../src/share/experiment';
 import { LAYOUT_IDS, type LayoutId } from '../src/share/layout';
 import { figuresFor, FIRST_LOOK, type Look, TABS, WAVES } from '../src/share/look';
 import { TEXTS, tellStory } from '../src/text';
@@ -11,8 +11,8 @@ import { textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { MULTI, picker, randomNumbers, withState } from './helpers';
-import { bits, built, checkRecord, opened, problem, read, start, swapped, valueOf, written } from './shared';
+import { MULTI, picker, randomNumbers, SHARED_IDS, withState } from './helpers';
+import { bits, built, checkRecord, opened, problem, rangesFor, read, start, swapped, valueOf, written } from './shared';
 
 // 2 気筒以上の共有 URL（SHR-01〜06、docs/architecture.md 6.7・6.9）。1 気筒と同じ決まりは share.test.ts で確かめる。
 
@@ -54,8 +54,8 @@ describe('2 気筒以上の、共有 URL の往復（SHR-01・04・06）', () =>
     for (let i = 0; i < 8; i += 1) {
       const sample = MODELS.multi[Math.floor(random() * MODELS.multi.length)]!;
       const layout = LAYOUT_IDS[Math.floor(random() * LAYOUT_IDS.length)]!;
-      const { shaft: _, ...ranges } = BUILD_RANGES; // 2 気筒以上では使えない
-      const changes = Object.fromEntries(Object.entries(ranges).filter(() => random() < 0.5).map(([key, { min, max }]) => [key, pick(min, max)]));
+      const ranges = rangesFor(sample).filter(([key]) => key !== 'shaft'); // 2 気筒以上では使えない
+      const changes = Object.fromEntries(ranges.filter(() => random() < 0.5).map(([key, { min, max }]) => [key, pick(min, max)]));
       const { settings, engine } = built(sample, { ...changes, layout, throttle: random(), advance: pick(-20, 60) });
       const player = createPlayer(engine);
       for (let n = 0; n < 24; n += 1) {
@@ -168,7 +168,7 @@ describe('2 気筒以上の、他人の作った URL の検査（SHR-02）', () 
   it('気筒の数と、状態の値の数が合わなければ断る', () => {
     expect(problem(FULL)).toBe('ok');
     expect(parts).toHaveLength(33);
-    for (const id of SAMPLE_IDS) {
+    for (const id of SHARED_IDS) {
       const count = countOf(sampleEngine(id).chambers.length);
       for (const [text, cylinders] of [[NOW, 4], [valueOf(SINGLE, 'now'), 1]] as const) {
         const answer = problem(`${start(id)}&now=${text}`);
@@ -206,7 +206,7 @@ describe('2 気筒以上の、他人の作った URL の検査（SHR-02）', () 
   ])('%s', (_, text, expected) => expect(problem(text)).toBe(expected));
 
   it('並びを組み替えられない実験の `layout` は断る（UI-14）', () => {
-    for (const id of SAMPLE_IDS) for (const layout of LAYOUT_IDS) {
+    for (const id of SHARED_IDS) for (const layout of LAYOUT_IDS) {
       const isOk = canDivide(id) && layout !== settingsOf(id).layout;
       expect([id, layout, problem(`${start(id)}&set=layout:${layout}`)]).toEqual([id, layout, isOk ? 'ok' : 'unreadable']);
     }

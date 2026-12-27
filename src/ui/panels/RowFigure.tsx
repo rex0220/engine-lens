@@ -8,12 +8,12 @@ import type { Shown } from '../model/reel';
 import { type Bar, barsOf, type Chart, type Member, membersOf, type RowPlan, rowPlan } from '../model/row';
 import { FONT, scale as scaleOf, widthOf } from './chart';
 import { GAS } from './Cutaway';
+import { Flame } from './marks';
 
 /** 部品の、断面図での大きさ（mm） */
 const PART = { piston: 44, rod: 12, web: 22, shaft: 10, wall: 5 } as const;
 /** 点火の印の、真ん中から端まで（ピクセル） */
 const MARK = 6;
-const FLAME = 'M0.5 -7C3.5 -4 5 -1.5 5 1.5A5 5 0 0 1 -5 1.5C-5 -0.5 -4 -2 -3 -3C-2.6 -2 -2 -1.4 -1.2 -1.2C-1.6 -3.4 -1 -5.4 0.5 -7z';
 
 interface CylinderProps {
   readonly member: Member;
@@ -37,7 +37,7 @@ function Cylinder({ member: { stroke, burning, pose: { pin: [, pin], wrist, crow
         {number}
       </text>
       {/* 燃えていることは、行程の名前と別に、印でも示す（2aB-06） */}
-      {burning ? <path data-part="flame" transform={`translate(${center + 10} ${top + FONT - 3})`} d={FLAME} className="fill-burning" /> : null}
+      {burning ? <Flame x={center + 10} y={top + FONT - 3} /> : null}
       {lines === 1 ? null : (
         <text data-part="stroke" x={center} y={top + 2 * FONT + 4} textAnchor="middle" className="fill-ink">
           {name}

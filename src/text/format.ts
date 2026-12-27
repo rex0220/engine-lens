@@ -50,6 +50,8 @@ export const NO_ENERGY = '0 J';
 /** 書ける、いちばん小さいエネルギー（J） */
 export const LEAST_ENERGY = 0.01;
 export const milliseconds = (seconds: number): string => `${fixed(seconds * 1000, 1)} ms`;
+/** 着火の遅れ。10 ms より短ければ、桁を増やす */
+export const ignitionDelay = (seconds: number): string => `${fixed(seconds * 1000, seconds < 0.009995 ? 2 : 1)} ms`;
 /** 力の大きさ。大きい値は kN で書く */
 export const force = (newtons: number): string => (newtons < 9999.5 ? `${fixed(newtons, 0)} N` : `${fixed(newtons / 1000, 1)} kN`);
 /** 向きのある力 */

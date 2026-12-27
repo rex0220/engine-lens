@@ -6,6 +6,8 @@ import type { KnobKey } from '../model/player';
 interface KnobSliderProps extends Pick<PlayerHandle, 'player' | 'act'> {
   readonly name: KnobKey;
   readonly label: string;
+  /** 重ねると出る説明 */
+  readonly note?: string;
   readonly min: number;
   readonly max: number;
   readonly step: number;
@@ -14,7 +16,7 @@ interface KnobSliderProps extends Pick<PlayerHandle, 'player' | 'act'> {
 }
 
 /** 操作のつまみ（STP-07）。動かしている間は数字だけを変え、離したとき（キーなら少し待ってから）記録にする（5.5）。 */
-export function KnobSlider({ player, act, name, label, min, max, step, disabled, write }: KnobSliderProps) {
+export function KnobSlider({ player, act, name, label, note, min, max, step, disabled, write }: KnobSliderProps) {
   const isHeld = useRef(false);
   const { draft, record } = player;
   const value = draft?.key === name ? draft.value : Number(controlOf(record.state.controls, name));
@@ -24,7 +26,7 @@ export function KnobSlider({ player, act, name, label, min, max, step, disabled,
     act((p) => p.release());
   };
   return (
-    <label className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] whitespace-nowrap text-muted">
+    <label title={note} className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] whitespace-nowrap text-muted">
       {label}
       <input
         type="range"

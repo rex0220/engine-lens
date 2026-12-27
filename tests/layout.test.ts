@@ -63,8 +63,13 @@ describe('多気筒の実験と、組み替え（UI-14、AD-29）', () => {
     }
   });
 
-  it('選ぶ欄は「単気筒」「多気筒」に分け、すべての実験が 1 回ずつ出る。並びを組み替えられるのは、標準のアイドルと、多気筒の 3 つだけ', () => {
-    expect([...MODELS.single, ...MODELS.multi]).toEqual([...SAMPLE_IDS]);
+  it('選ぶ欄は「単気筒」「多気筒」「ディーゼル」に分け、すべての実験が 1 回ずつ出る。並びを組み替えられるのは、標準のアイドルと、多気筒の 3 つだけ', () => {
+    expect(MODELS).toEqual({
+      single: ['idle-1', 'light-flywheel-1', 'kick-start-1', 'early-spark-1', 'balancer-1', 'knock-1'],
+      multi: ['twin-1', 'four-1', 'six-1'],
+      diesel: ['diesel-idle-1', 'diesel-cold-1'],
+    });
+    expect(Object.values(MODELS).flat().sort()).toEqual([...SAMPLE_IDS].sort());
     expect(SAMPLE_IDS.filter(canDivide)).toEqual(['idle-1', 'twin-1', 'four-1', 'six-1']);
   });
 
@@ -98,15 +103,17 @@ describe('多気筒の実験と、組み替え（UI-14、AD-29）', () => {
   it('2 気筒以上の質量は「（合計）」と書く。並びの名前は、2 つの言語にある', () => {
     for (const language of Object.keys(LANGUAGES) as Language[]) {
       const text = TEXTS[language];
-      const names = (layout: Settings['layout']) => SETTING_KEYS.map((key) => nameSetting(text, key, layout));
+      const names = (layout: Settings['layout'], sample: SampleId = 'idle-1') => SETTING_KEYS.map((key) => nameSetting(text, key, { ...settingsOf(sample), layout }));
       expect(names('1')).toEqual(SETTING_KEYS.map((key) => text.settings.names[key]));
       expect(names('4').filter((name, i) => name !== names('1')[i])).toEqual([text.settings.total(text.settings.names.mass)]);
+      // 軽油の進角は、噴射の時期（7.4）
+      expect(names('1', 'diesel-idle-1').filter((name, i) => name !== names('1')[i])).toEqual([text.settings.timing]);
       const layouts = LAYOUT_IDS.map((id) => writeSetting(text, 'layout', id));
       expect(new Set(layouts).size).toBe(LAYOUT_IDS.length);
       expect(MODELS.multi.map((id: SampleId) => text.samples[id].length > 0)).toEqual([true, true, true]);
     }
     expect(writeSetting(TEXTS.ja, 'layout', '4')).toBe('直列 4 気筒');
-    expect(nameSetting(TEXTS.ja, 'mass', '6')).toBe('往復する部品の質量（合計）');
+    expect(nameSetting(TEXTS.ja, 'mass', settingsOf('six-1'))).toBe('往復する部品の質量（合計）');
   });
 });
 

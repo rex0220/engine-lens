@@ -87,7 +87,8 @@ const TOPICS: readonly Topic[] = [
   { kind: 'ignition', phase: 'after', angle: null, highest: 9.35e6 },
   { kind: 'worst', account: account(), ago: 1, among: 2 },
   { kind: 'worst', account: account({ start: 327.8, end: 261.8, after: 1 }), ago: 3, among: 4 },
-  { kind: 'changed', changes: [{ key: 'throttle', from: 0.124, to: 0.5 }, { key: 'load', from: null, to: 2.5 }, { key: 'advance', from: 10, to: -5 }, { key: 'spark', from: true, to: false }] },
+  { kind: 'changed', changes: [{ key: 'throttle', from: 0.124, to: 0.5 }, { key: 'load', from: null, to: 2.5 }, { key: 'advance', from: 10, to: -5 }, { key: 'spark', from: true, to: false }], isDiesel: false },
+  { kind: 'changed', changes: [{ key: 'amount', from: 0.3, to: 0.5 }, { key: 'load', from: null, to: 2.5 }, { key: 'advance', from: 10, to: -5 }, { key: 'injection', from: true, to: false }], isDiesel: true },
   { kind: 'spark', angle: 350, duration: 0.0065 },
   { kind: 'spark', angle: 350, duration: null },
   { kind: 'burnt', angle: 387.3, duration: 0.0065 },
@@ -165,8 +166,8 @@ describe('解説の文（UI-04・UI-07、GEN-04）', () => {
     expect(tell({ kind: 'pressure', from: 34_000, to: 26_000, way: 'draw-in', isBurning: false })).toBe('ガスを吸い込み、圧力はほぼ 0.03 MPa のままでした。');
     expect(tell({ kind: 'pressure', from: 1.23e6, to: 1.3e6, way: 'expand', isBurning: true })).toBe('燃えているガスが膨らんで押し、圧力は 1.23 から 1.30 MPa に上がりました。');
     expect(tell({ kind: 'pressure', from: 1.23e6, to: 1.3e6, way: 'expand', isBurning: true }, 'en')).toBe('The burning gas expanded and pushed the piston, and the pressure rose from 1.23 to 1.30 MPa.');
-    expect(tell({ kind: 'changed', changes: [{ key: 'advance', from: 10, to: -5 }, { key: 'spark', from: true, to: false }] })).toBe('進角を 10° から -5° に、点火をオンからオフに変えました。時間は進んでいません。');
-    expect(tell({ kind: 'changed', changes: [{ key: 'load', from: null, to: 2.5 }, { key: 'spark', from: false, to: true }] }, 'en')).toBe('Changed load to 2.5 N·m, spark from off to on. No time has passed.');
+    expect(tell({ kind: 'changed', changes: [{ key: 'advance', from: 10, to: -5 }, { key: 'spark', from: true, to: false }], isDiesel: false })).toBe('進角を 10° から -5° に、点火をオンからオフに変えました。時間は進んでいません。');
+    expect(tell({ kind: 'changed', changes: [{ key: 'load', from: null, to: 2.5 }, { key: 'spark', from: false, to: true }], isDiesel: false }, 'en')).toBe('Changed load to 2.5 N·m, spark from off to on. No time has passed.');
     const headline = (cycle: number): readonly string[] => BOTH.map((language) => linesOf({ seat: null, headline: { kind: 'stroke', cycle, stroke: 'intake', isBackward: false }, topics: [], events: [] }, language)[0]!);
     expect([1234, -1, -10].map(headline)).toEqual([
       ['1,235 サイクル目の吸気行程', 'Cycle 1,235, intake'],

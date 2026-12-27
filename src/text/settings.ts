@@ -1,19 +1,22 @@
-import { BUILD_RANGES, type NumberKey, type SettingKey, type Settings } from '../share/experiment';
+import { BUILD_RANGES, isDieselSettings, type NumberKey, type SettingKey, type Settings } from '../share/experiment';
 import type { Text } from './index';
 
 // 画面で変えられる値の書き方と読み方（docs/architecture.md 5.11）。割合は % で書き、ほかは定義の JSON と同じ単位で書く。
 // 書いた文字を読み戻すと、いつも同じ値になる。違う値が、同じ文字になることも無い（1C-04）。
 
-type NumericKey = NumberKey | 'throttle' | 'load' | 'advance';
+type NumericKey = NumberKey | 'throttle' | 'amount' | 'load' | 'advance';
 /** 数のすぐ後に付ける単位と、定義の値の小数点を右へ動かす桁の数 */
 const UNITS: Readonly<Record<NumericKey, { readonly unit: string; readonly shift: 0 | 2 }>> = {
   inertia: { unit: ' kg·m²', shift: 0 },
   ratio: { unit: '', shift: 0 },
+  octane: { unit: '', shift: 0 },
+  wall: { unit: ' ℃', shift: 0 },
   mass: { unit: ' kg', shift: 0 },
   weight: { unit: '%', shift: 2 },
   shaft: { unit: '%', shift: 2 },
   rpm: { unit: ' rpm', shift: 0 },
   throttle: { unit: '%', shift: 2 },
+  amount: { unit: '%', shift: 2 },
   load: { unit: ' N·m', shift: 0 },
   advance: { unit: '°', shift: 0 },
 };
@@ -56,8 +59,11 @@ export function readNumber(key: NumberKey, written: string): number | null {
   return BUILD_RANGES[key].accepts(value) ? value : null;
 }
 
-/** 値の名前。2 気筒以上では、往復する部品の質量を合計と書く（6.4） */
-export const nameSetting = ({ settings: { names, total } }: Text, key: SettingKey, layout: Settings['layout']): string => (key === 'mass' && layout !== '1' ? total(names[key]) : names[key]);
+/** 値の名前。2 気筒以上では、往復する部品の質量を合計と書く（6.4）。軽油では、進角を、噴射の時期と書く（7.4） */
+export function nameSetting({ settings: { names, total, timing } }: Text, key: SettingKey, settings: Settings): string {
+  if (key === 'mass' && settings.layout !== '1') return total(names[key]);
+  return key === 'advance' && isDieselSettings(settings) ? timing : names[key];
+}
 
 const isNumeric = (key: SettingKey): key is NumericKey => Object.hasOwn(UNITS, key);
 

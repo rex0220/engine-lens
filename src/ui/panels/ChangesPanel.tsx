@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { type Change, changesFrom, STANDARD } from '../../share/experiment';
+import { type Change, changesFrom, standardFor } from '../../share/experiment';
 import { nameSetting, type Text, writeSetting } from '../../text';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
@@ -15,12 +15,13 @@ export function ChangesPanel({ player, settings, act, rebuild, text }: ChangesPa
   const { record, motion } = player;
   const { controls } = record.state;
   const values = { ...settings, ...controls };
+  const standard = standardFor(settings);
   const changes = changesFrom(settings, controls);
 
   const restore = ({ kind, key }: Change): void => {
     // 操作の値は、いまの値を引き継ぐ。初めの値だけが違うときは、組み替えるだけで標準に戻る
-    if (kind === 'control') act((p) => p.control({ [key]: STANDARD[key] }));
-    else rebuild(kind === 'setting' ? { [key]: STANDARD[key] } : {});
+    if (kind === 'control') act((p) => p.control({ [key]: standard[key] }));
+    else rebuild(kind === 'setting' ? { [key]: standard[key] } : {});
     row.current?.focus(); // 押したボタンは消えるので、行にフォーカスを残す
   };
   return (
@@ -30,14 +31,14 @@ export function ChangesPanel({ player, settings, act, rebuild, text }: ChangesPa
       </h2>
       {changes.map((change) => {
         const { kind, key } = change;
-        const own = nameSetting(text, key, settings.layout);
+        const own = nameSetting(text, key, settings);
         const name = kind === 'start' ? s.start(own) : own;
         const value = kind === 'start' ? settings[key] : values[key];
         const label = kind === 'control' ? t.restore : t.restart;
         return (
           <span key={key} data-change={key}>
             {name} <b className="font-semibold text-changed">{writeSetting(text, key, value)}</b>
-            {t.standard(writeSetting(text, key, STANDARD[key], true))}{' '}
+            {t.standard(writeSetting(text, key, standard[key], true))}{' '}
             <button
               type="button"
               disabled={motion === 'skip'}

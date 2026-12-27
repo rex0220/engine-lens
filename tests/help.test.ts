@@ -12,6 +12,7 @@ import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, README_URLS } from 
 import { createComparer, type Outcome } from '../src/ui/model/compare';
 import { type Opened, openText, textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player, SKIPS, SLOWNESSES } from '../src/ui/model/player';
+import { SHARED_IDS, SHARED_SINGLES } from './helpers';
 
 // 使い方の案内の文と決まり（HLP-02・05）と、README・LICENSE（REL-02）。docs/architecture.md 5.13。ダイアログは tests/ui/help.test.tsx。
 
@@ -195,7 +196,7 @@ describe('案内の中身（HLP-02）', () => {
     expect(HELP_TABS).toHaveLength(5);
     for (const language of BOTH) {
       const { rows } = HELP_TEXTS[language].start.experiments;
-      expect(rows.map(([name]) => name)).toEqual([...MODELS.single, ...MODELS.multi].map((id) => `[${TEXTS[language].samples[id]}]`));
+      expect(rows.map(([name]) => name)).toEqual([...SHARED_SINGLES, ...MODELS.multi].map((id) => `[${TEXTS[language].samples[id]}]`));
       expect(rows.filter(([, , look]) => look === undefined)).toEqual([]);
     }
   });
@@ -355,7 +356,7 @@ describe('案内の中身（HLP-02）', () => {
     },
 
     '1 気筒の 5 つの実験の見どころの数と結末': () => {
-      const settings = Object.fromEntries(MODELS.single.map((id) => [id, settingsOf(id)])) as Record<SampleId, Settings>;
+      const settings = Object.fromEntries(SHARED_SINGLES.map((id) => [id, settingsOf(id)])) as Record<SampleId, Settings>;
       const row = (index: number) => (texts: (typeof HELP_TEXTS)[Language]) => texts.start.experiments.rows[index]!.join();
       expect(settings['idle-1']).toEqual(STANDARD);
 
@@ -407,7 +408,7 @@ describe('案内の中身（HLP-02）', () => {
 
     '多気筒の 3 つの実験の見どころ（DEF-09・10、PHY-10）': () => {
       const row = (index: number): Pick => (texts) => texts.start.experiments.rows[index]!.join();
-      expectWords((texts) => texts.start.experiments.heading, [`${SAMPLE_IDS.length} つの実験`], [`${NUMBERS[SAMPLE_IDS.length]} experiments`]);
+      expectWords((texts) => texts.start.experiments.heading, [`${SHARED_IDS.length} つの実験`], [`${NUMBERS[SHARED_IDS.length]} experiments`]);
       expect(playerOf('idle-1').engine.chambers).toHaveLength(1);
       expectWords(row(0), ['1 気筒のエンジン'], ['A single-cylinder engine']);
       expect(MODELS.multi.map((id) => settingsOf(id))).toEqual((['2-360', '4', '6'] as const).map((layout) => ({ ...STANDARD, layout })));
@@ -646,7 +647,7 @@ describe('README と LICENSE（REL-02、UI-07）', () => {
     for (const language of BOTH) {
       const text = read(language).replaceAll('src/samples/', '');
       const rows = text.split('\n').filter((line) => /^\| (?!実験 |Experiment )/.test(line));
-      expect(rows.map((line) => line.split(' | ')[0]!.slice(2))).toEqual(SAMPLE_IDS.map((id) => TEXTS[language].samples[id]));
+      expect(rows.map((line) => line.split(' | ')[0]!.slice(2))).toEqual(SHARED_IDS.map((id) => TEXTS[language].samples[id]));
       const names = [...text.matchAll(language === 'ja' ? /「([^」]+)」|`([A-Z][^`]*)`/g : /`([A-Z][^`]*)`/g)].map(([, first, second]) => (first ?? second)!);
       expect(names.length).toBeGreaterThan(6);
       expect(names.filter((name) => !NAMES[language].has(name))).toEqual([]);
@@ -663,11 +664,11 @@ describe('README と LICENSE（REL-02、UI-07）', () => {
     const { first, second } = shakeOrders(playerOf('balancer-1').engine, settingsOf('balancer-1').rpm).balanced;
     expect([Math.round(first.vertical), Math.round(first.horizontal), second.vertical > 100]).toEqual([0, 0, true]);
     const others = CYCLE / 180 - 1;
-    const count = NUMBERS[SAMPLE_IDS.length]!;
+    const count = NUMBERS[SHARED_IDS.length]!;
     // 多気筒の 3 つは、案内と同じことを書く。中身は、上の「多気筒の 3 つの実験の見どころ」で確かめた
     const [together, overlap] = [intervalOf('2-360'), intervalOf('6')];
     const words: Readonly<Record<Language, readonly string[]>> = {
-      ja: [`## ${SAMPLE_IDS.length} つの実験`, `膨張行程だけ。残りの ${others} つの行程`, '慣性が 10 分の 1 だと、点火の前に、圧縮の途中で押し返される', `${nth} 回目の圧縮を越えられるか`, '一次の揺れが消え、二次の揺れが残る', `2 つのピストンが一緒に上下し、${together}° ずつ、交互に燃える。一次の揺れが残る`, '選んだ気筒が圧縮している間に、ほかの気筒が膨張して、勢いを足す', `膨張行程が ${overlap}° ごとに始まり、重なる。一次の揺れも、二次の揺れも、気筒どうしで打ち消し合う`],
+      ja: [`## ${SHARED_IDS.length} つの実験`, `膨張行程だけ。残りの ${others} つの行程`, '慣性が 10 分の 1 だと、点火の前に、圧縮の途中で押し返される', `${nth} 回目の圧縮を越えられるか`, '一次の揺れが消え、二次の揺れが残る', `2 つのピストンが一緒に上下し、${together}° ずつ、交互に燃える。一次の揺れが残る`, '選んだ気筒が圧縮している間に、ほかの気筒が膨張して、勢いを足す', `膨張行程が ${overlap}° ごとに始まり、重なる。一次の揺れも、二次の揺れも、気筒どうしで打ち消し合う`],
       en: [`## ${count[0]!.toUpperCase()}${count.slice(1)} experiments`, `only in the expansion stroke. The other ${NUMBERS[others]} run`, 'one tenth of the flywheel inertia, the crank is pushed back during compression, before the spark', `get over the ${ORDINALS[nth]} compression?`, 'cancels the first-order shaking. The second order remains', `The two pistons move up and down together and fire in turn, ${together}° apart. Some first-order shaking remains`, 'While the selected cylinder compresses its gas, another cylinder is expanding and adds energy', `An expansion stroke starts every ${overlap}°, so they overlap. The cylinders cancel each other’s shaking, both first and second order`],
     };
     for (const language of BOTH) for (const [index, word] of words[language].entries()) expect(tableOf(language).filter((line) => line.includes(word)), `${language} ${index}`).toHaveLength(1);
