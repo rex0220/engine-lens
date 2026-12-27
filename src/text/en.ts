@@ -284,6 +284,7 @@ export const en: Text = {
       injection: 'fuel injection',
       ignition: 'auto-ignition',
       knock: 'knock',
+      'intake-ignition': 'ignition during intake',
       reversed: 'reversal',
       stopped: 'stop',
     },

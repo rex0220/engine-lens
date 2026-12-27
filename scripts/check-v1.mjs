@@ -1,8 +1,8 @@
 // @ts-check
-// 公開した版と、計算がビットまで同じかを調べる（TST-05、SHR-05、docs/architecture.md 6.9・7.9）。
+// 公開した版と、計算がビットまで同じかを調べる（TST-05、SHR-05、docs/architecture.md 6.9・7.9・8.9）。
 //
 // 使い方: node scripts/check-v1.mjs [比べるタグ]（書かなければ v1.0.0）
-// v1.0.0 とは 1 気筒を、v1.1.0 からは多気筒も比べる。Git のタグから src/ の一部を取り出し、いまのものと並べて動かす。同じ CPU の上で比べるので、arm64 と x64 で 1 回ずつ動かす。
+// v1.0.0 とは 1 気筒を、v1.1.0 からは多気筒も、v1.2.0 からは自然着火も比べる。Git のタグから src/ の一部を取り出し、いまのものと並べて動かす。同じ CPU の上で比べるので、arm64 と x64 で 1 回ずつ動かす。
 // 1 つでも違えば、終わりの値を 1 にする。調べる組は、分けて同時に動かす。
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -20,8 +20,12 @@ const MULTI_SECTIONS = /** @type {const} */ ({ 'twin-1': 2400, 'four-1': 960, 's
 const MULTI_ENGINES = { count: 12, sections: 120 };
 const LAYOUTS = ['2-360', '2-180', '4', '6'];
 const MULTI_PARTS = [...Object.keys(MULTI_SECTIONS), 'urls-multi', ...LAYOUTS.map((layout) => `divided-${layout}`)];
+/** 自然着火の組。組み替えは、ノッキングとディーゼルを 2 つずつ */
+const FIRED = ['knock-1', 'diesel-idle-1', 'diesel-cold-1'];
+const FIRED_GROUPS = /** @type {Readonly<Record<string, readonly string[]>>} */ ({ 'fired-1': ['knock-1'], 'fired-2': ['diesel-idle-1', 'diesel-cold-1'], 'fired-3': ['knock-1'], 'fired-4': ['diesel-idle-1', 'diesel-cold-1'] });
+const FIRED_PARTS = [...FIRED, 'urls-fired', ...Object.keys(FIRED_GROUPS)];
 /** 数えるもの。0 のままなら、調べたつもりで、調べていない */
-const COUNTS = /** @type {const} */ (['区間', '逆転', '停止', '逆向きの区間', '負のサイクル', '途中の操作', '違い']);
+const COUNTS = /** @type {const} */ (['区間', '逆転', '停止', '逆向きの区間', '負のサイクル', '途中の操作', '自然着火', '違い']);
 
 const [, , first = 'v1.0.0', folder] = process.argv;
 if (folder === undefined) await checkAll(first);
@@ -29,7 +33,8 @@ else console.log(JSON.stringify(await checkPart(first, folder)));
 
 /** タグの src/ を取り出し、組ごとに別のプロセスで調べて、まとめる。 @param {string} TAG */
 async function checkAll(TAG) {
-  const PARTS = TAG === 'v1.0.0' ? SINGLE_PARTS : [...SINGLE_PARTS, ...MULTI_PARTS];
+  const hasFired = !['v1.0.0', 'v1.1.0'].includes(TAG);
+  const PARTS = [...SINGLE_PARTS, ...(TAG === 'v1.0.0' ? [] : MULTI_PARTS), ...(hasFired ? FIRED_PARTS : [])];
   const place = mkdtempSync(join(tmpdir(), 'engine-lens-v1-'));
   try {
     mkdirSync(join(place, 'src'));
@@ -53,7 +58,7 @@ async function checkAll(TAG) {
       show(name, counts);
     }
     show('合計', total);
-    const empty = COUNTS.filter((key) => key !== '違い' && !((total[key] ?? 0) > 0));
+    const empty = COUNTS.filter((key) => key !== '違い' && (hasFired || key !== '自然着火') && !((total[key] ?? 0) > 0));
     if (empty.length > 0) console.log(`調べていないもの: ${empty.join('・')}`);
     if (total['違い'] !== 0 || empty.length > 0) process.exitCode = 1;
   } finally {
@@ -130,12 +135,17 @@ async function checkPart(name, place) {
     const [{ gasWork, burnHeat, wallHeat, enthalpy, residual }, ...rest] = chambers;
     return { gasWork, resistanceWork, burnHeat, wallHeat, enthalpy, mechanical, chamber: residual, ...others, ...(Object.is(total, gasWork) && rest.length === 0 ? {} : { total, rest }) };
   };
-  /** 状態。自然着火の項目は v1.2.0 で足した。計算しない定義では null なので、無いものとして比べる（7.3） */
+  /** 状態。自然着火の項目は v1.2.0 で、水素の項目は v1.3.0 で足した。計算しない定義では null なので、無いものとして比べる（7.3・8.3） */
   const plainState = (/** @type {any} */ state) => ({
     ...state,
-    chambers: state.chambers.map((/** @type {any} */ { autoignition = null, ...content }) => (autoignition === null ? content : { ...content, autoignition })),
+    chambers: state.chambers.map((/** @type {any} */ { autoignition = null, hydrogen = null, ...content }) => ({ ...content, ...(autoignition === null ? {} : { autoignition }), ...(hydrogen === null ? {} : { hydrogen }) })),
   });
-  const plainResult = (/** @type {any} */ result) => (result.type === 'moved' ? { ...result, next: plainState(result.next), events: plainEvents(result.events), balance: plainBalance(result.balance) } : result);
+  /** 進んだ結果。吸気側へ戻ったガスは、水素でなければ、どの気筒も null（8.3） */
+  const plainResult = (/** @type {any} */ result) => {
+    if (result.type !== 'moved') return result;
+    const { returned = [], ...rest } = result;
+    return { ...rest, next: plainState(rest.next), events: plainEvents(rest.events), balance: plainBalance(rest.balance), ...(returned.every((/** @type {unknown} */ each) => each === null) ? {} : { returned }) };
+  };
   const plainRecord = (/** @type {any} */ record) => ({ ...record, state: plainState(record.state), events: plainEvents(record.events) });
 
   /** 両方を 1 区間進めて、結果・途中の値・読み取った値を比べ、次の状態を返す。進めなければ null */
@@ -150,7 +160,10 @@ async function checkPart(name, place) {
     count('区間');
     if (before.next.omega < 0) count('逆向きの区間');
     if (before.next.cycle < 0) count('負のサイクル');
-    for (const { kind } of before.events) if (kind === 'reversed' || kind === 'stopped') count(kind === 'reversed' ? '逆転' : '停止');
+    for (const { kind } of before.events) {
+      if (kind === 'reversed' || kind === 'stopped') count(kind === 'reversed' ? '逆転' : '停止');
+      if (kind === 'ignition' || kind === 'knock') count('自然着火');
+    }
     return /** @type {[any, any]} */ ([before.next, after.next]);
   };
   /** 作ったエンジンと、初めの状態を比べて返す。 */
@@ -171,8 +184,10 @@ async function checkPart(name, place) {
 
   if (name === 'stopping') {
     for (const id of ['light-flywheel-1', 'early-spark-1']) runSample(id, 4800);
-  } else if (name === 'urls' || name === 'urls-multi') {
-    checkAddresses(name === 'urls' ? '' : 'v1.1.0-');
+  } else if (name.startsWith('urls')) {
+    checkAddresses(name === 'urls' ? '' : name === 'urls-multi' ? 'v1.1.0-' : 'v1.2.0-');
+  } else if (name.startsWith('fired-')) {
+    checkRebuilt(20 + Number(name.slice('fired-'.length)), null, ENGINES, SECTIONS, FIRED_GROUPS[name]);
   } else if (name.startsWith('rebuilt-')) {
     checkRebuilt(Number(name.slice('rebuilt-'.length)), null, ENGINES, SECTIONS);
   } else if (name.startsWith('divided-')) {
@@ -206,8 +221,8 @@ async function checkPart(name, place) {
     }
   }
 
-  /** 組み替えの値と、途中の操作。値は決まった並びのでたらめで、4 回に 1 回は範囲の端にする。`layout` があれば、標準のアイドルをその並びにする。 */
-  function checkRebuilt(/** @type {number} */ group, /** @type {string | null} */ layout, /** @type {number} */ engineCount, /** @type {number} */ sections) {
+  /** 組み替えの値と、途中の操作。値は決まった並びのでたらめで、4 回に 1 回は範囲の端にする。`layout` があれば、標準のアイドルをその並びにする。`fired` は、自然着火の実験。 */
+  function checkRebuilt(/** @type {number} */ group, /** @type {string | null} */ layout, /** @type {number} */ engineCount, /** @type {number} */ sections, /** @type {readonly string[]} */ fired = []) {
     // tests/helpers.ts の randomNumbers() と同じ。大きな数の掛け算で作ると、桁が落ちて短い周期に入り、同じ条件を何度も調べてしまう
     let seed = 20261226 + group * 7919;
     const random = () => {
@@ -222,8 +237,13 @@ async function checkPart(name, place) {
       if (way < 0.125) return min;
       return way < 0.25 ? max : min + (max - min) * random();
     };
-    const controls = () => ({ throttle: between(0, 1), load: random() < 0.6 ? 0 : between(0, 25), advance: between(-20, 60), spark: random() < 0.85 });
-    const ids = layout === null ? Object.keys(old.SAMPLES).filter((id) => (old.SAMPLES[id].layout ?? '1') === '1') : ['idle-1'];
+    const isDiesel = fired.some((id) => id.startsWith('diesel'));
+    const controls = () => {
+      const { throttle, spark, ...common } = { throttle: between(0, 1), load: random() < 0.6 ? 0 : between(0, 25), advance: between(-20, 60), spark: random() < 0.85 };
+      return isDiesel ? { ...common, amount: throttle, injection: spark } : { ...common, throttle, spark };
+    };
+    const plain = Object.keys(old.SAMPLES).filter((id) => (old.SAMPLES[id].layout ?? '1') === '1' && !FIRED.includes(id));
+    const ids = fired.length > 0 ? fired : layout === null ? plain : ['idle-1'];
     for (let n = 0; n < engineCount; n += 1) {
       const id = ids[Math.floor(random() * ids.length)];
       const changes = {
@@ -236,6 +256,8 @@ async function checkPart(name, place) {
         rpm: between(100, 6000),
         ...controls(),
         ...(layout === null ? {} : { layout, shaft: 0, from: 'running' }),
+        // 自然着火は、火が付きやすい値を多めにする
+        ...(fired.length === 0 ? {} : { ratio: between(random() < 0.6 ? 12 : 4, 25), ...(isDiesel ? { wall: between(0, 250) } : { octane: between(80, 100) }) }),
       };
       const built = [old, now].map(({ buildEngine, settingsOf }) => buildEngine(id, { ...settingsOf(id), ...changes }));
       if (!built.every(({ ok }) => ok)) throw new Error(JSON.stringify(built));

@@ -1,19 +1,20 @@
 import { crankAngle, cylinderAngle, mapCylinders } from './cylinders';
-import { type Chamber, type Engine, isDiesel } from './definition/compile';
+import { type Chamber, type Engine, isDiesel, isHydrogen } from './definition/compile';
 import type { Controls } from './definition/types';
-import { pressureOf, temperatureOf } from './gas';
-import { endGasTemperature, RAPID_BURN } from './ignition';
+import { pressureOf, propertiesOf, temperatureOf, volumeShareOf } from './gas';
+import { endGasTemperature, isOpenAt, LEANEST, RAPID_BURN } from './ignition';
 import { advance, type EngineEvent, MAX_OMEGA, NOTCH, sparkAngle } from './section';
 import type { Cause } from './session';
-import { areAllowed, type ChamberState, changesBetween, freezeState, isStopped, kineticEnergy, type State } from './state';
+import { areAllowed, type ChamberState, changesBetween, freezeState, isStopped, kineticEnergy, type Lit, type State } from './state';
 import { CYCLE } from './units';
 
 /** 気筒の中身の数。無いものは負にして、あるときと区別する。数でない値は、そのまま並べて、後で断る。 */
-function contentNumbers({ mass, energy, fuel, burn, autoignition }: ChamberState): readonly number[] {
+function contentNumbers({ mass, energy, fuel, burn, autoignition, hydrogen }: ChamberState): readonly number[] {
   const { progress, reference, injected } = autoignition ?? { progress: -1, reference: null, injected: null };
   return [
     mass, energy, fuel, burn === null ? -1 : burn.age, burn === null ? -1 : burn.duration,
     progress, reference === null ? -1 : reference, injected === null ? -1 : injected.angle, injected === null ? -1 : injected.age,
+    hydrogen === null ? -1 : hydrogen.burned,
   ];
 }
 const numbersOf = ({ cycle, angle, omega, time, cycleEnergy, chambers }: State): readonly number[] => [cycle, angle, omega, time, cycleEnergy, ...chambers.flatMap(contentNumbers)];
@@ -43,9 +44,28 @@ function phaseOf(engine: Engine, { fired, burn, autoignition }: ChamberState): P
   if (isLit) return isPlain && burn.duration === RAPID_BURN ? 'rapid' : null;
   return reference !== null && injected === null ? 'flame' : null;
 }
+const LITS: readonly Lit[] = ['none', 'returning', 'settled'];
+/** 火の付く境目より薄くても、別の機械で計算した分として許す割合 */
+const LEAN = 1e-6;
+/** 水素の値が、ありうるものか（8.3 の表）。`angle` は気筒の角度。 */
+function isHydrogenPossible(engine: Engine, { intake }: Chamber, angle: number, content: ChamberState): boolean {
+  const { mass, fuel, fired, burn, autoignition, hydrogen } = content;
+  const { composition } = engine.fuel;
+  if (composition === null || autoignition === null || hydrogen === null) return false;
+  const { progress, reference, injected } = autoignition;
+  if (reference !== null || injected !== null || !LITS.includes(hydrogen.lit)) return false;
+  // 空気は、水素を燃やし切る分より少なくならない。差を先に取ると、ほとんどが燃えた後のガスのときに、丸めだけで断る（2cA-06）
+  if (hydrogen.burned < 0 || (1 + composition.air) * fuel + hydrogen.burned > mass * (1 + 1e-9)) return false;
+  if (angle === 180 && fired) return false;
+  if (progress === 0) return true;
+  return burn === null && isOpenAt(intake, angle) && progress > 0 && progress < 1 && volumeShareOf(engine.gas, engine.fuel, content) >= LEANEST * (1 - LEAN);
+}
+
 /** 自然着火の値が、ありうるものか（7.3）。`angle` は気筒の角度、`time` は状態の時刻。 */
-function isPhasePossible(engine: Engine, { exhaust }: Chamber, angle: number, time: number, pressure: number, content: ChamberState): boolean {
+function isPhasePossible(engine: Engine, chamber: Chamber, angle: number, time: number, pressure: number, content: ChamberState): boolean {
   const { autoignition, fired, fuel } = content;
+  if (isHydrogen(engine)) return isHydrogenPossible(engine, chamber, angle, content);
+  if (content.hydrogen !== null) return false;
   if (engine.ignitionDelay === null || autoignition === null) return engine.ignitionDelay === null && autoignition === null;
   if (phaseOf(engine, content) === null) return false;
   const { progress, reference, injected } = autoignition;
@@ -55,7 +75,7 @@ function isPhasePossible(engine: Engine, { exhaust }: Chamber, angle: number, ti
   if (injected === null) return true;
   return (
     isWithin(injected.angle, 300, 380) && isWithin(injected.age, 0, time) && fuel > 0 &&
-    angle > 180 && angle < exhaust.open &&
+    angle > 180 && angle < chamber.exhaust.open &&
     (injected.age > 0 || (angle === injected.angle && progress === 0))
   );
 }
@@ -70,7 +90,7 @@ function isPossible(engine: Engine, chamber: Chamber, { angle, time }: State, co
   const local = cylinderAngle(angle, chamber.delay);
   const pressure = pressureOf(gas, energy, chamber.shapeAt(local).volume);
   // 質量とエネルギーが正であることも、この 2 つの範囲で決まる
-  return isNearlyWithin(pressure, 1, 1e9) && isNearlyWithin(temperatureOf(gas, content), 50, 20_000) && isPhasePossible(engine, chamber, local, time, pressure, content);
+  return isNearlyWithin(pressure, 1, 1e9) && isNearlyWithin(temperatureOf(propertiesOf(gas, engine.fuel, content), content), 50, 20_000) && isPhasePossible(engine, chamber, local, time, pressure, content);
 }
 
 /**
@@ -95,13 +115,14 @@ export function restoreState(engine: Engine, value: State): State | null {
     omega: omega + 0,
     time: time + 0,
     cycleEnergy,
-    chambers: mapCylinders(chambers, ({ mass, energy, fuel, fired, burn, autoignition }) => ({
+    chambers: mapCylinders(chambers, ({ mass, energy, fuel, fired, burn, autoignition, hydrogen }) => ({
       mass, energy, fuel: fuel + 0, fired, burn: burn === null ? null : { age: burn.age + 0, duration: burn.duration },
       autoignition: autoignition === null ? null : {
         progress: autoignition.progress + 0,
         reference: autoignition.reference,
         injected: autoignition.injected === null ? null : { angle: autoignition.injected.angle, age: autoignition.injected.age + 0 },
       },
+      hydrogen: hydrogen === null ? null : { burned: hydrogen.burned + 0, lit: hydrogen.lit },
     })),
     controls: Object.fromEntries(Object.entries(controls).map(([key, value]) => [key, typeof value === 'number' ? value + 0 : value])) as unknown as Controls,
   });
@@ -110,7 +131,7 @@ export function restoreState(engine: Engine, value: State): State | null {
 /** 操作の値のほかが、すべて等しいか。 */
 const isSameMoment = (a: State, b: State): boolean => {
   const numbers = numbersOf(b);
-  return a.chambers.every(({ fired }, i) => fired === b.chambers[i]?.fired) && numbersOf(a).every((value, index) => value === numbers[index]);
+  return a.chambers.every(({ fired, hydrogen }, i) => fired === b.chambers[i]?.fired && hydrogen?.lit === b.chambers[i]?.hydrogen?.lit) && numbersOf(a).every((value, index) => value === numbers[index]);
 };
 const haveSameControls = (a: State, b: State): boolean => Object.keys(changesBetween(a.controls, b.controls)).length === 0;
 export const isSameState = (a: State, b: State): boolean => isSameMoment(a, b) && haveSameControls(a, b);
@@ -134,13 +155,18 @@ function anglesAgree({ chambers, valveStops }: Engine, controls: Controls, a: nu
 function isSameIgnition(engine: Engine, a: ChamberState, b: ChamberState): boolean {
   const [one, other] = [a.autoignition, b.autoignition];
   if (one === null || other === null) return one === other;
+  if (isHydrogen(engine)) return isNear(one.progress, other.progress, 1);
   if (phaseOf(engine, a) !== phaseOf(engine, b) || one.injected?.angle !== other.injected?.angle) return false;
   const [reference, age] = [one.reference ?? 0, one.injected?.age ?? 0];
   return isNear(one.progress, other.progress, 1) && isNear(reference, other.reference ?? 0, reference) && isNear(age, other.injected?.age ?? 0, age);
 }
+/** 水素の成分が、別の機械で計算したものと合うか。印は、等しいこと（8.3）。 */
+const isSameMixture = (a: ChamberState, b: ChamberState): boolean =>
+  a.hydrogen === null || b.hydrogen === null ? a.hydrogen === b.hydrogen : a.hydrogen.lit === b.hydrogen.lit && isNear(a.hydrogen.burned, b.hydrogen.burned, a.mass);
 /** 気筒の中身が、別の機械で計算したものと合うか。 */
 const isSameContent = (engine: Engine, a: ChamberState, b: ChamberState): boolean =>
   isSameIgnition(engine, a, b) &&
+  isSameMixture(a, b) &&
   a.fired === b.fired &&
   (a.burn === null) === (b.burn === null) &&
   isNear(a.mass, b.mass, a.mass) &&

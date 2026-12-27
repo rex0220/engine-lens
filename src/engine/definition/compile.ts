@@ -1,7 +1,7 @@
 import { type Piston, pistonAt } from '../crank';
 import { crankAngle, mapCylinders, type PerCylinder } from '../cylinders';
-import { DIESEL_OIL, type FuelProperties, GASOLINE, GASOLINE_WITH_OCTANE, type GasProperties, type Valve, WORKING_GAS } from '../gas';
-import { dieselDelay, gasolineDelay, type IgnitionDelay } from '../ignition';
+import { DIESEL_OIL, type FuelProperties, GASOLINE, GASOLINE_WITH_OCTANE, type GasProperties, HYDROGEN_DIRECT, HYDROGEN_PORT, type Valve, WORKING_GAS } from '../gas';
+import { dieselDelay, gasolineDelay, hydrogenDelay, type IgnitionDelay } from '../ignition';
 import { foldAngle, snapAngle, ZERO_CELSIUS } from '../units';
 import type { CylinderDefinition, EngineDefinition, ValveDefinition } from './types';
 
@@ -60,9 +60,10 @@ export interface Engine {
   readonly inertia: number;
   readonly friction: number;
   readonly frictionPerSpeed: number;
+  /** 作動ガスと壁の性質。水素では、気体定数を成分から求め直す（`propertiesOf()`） */
   readonly gas: GasProperties;
   readonly fuel: FuelProperties;
-  /** 着火の遅れの式。自然着火を計算しない定義なら null（SHR-05） */
+  /** 着火の遅れの式。水素では、熱い所での着火の遅れ。自然着火を計算しない定義なら null（SHR-05） */
   readonly ignitionDelay: IgnitionDelay | null;
   readonly chambers: PerCylinder<Chamber>;
   /** すべての気筒の、弁の開閉 */
@@ -108,15 +109,19 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** 軽油を噴くエンジンか。違えば、ガソリンの混合気を吸う */
+/** 軽油を噴くエンジンか */
 export const isDiesel = ({ definition }: Engine): boolean => definition.fuel === 'diesel';
+/** 水素のエンジンか */
+export const isHydrogen = ({ definition }: Engine): boolean => definition.fuel === 'hydrogen';
 
 function fuelOf(definition: EngineDefinition): FuelProperties {
   if (definition.fuel === 'diesel') return DIESEL_OIL;
+  if (definition.fuel === 'hydrogen') return definition.supply === 'port' ? HYDROGEN_PORT : HYDROGEN_DIRECT;
   return definition.octane === undefined ? GASOLINE : GASOLINE_WITH_OCTANE;
 }
 function ignitionDelayOf(definition: EngineDefinition): IgnitionDelay | null {
   if (definition.fuel === 'diesel') return dieselDelay;
+  if (definition.fuel === 'hydrogen') return hydrogenDelay(definition.hotSpot + ZERO_CELSIUS);
   return definition.octane === undefined ? null : gasolineDelay(definition.octane);
 }
 

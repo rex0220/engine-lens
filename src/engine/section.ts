@@ -2,12 +2,13 @@ import { crankAngle, cylinderAngle, mapCylinders, type PerCylinder } from './cyl
 import type { Engine, ValveEvent } from './definition/compile';
 import { areDiesel } from './definition/ranges';
 import type { Controls } from './definition/types';
-import { AMBIENT, burnDuration, type FuelProperties, leftAfter, pressureOf, temperatureOf } from './gas';
-import { type Gathering, gatheringOf, RAPID_BURN, referenceOf } from './ignition';
+import { AMBIENT, burnDuration, leftAfter, pressureOf, temperatureOf, volumeShareOf } from './gas';
+import { type Gathering, gatheringOf, isOpenAt, isOpenToward, isRich, mayLight, RAPID_BURN, referenceOf } from './ignition';
+import { dieselInjection, directInjection } from './injection';
 import {
-  ANGLE, BURN_HEAT, type Burning, createMoment, createStepPair, type Direction, ENERGY, ENTHALPY, FUEL, GAS_WORK, MASS, type Moment, OMEGA, placeOf, PROGRESS, rateOf, RESISTANCE_WORK, type StepPair, valueAt, WALL_HEAT,
+  ANGLE, BACK, BURN_HEAT, BURNED, type Burning, createMoment, createStepPair, type Direction, ENERGY, ENTHALPY, FUEL, GAS_WORK, MASS, type Moment, OMEGA, placeOf, PROGRESS, rateOf, RESISTANCE_WORK, type StepPair, valueAt, WALL_HEAT,
 } from './motion';
-import { type ChamberState, freezeState, gasTorque, type Injected, isStopped, kineticEnergy, type State } from './state';
+import { type ChamberState, freezeState, gasTorque, type Injected, isStopped, kineticEnergy, type Lit, type State } from './state';
 import { CYCLE, foldAngle, RADIANS_PER_DEGREE, RADIANS_PER_SECOND_PER_RPM, snapAngle } from './units';
 
 /** 1 区間の目盛り（度） */
@@ -16,12 +17,14 @@ export const NOTCH = 15;
 /** 起きたこと。 */
 type Happening =
   | { readonly kind: 'top-dead-center' | 'bottom-dead-center' | ValveEvent | 'spark' | 'burn-end' }
-  /** 軽油を噴いた。`injected` は、噴いた質量（kg）。つまみの値より少ないことがある（PHY-13） */
+  /** 軽油か、直噴の水素を噴いた。`injected` は、噴いた質量（kg）。軽油では、つまみの値より少ないことがある（PHY-13） */
   | { readonly kind: 'injection'; readonly injected: number }
   /** 自然に火が付いた。`waited` は、軽油を噴いた角度と、付くまでの時間。ガソリンで、火花より前に付いたときは null */
   | { readonly kind: 'ignition'; readonly waited: Injected | null }
   /** 炎がまだ届いていない混合気に、自然に火が付いた。`left` は、燃えずに残っていた割合（PHY-12） */
   | { readonly kind: 'knock'; readonly left: number }
+  /** 吸気弁が開いている間に、熱い所で水素に火が付いた。`hydrogen` は、そのときの、水素の体積の割合（PHY-15） */
+  | { readonly kind: 'intake-ignition'; readonly hydrogen: number }
   /** 速さが 0 になった。`reversed` なら次は逆へ回り出し、`stopped` なら向きは変えない */
   | { readonly kind: 'reversed' | 'stopped' };
 /** 起きたことと、その角度（度。0 以上 720 未満）（STP-09）。 */
@@ -69,7 +72,14 @@ export type FailureReason =
   | 'out-of-range';
 
 export type Advance =
-  | { readonly type: 'moved'; readonly next: State; readonly events: readonly EngineEvent[]; readonly balance: Balance }
+  | {
+    readonly type: 'moved';
+    readonly next: State;
+    readonly events: readonly EngineEvent[];
+    readonly balance: Balance;
+    /** 気筒ごとの、この回の吸気で付いた火のために、吸気弁を通って吸気側へ戻ったガスの質量（kg）（AD-45）。水素でなければ null */
+    readonly returned: PerCylinder<number | null>;
+  }
   | { readonly type: 'stopped' }
   | { readonly type: 'failed'; readonly reason: FailureReason };
 
@@ -138,8 +148,9 @@ interface Reached {
 /**
  * 停留点へ向けて、刻み 1 組で h 秒まで進める（設計書 3.5 の 4〜6）。
  * 途中で速さが 0 になるか、着火の進みが 1 に届けばその瞬間で、停留点に届けばちょうどその角度で終わる。
+ * `isCrossed` は、水素の濃さが、火の付く境目を越えたか（AD-43）。越えたら、その瞬間で終わる。水素でなければ null。
  */
-function stepToward(stepPair: StepPair, from: Moment, target: number, direction: Direction, h: number): Reached {
+function stepToward(stepPair: StepPair, from: Moment, target: number, direction: Direction, h: number, isCrossed: ((moment: Moment) => boolean) | null): Reached {
   const isBack = (moment: Moment): boolean => direction * valueAt(moment, OMEGA) <= 0;
   const isOver = (moment: Moment): boolean => direction * (valueAt(moment, ANGLE) - target) >= 0;
   const isLit = (moment: Moment): boolean => {
@@ -172,6 +183,7 @@ function stepToward(stepPair: StepPair, from: Moment, target: number, direction:
   };
   // 着火の瞬間を先に探す。その前に速さが 0 になるか停留点に届いていれば、下で、そちらへ戻る（7.3）
   if (isLit(end)) endAt(isLit);
+  if (isCrossed !== null && isCrossed(end)) endAt(isCrossed);
   if (isBack(end)) {
     if (calm) endAt(isBack); // 下限の長さでも落ち着かないときは、その終わりを速さ 0 とする
     end[OMEGA] = 0; // `end` は、この計算のために作られたもの
@@ -210,7 +222,7 @@ function isSound(moment: Moment, cylinders: number): boolean {
   for (let i = 0; i < cylinders; i += 1) {
     const [mass, energy, fuel] = [valueAt(moment, placeOf(i, MASS)), valueAt(moment, placeOf(i, ENERGY)), valueAt(moment, placeOf(i, FUEL))];
     if (!(Number.isFinite(mass) && Number.isFinite(energy) && Number.isFinite(fuel) && mass > 0 && energy > 0)) return false;
-    if (!Number.isFinite(valueAt(moment, placeOf(i, PROGRESS)))) return false;
+    if (!Number.isFinite(valueAt(moment, placeOf(i, PROGRESS))) || !Number.isFinite(valueAt(moment, placeOf(i, BURNED)))) return false;
   }
   return true;
 }
@@ -247,15 +259,6 @@ function balanceOf(engine: Engine, start: Moment, end: Moment): Balance {
   });
 }
 
-/** これより少ない噴射は、しない。100% の量に対する割合。上限まで噴いた後の、丸めの残りを噴かないため */
-const LEAST_INJECTION = 1e-9;
-/** 噴く質量（kg）。前の燃え残りがあれば、合わせて 100% になるところまで（PHY-13） */
-function injectionFor({ limit }: FuelProperties, amount: number, mass: number, fuel: number): number {
-  const full = mass * limit;
-  const injected = Math.min(amount * full, full - fuel);
-  return injected >= LEAST_INJECTION * full ? injected : 0;
-}
-
 const STOPPED: Advance = Object.freeze({ type: 'stopped' });
 const failed = (reason: FailureReason): Advance => Object.freeze({ type: 'failed', reason });
 
@@ -265,7 +268,7 @@ export interface Point {
   readonly elapsed: number;
   readonly state: State;
 }
-/** 点を受け取る関数。`news` は、前の点の後から、その点までに起きたこと。 */
+/** 点を受け取る関数。`news` は、前の点の後から、その点までに起きたこと。水素では、値が一瞬で変わる所で、直前と直後の 2 点を、同じ時刻で渡す（8.3）。 */
 export type Visit = (point: Point, news: readonly EngineEvent[]) => void;
 
 /**
@@ -278,35 +281,45 @@ export function advance(engine: Engine, state: State, limits: StepLimits = STAND
   const count = engine.chambers.length;
   const direction: Direction = (state.omega !== 0 ? state.omega : gasTorque(engine, state)) > 0 ? 1 : -1;
 
+  const { definition } = engine;
+  const isHydrogen = definition.fuel === 'hydrogen';
+  const isDirect = isHydrogen && definition.supply === 'direct';
+
   let { cycle, cycleEnergy, time } = state;
   const fired = state.chambers.map((content) => content.fired);
   const burning = state.chambers.map(({ burn }): Burning | null => burn);
   const references = state.chambers.map(({ autoignition }) => autoignition?.reference ?? null);
   const waiting = state.chambers.map(({ autoignition }): Injected | null => autoignition?.injected ?? null);
+  const lit = state.chambers.map(({ hydrogen }): Lit | null => hydrogen?.lit ?? null);
+  const returned = lit.map((each): number | null => (each === null ? null : 0));
   const crossesBack = direction < 0 && state.angle === 0; // 逆転で 0° から出るときは、1 つ前のサイクルの 720° から
   if (crossesBack) cycle -= 1;
   const start = createMoment(count);
   start[ANGLE] = crossesBack ? CYCLE : state.angle;
   start[OMEGA] = state.omega;
-  state.chambers.forEach(({ mass, energy, fuel, autoignition }, i) => {
+  state.chambers.forEach(({ mass, energy, fuel, autoignition, hydrogen }, i) => {
     start[placeOf(i, MASS)] = mass;
     start[placeOf(i, ENERGY)] = energy;
     start[placeOf(i, FUEL)] = fuel;
     start[placeOf(i, PROGRESS)] = autoignition?.progress ?? 0;
+    start[placeOf(i, BURNED)] = hydrogen?.burned ?? 0;
   });
   let now = start;
   const events: EngineEvent[] = [];
   const happen = (what: Happening, angle: number, cylinder: number | null): void => void events.push(Object.freeze({ ...what, angle: foldAngle(angle), cylinder }));
 
-  /** いまの、気筒の中身 */
-  const contentNow = (i: number): ChamberState => ({
-    mass: valueAt(now, placeOf(i, MASS)),
-    energy: valueAt(now, placeOf(i, ENERGY)),
-    fuel: valueAt(now, placeOf(i, FUEL)),
+  /** 気筒の中身。`moment` は、途中の値 */
+  const contentAt = (moment: Moment, i: number): ChamberState => ({
+    mass: valueAt(moment, placeOf(i, MASS)),
+    energy: valueAt(moment, placeOf(i, ENERGY)),
+    fuel: valueAt(moment, placeOf(i, FUEL)),
     fired: fired[i] === true,
     burn: burning[i] ?? null,
-    autoignition: engine.ignitionDelay === null ? null : { progress: valueAt(now, placeOf(i, PROGRESS)), reference: references[i] ?? null, injected: waiting[i] ?? null },
+    autoignition: engine.ignitionDelay === null ? null : { progress: valueAt(moment, placeOf(i, PROGRESS)), reference: references[i] ?? null, injected: waiting[i] ?? null },
+    hydrogen: isHydrogen ? { burned: valueAt(moment, placeOf(i, BURNED)), lit: lit[i] ?? 'none' } : null,
   });
+  const localAngle = (moment: Moment, i: number): number => cylinderAngle(valueAt(moment, ANGLE), engine.chambers[i]!.delay);
+  const pressureNow = (i: number): number => pressureOf(engine.gas, valueAt(now, placeOf(i, ENERGY)), engine.chambers[i]!.shapeAt(localAngle(now, i)).volume);
 
   /** いまの値を、状態の形にする。正転で 720° に着いたら、次のサイクルの 0° とする */
   const stateNow = (): State => {
@@ -318,9 +331,20 @@ export function advance(engine: Engine, state: State, limits: StepLimits = STAND
       omega: valueAt(now, OMEGA) + 0,
       time,
       cycleEnergy,
-      chambers: mapCylinders(engine.chambers, (_, i) => contentNow(i)),
+      chambers: mapCylinders(engine.chambers, (_, i) => contentAt(now, i)),
       controls,
     });
+  };
+
+  let steps = 0;
+  let longest = Infinity;
+  let elapsed = 0;
+  let told = 0; // 前の点までに起きたできごとの数
+  /** いまの値を、途中の 1 点として知らせる */
+  const tell = (): void => {
+    if (visit === undefined) return;
+    visit({ elapsed, state: stateNow() }, events.slice(told));
+    told = events.length;
   };
 
   /** 次の 1 組の間、着火の進みを足し上げる気筒 */
@@ -328,39 +352,72 @@ export function advance(engine: Engine, state: State, limits: StepLimits = STAND
   const gather = (): void => {
     if (engine.ignitionDelay === null) return;
     engine.chambers.forEach((chamber, i) => {
-      gathering[i] = gatheringOf(engine, chamber, cylinderAngle(valueAt(now, ANGLE), chamber.delay), direction, contentNow(i));
+      gathering[i] = gatheringOf(engine, chamber, localAngle(now, i), direction, contentAt(now, i));
+      // 水素が薄くなってやめたら、初めから（AD-43）。やめる直前の点は、もう知らせてある
+      if (!isHydrogen || gathering[i] !== null || valueAt(now, placeOf(i, PROGRESS)) === 0) return;
+      now[placeOf(i, PROGRESS)] = 0;
+      tell();
     });
+  };
+  /** 水素の濃さが、火の付く境目を越えたか。燃えている間と、吸気弁が閉じている間は見ない */
+  const isCrossed = (moment: Moment): boolean =>
+    engine.chambers.some((chamber, i) => {
+      const isGathering = gathering[i] !== null;
+      return mayLight(chamber, localAngle(now, i), direction, contentAt(now, i)) && isRich(engine, contentAt(moment, i), isGathering) !== isGathering;
+    });
+
+  /** 水素のエンジンの吸気弁が閉じた。着火の進みを 0 に戻し、直噴なら噴く（AD-39）。値が一瞬で変わるなら、その直前の点も知らせる。噴いた質量（kg）を返し、噴かなければ null */
+  const closeIntake = (i: number): number | null => {
+    const injection = isDirect && direction > 0 ? directInjection(engine.gas, engine.fuel, contentAt(now, i)) : null;
+    if (injection !== null || valueAt(now, placeOf(i, PROGRESS)) > 0) tell();
+    now[placeOf(i, PROGRESS)] = 0;
+    if (injection === null) return null;
+    const add = (kind: number, amount: number): void => void (now[placeOf(i, kind)] = valueAt(now, placeOf(i, kind)) + amount);
+    for (const kind of [MASS, FUEL]) add(kind, injection.injected);
+    for (const kind of [ENERGY, ENTHALPY]) add(kind, injection.enthalpy);
+    return injection.injected;
   };
 
   const stepPair = createStepPair(rateOf(engine, controls, direction, burning, gathering), count);
-  let steps = 0;
-  let longest = Infinity;
-  let elapsed = 0;
-  let told = 0; // 前の点までに起きたできごとの数
   for (const stop of stopsFrom(engine, controls, valueAt(start, ANGLE), direction)) {
+    /** この停留点に着くまでの間、吸気弁が開いているか */
+    const isOpen = engine.chambers.map(({ intake }, i) => isHydrogen && isOpenToward(intake, localAngle(now, i), direction));
+    if (now === start) {
+      // 弁の開閉の角度ちょうどから、開く側へ動き出した。弁が開くできごとは無いので、ここで、前の吸気の印を消す（2cR-01）
+      engine.chambers.forEach(({ intake }, i) => {
+        if (isOpen[i] === true && !isOpenAt(intake, localAngle(now, i))) lit[i] = 'none';
+      });
+    }
     while (valueAt(now, ANGLE) !== stop.angle) {
       // 前の組の終わりを、そこでのできごとを済ませてから知らせる
-      if (visit !== undefined && steps > 0) {
-        visit({ elapsed, state: stateNow() }, events.slice(told));
-        told = events.length;
-      }
+      if (steps > 0) tell();
       steps += 2;
       if (steps > MAX_STEPS) return failed('step-limit');
       gather();
       const before = now;
-      const reached = stepToward(stepPair, now, stop.angle, direction, Math.min(longest, pairLength(valueAt(now, OMEGA), burning, limits)));
+      const reached = stepToward(stepPair, now, stop.angle, direction, Math.min(longest, pairLength(valueAt(now, OMEGA), burning, limits)), isHydrogen ? isCrossed : null);
       now = reached.moment;
       time += reached.time;
       elapsed += reached.time;
       longest = reached.longest;
       if (!isSound(now, count)) return failed('out-of-range');
-      engine.chambers.forEach(({ delay }, i) => {
+      engine.chambers.forEach((_, i) => {
         const [burn, waited] = [burning[i] ?? null, waiting[i] ?? null];
+        if (lit[i] === 'returning') returned[i] = (returned[i] ?? 0) + valueAt(now, placeOf(i, BACK)) - valueAt(before, placeOf(i, BACK));
         const aged = burn === null ? null : { age: burn.age + reached.time, duration: burn.duration };
         if (waited !== null) waiting[i] = { angle: waited.angle, age: waited.age + reached.time };
-        const angle = cylinderAngle(valueAt(now, ANGLE), delay);
+        const angle = localAngle(now, i);
         const progress = placeOf(i, PROGRESS);
-        if (valueAt(before, progress) < 1 && valueAt(now, progress) >= 1) {
+        const isIgnited = valueAt(before, progress) < 1 && valueAt(now, progress) >= 1;
+        if (isIgnited && isHydrogen) {
+          // 吸気弁が開いている間に、熱い所で付いた。圧縮での火花は、この後も出る（8.3）
+          now[progress] = 1;
+          tell(); // 付く直前の点
+          now[progress] = 0;
+          happen({ kind: 'intake-ignition', hydrogen: volumeShareOf(engine.gas, engine.fuel, contentAt(now, i)) }, angle, i);
+          burning[i] = { age: 0, duration: burnDuration(engine.fuel, Math.abs(valueAt(now, OMEGA))) };
+          lit[i] = 'returning';
+        } else if (isIgnited) {
           // 炎の燃え終わりと同時でも、ノッキングとする（7.3）
           happen(aged === null ? { kind: 'ignition', waited: Object.freeze(waiting[i] ?? null) } : { kind: 'knock', left: leftAfter(aged) }, angle, i);
           now[progress] = 1;
@@ -375,17 +432,25 @@ export function advance(engine: Engine, state: State, limits: StepLimits = STAND
           happen({ kind: 'burn-end' }, angle, i);
         }
       });
+      // 燃え終わって、流れが吸い込みに戻ったら、この後に戻るガスは、火のためではない（AD-45）
+      lit.forEach((each, i) => {
+        if (each === 'returning' && burning[i] === null && isOpen[i] === true && pressureNow(i) <= AMBIENT.pressure) lit[i] = 'settled';
+      });
       if (valueAt(now, OMEGA) === 0) break;
     }
     if (valueAt(now, ANGLE) !== stop.angle) break; // 停留点に着く前に、速さが 0 になった
     const omega = valueAt(now, OMEGA);
     for (const { kind, angle, cylinder } of stop.events) {
       if (kind !== 'spark-angle') {
+        const injected = isHydrogen && kind === 'intake-close' ? closeIntake(cylinder) : null;
         happen({ kind }, angle, cylinder);
+        if (injected !== null) happen({ kind: 'injection', injected }, angle, cylinder);
         if (kind === 'exhaust-open') waiting[cylinder] = null; // 排気弁が開くまでに、火が付かなかった
+        if (isHydrogen && kind === 'intake-open') lit[cylinder] = 'none'; // 新しい吸気の始まり。進みは、閉じたときから 0 のまま
         if (angle !== 180) continue;
         // 次の圧縮で、また点火か噴射ができる（AD-15）
         fired[cylinder] = false;
+        if (isHydrogen) continue; // 吸気弁がまだ開いていれば、熱い所での着火の進みは、続きから足す（2cA-05）
         now[placeOf(cylinder, PROGRESS)] = 0;
         [references[cylinder], waiting[cylinder]] = [null, null];
         continue;
@@ -393,7 +458,7 @@ export function advance(engine: Engine, state: State, limits: StepLimits = STAND
       if (fired[cylinder] === true || burning[cylinder] !== null) continue;
       const [mass, energy, fuel] = [valueAt(now, placeOf(cylinder, MASS)), valueAt(now, placeOf(cylinder, ENERGY)), valueAt(now, placeOf(cylinder, FUEL))];
       if (areDiesel(controls)) {
-        const injected = controls.injection ? injectionFor(engine.fuel, controls.amount, mass, fuel) : 0;
+        const injected = controls.injection ? dieselInjection(engine.fuel, controls.amount, mass, fuel) : 0;
         if (injected === 0) continue; // 噴かなければ、済ませたことにもしない
         fired[cylinder] = true;
         now[placeOf(cylinder, FUEL)] = fuel + injected;
@@ -402,7 +467,7 @@ export function advance(engine: Engine, state: State, limits: StepLimits = STAND
       } else if (controls.spark) {
         fired[cylinder] = true;
         burning[cylinder] = { age: 0, duration: burnDuration(engine.fuel, omega) };
-        if (engine.ignitionDelay !== null) {
+        if (engine.ignitionDelay !== null && !isHydrogen) {
           const pressure = pressureOf(engine.gas, energy, engine.chambers[cylinder]!.shapeAt(angle).volume);
           references[cylinder] = referenceOf(engine.gas, pressure, temperatureOf(engine.gas, { mass, energy, fuel }));
         }
@@ -416,5 +481,5 @@ export function advance(engine: Engine, state: State, limits: StepLimits = STAND
   const next = stateNow();
   visit?.({ elapsed, state: next }, events.slice(told));
   if (next.omega === 0) happen({ kind: !isStopped(engine, next) && direction * gasTorque(engine, next) < 0 ? 'reversed' : 'stopped' }, next.angle, null);
-  return Object.freeze({ type: 'moved', next, events: Object.freeze(events), balance: balanceOf(engine, start, now) });
+  return Object.freeze({ type: 'moved', next, events: Object.freeze(events), balance: balanceOf(engine, start, now), returned: Object.freeze(mapCylinders(engine.chambers, (_, i) => returned[i] ?? null)) });
 }

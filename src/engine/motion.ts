@@ -2,13 +2,13 @@ import { cylinderAngle } from './cylinders';
 import type { Chamber, Engine } from './definition/compile';
 import { areDiesel } from './definition/ranges';
 import type { Controls } from './definition/types';
-import { AMBIENT, gasRates, inSeries, pressureOf, temperatureOf, valveAreaAt } from './gas';
+import { AMBIENT, gasRates, inSeries, pressureOf, propertiesOf, temperatureOf, valveAreaAt } from './gas';
 import { endGasTemperature, type Gathering } from './ignition';
 import { RADIANS_PER_DEGREE } from './units';
 
 /**
  * 1 区間の計算の途中の値（AD-25）。どれも、時間で足し上げていく数。
- * エンジン全体の 3 つの後に、気筒ごとの 8 つが、1 番から順に続く。場所は、下の定数と `placeOf()` で決める。
+ * エンジン全体の 3 つの後に、気筒ごとの 10 個が、1 番から順に続く。場所は、下の定数と `placeOf()` で決める。
  */
 export type Moment = Float64Array;
 
@@ -28,9 +28,13 @@ export const WALL_HEAT = 5;
 export const ENTHALPY = 6;
 /** 着火の進み（PHY-11）。自然着火を計算しなければ、0 のまま */
 export const PROGRESS = 7;
-const EACH = 8;
+/** 燃えた後のガスの質量（PHY-14）。水素だけ。ほかの燃料では 0 のまま */
+export const BURNED = 8;
+/** 吸気弁を通って、吸気側へ戻ったガスの合計（kg）。区間の初めから数える（PHY-15） */
+export const BACK = 9;
+const EACH = 10;
 
-/** 気筒ごとの値の場所。`kind` は、`MASS` から `PROGRESS` まで。 */
+/** 気筒ごとの値の場所。`kind` は、`MASS` から `BACK` まで。 */
 export const placeOf = (cylinder: number, kind: number): number => SHARED + cylinder * EACH + kind;
 export const createMoment = (cylinders: number): Moment => new Float64Array(placeOf(cylinders, 0));
 export const valueAt = (moment: Moment, place: number): number => moment[place] as number;
@@ -56,6 +60,7 @@ export type RateOf = (moment: Moment, after: number, out: Moment) => void;
 export function rateOf(engine: Engine, controls: Controls, direction: Direction, burning: readonly (Burning | null)[], gathering: readonly (Gathering | null)[] = []): RateOf {
   const { inertia, friction, frictionPerSpeed, gas, fuel, ignitionDelay, chambers } = engine;
   const throttle = areDiesel(controls) ? 1 : controls.throttle;
+  const isMixed = fuel.composition !== null;
   return (moment, after, out) => {
     const angle = valueAt(moment, ANGLE);
     const omega = valueAt(moment, OMEGA);
@@ -69,7 +74,7 @@ export function rateOf(engine: Engine, controls: Controls, direction: Direction,
       const shape = chamber.shapeAt(local);
       const burn = burning[i] ?? null;
       const energy = valueAt(moment, at + ENERGY);
-      const content = { mass: valueAt(moment, at + MASS), energy, fuel: valueAt(moment, at + FUEL) };
+      const content = { mass: valueAt(moment, at + MASS), energy, fuel: valueAt(moment, at + FUEL), hydrogen: isMixed ? { burned: valueAt(moment, at + BURNED) } : null };
       const intake = valveAreaAt(chamber.intake, local);
       const rates = gasRates(gas, fuel, content, {
         volume: shape.volume,
@@ -91,9 +96,11 @@ export function rateOf(engine: Engine, controls: Controls, direction: Direction,
       out[at + BURN_HEAT] = rates.burnHeat;
       out[at + WALL_HEAT] = rates.wallHeat;
       out[at + ENTHALPY] = rates.enthalpy;
+      out[at + BURNED] = rates.burned;
+      out[at + BACK] = rates.back;
       const gathered = gathering[i] ?? null;
       out[at + PROGRESS] =
-        gathered === null || ignitionDelay === null ? 0 : 1 / ignitionDelay(pressure, gathered.reference === null ? temperatureOf(gas, content) : endGasTemperature(gas, gathered.reference, pressure));
+        gathered === null || ignitionDelay === null ? 0 : 1 / ignitionDelay(pressure, gathered.reference === null ? temperatureOf(propertiesOf(gas, fuel, content), content) : endGasTemperature(gas, gathered.reference, pressure));
     }
     const forward = direction * omega;
     const resistance = friction + controls.load + frictionPerSpeed * forward;
@@ -157,7 +164,7 @@ export type StepPair = (from: Moment, h: number) => Pair;
  * 前者なら速さは 0 にならず、後者なら速さは一方へ変わり続けるので、
  * 途中で止まったかどうかが、終わりの速さの符号だけで分かる（AD-16）。
  *
- * `error` は、速さと、気筒ごとの質量・ガスのエネルギー・着火の進みの誤差の見積もりのうち、いちばん大きいもの（AD-17）。
+ * `error` は、速さと、気筒ごとの質量・ガスのエネルギー・着火の進みの誤差の見積もりのうち、いちばん大きいもの（AD-17）。水素の成分は、見なくても同じ細かさになる（付録 F.4）。
  * 1 回の刻みで進めた値と比べる。4 次の方法では、刻みを半分にすると誤差が 16 分の 1 になるので、差の 15 分の 1 が残りの誤差になる。
  */
 export function createStepPair(rate: RateOf, cylinders: number): StepPair {

@@ -98,8 +98,19 @@ export interface DieselDefinition extends CommonDefinition {
   readonly intake: ValveDefinition;
   readonly start: StartPoint & DieselControls;
 }
+/** 水素の入れ方。`port` は吸気管への噴射、`direct` は、吸気弁が閉じた瞬間の直噴（AD-39） */
+export type SupplyName = 'port' | 'direct';
+/** 水素の定義。操作は、ガソリンと同じ（DEF-14） */
+export interface HydrogenDefinition extends CommonDefinition {
+  readonly fuel: 'hydrogen';
+  readonly supply: SupplyName;
+  /** 熱い所（排気弁や点火プラグ）の温度（℃）。火が付くかどうかだけに使い、ガスへ伝わる熱は計算しない */
+  readonly hotSpot: number;
+  readonly intake: IntakeDefinition;
+  readonly start: StartPoint & GasolineControls;
+}
 /** 動かせる定義。 */
-export type EngineDefinition = GasolineDefinition | DieselDefinition;
+export type EngineDefinition = GasolineDefinition | DieselDefinition | HydrogenDefinition;
 
 /** 検査で見つかったこと。`error` は書き誤り、`unsupported` は、正しいがまだ動かせないもの（DEF-08）。 */
 export interface Diagnostic {

@@ -113,7 +113,7 @@ describe('長すぎる URL では、直前の記録を省く（SHR-04・06、2aR
     cycle: -999999999, angle, omega: 0, time, cycleEnergy: 1.2345678901234568e-11,
     chambers: mapCylinders(engine.chambers, ({ delay, shapeAt }) => {
       const mass = (2.345678901234567 * shapeAt(cylinderAngle(angle, delay)).volume) / (engine.gas.constant * 314.1592653589793);
-      return { mass, energy: mass * engine.gas.heatAtVolume * 314.1592653589793, fuel: tiny, fired: true, burn: { age: tiny, duration: 0.0001234567890123456 }, autoignition: null };
+      return { mass, energy: mass * engine.gas.heatAtVolume * 314.1592653589793, fuel: tiny, fired: true, burn: { age: tiny, duration: 0.0001234567890123456 }, autoignition: null, hydrogen: null };
     }),
     controls: { throttle: tiny, load: tiny, advance: -tiny, spark: false },
   });
@@ -305,7 +305,7 @@ describe('2 気筒以上の、開いた画面（SHR-03・04）', () => {
         const temperature = pick(50, 20_000);
         const mass = (pick(1, 1e9) * shapeAt(cylinderAngle(angle, delay)).volume) / (engine.gas.constant * temperature);
         const duration = pick(1e-4, 0.1);
-        return { mass, energy: mass * engine.gas.heatAtVolume * temperature, fuel: mass * engine.fuel.share * random(), fired: random() < 0.5, burn: random() < 0.5 ? null : { age: duration * random() * 0.999, duration }, autoignition: null };
+        return { mass, energy: mass * engine.gas.heatAtVolume * temperature, fuel: mass * engine.fuel.share * random(), fired: random() < 0.5, burn: random() < 0.5 ? null : { age: duration * random() * 0.999, duration }, autoignition: null, hydrogen: null };
       });
       const state: State = {
         cycle: Math.round(pick(-1e9, 1e9)), angle, omega: isStill ? 0 : (random() < 0.5 ? -1 : 1) * pick(1e-9, 2000), time: pick(1e-9, 1e6), cycleEnergy: pick(1e-12, 1e6), chambers,

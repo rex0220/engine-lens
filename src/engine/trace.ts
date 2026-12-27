@@ -18,7 +18,7 @@ export interface Trace {
   readonly next: State;
   readonly events: readonly EngineEvent[];
   readonly balance: Balance;
-  /** 区間の初め、約 1° ごと、できごとの起きたところ、一気に燃えた後の圧力の山、終わり */
+  /** 区間の初め、約 1° ごと、できごとの起きたところ、一気に燃えた後の圧力の山、終わり。水素では、値が一瞬で変わる所の直前と直後の、同じ時刻の 2 点も入れる（8.3） */
   readonly points: readonly Point[];
   /** 区間にかかった時間（秒） */
   readonly elapsed: number;
@@ -28,6 +28,8 @@ export interface Trace {
   readonly highestPressures: readonly number[];
   /** 気筒ごとの、一気に燃えたときの圧力。その区間で起きていなければ null */
   readonly surges: readonly (Surge | null)[];
+  /** 気筒ごとの、吸気中に付いた火のために、吸気側へ戻ったガスの質量（kg）。水素でなければ null */
+  readonly returned: readonly (number | null)[];
   /** 台を揺らす力の、上下と横を合わせた大きさの最大（N） */
   readonly strongestShake: number;
   /** いちばん速いときと遅いときの、回転の速さの大きさ（rad/s）。回転の揺れに使う（UI-15） */
@@ -47,6 +49,10 @@ export function trace(engine: Engine, state: State): Trace | null {
   const highestPressures = engine.chambers.map(() => 0);
   /** 気筒ごとの、火が付いた瞬間の圧力と、その後でいちばん高いところ */
   const surges = engine.chambers.map((): { readonly from: number; readonly peak: { readonly pressure: number; readonly point: Point } | null } | null => null);
+  const isHydrogen = engine.definition.fuel === 'hydrogen';
+  /** 水素の、吸気中の着火か直噴の後で、いちばん圧力の高いところ。次の着火までで区切る */
+  const rises: { from: number; peak: { readonly pressure: number; readonly point: Point } | null }[] = [];
+  const progressOf = (point: Point): number => point.state.chambers[0].autoignition?.progress ?? 0;
   let strongestShake = 0;
   let fastest = 0;
   let slowest = Infinity;
@@ -54,6 +60,7 @@ export function trace(engine: Engine, state: State): Trace | null {
   const visit: Visit = (point, news) => {
     const { angle, omega, chambers } = point.state;
     const { vertical, horizontal } = shake(engine, point.state);
+    const previous = latest;
     elapsed = point.elapsed;
     latest = Object.freeze(point);
     chambers.forEach(({ energy }, i) => {
@@ -63,21 +70,29 @@ export function trace(engine: Engine, state: State): Trace | null {
       const surge = surges[i] ?? null;
       if (surge !== null && pressure > (surge.peak?.pressure ?? 0)) surges[i] = { from: surge.from, peak: { pressure, point } };
       if (news.some((event) => event.cylinder === i && (event.kind === 'knock' || (event.kind === 'ignition' && event.waited === null)))) surges[i] = { from: pressure, peak: null };
+      if (!isHydrogen) return;
+      const rise = rises.at(-1);
+      if (rise !== undefined && pressure > (rise.peak?.pressure ?? rise.from)) rise.peak = { pressure, point };
+      if (news.some(({ kind }) => kind === 'intake-ignition' || kind === 'injection')) rises.push({ from: pressure, peak: null });
     });
     strongestShake = Math.max(strongestShake, Math.hypot(vertical, horizontal));
     fastest = Math.max(fastest, Math.abs(omega));
     slowest = Math.min(slowest, Math.abs(omega));
+    // 着火の進みが 0 から動き出す前の点と、値が一瞬で変わる所の直前と直後の点は、間引かない（2cR-03）
+    const isInstant = isHydrogen && points.length > 0 && point !== previous && point.elapsed === previous.elapsed;
+    const isStarting = isHydrogen && progressOf(previous) === 0 && progressOf(point) > 0;
+    if ((isInstant || isStarting) && points.at(-1) !== previous) points.push(previous);
     const last = points.at(-1);
-    if (last === undefined || news.length > 0 || travelled(last.state, point.state) >= SPACING) points.push(latest);
+    if (isInstant || last === undefined || news.length > 0 || travelled(last.state, point.state) >= SPACING) points.push(latest);
   };
 
   visit(latest, []);
   const result = advance(engine, state, undefined, visit);
   if (result.type !== 'moved') return null;
-  const { next, events, balance } = result;
+  const { next, events, balance, returned } = result;
   if (points.at(-1) !== latest) points.push(latest);
-  // 一気に燃えた後の圧力の山は、1° より細いことがあるので、間引いていたら戻す（7.5）
-  for (const surge of surges) {
+  // 一気に燃えた後と、水素に火が付いた後の圧力の山は、1° より細いことがあるので、間引いていたら戻す（7.5・8.3）
+  for (const surge of [...surges, ...rises]) {
     if (surge === null || surge.peak === null || surge.peak.pressure <= surge.from || points.includes(surge.peak.point)) continue;
     const { point } = surge.peak;
     points.splice(points.findIndex((each) => each.elapsed > point.elapsed), 0, point);
@@ -91,6 +106,7 @@ export function trace(engine: Engine, state: State): Trace | null {
     highestPressure: Math.max(...highestPressures),
     highestPressures: Object.freeze(highestPressures),
     surges: Object.freeze(surges.map((surge) => surge && Object.freeze({ from: surge.from, highest: surge.peak?.pressure ?? surge.from }))),
+    returned,
     strongestShake,
     fastest,
     slowest,

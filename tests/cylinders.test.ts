@@ -400,7 +400,7 @@ describe('途中の値（UI-05・UI-15、AD-20）', () => {
     for (const from of statesOf(target, 60).slice(12, 60)) {
       const traced = trace(target, from)!;
       const { type: _, ...plain } = move(target, from);
-      expect({ next: traced.next, events: traced.events, balance: traced.balance }).toEqual(plain);
+      expect({ next: traced.next, events: traced.events, balance: traced.balance, returned: traced.returned }).toEqual(plain);
       const all = [from];
       advanceWith(target, from, undefined, ({ state }) => all.push(state));
       const pressures = (states: readonly State[]) => states.flatMap((state) => state.chambers.map((__, i) => inspect(target, state, i).pressure));

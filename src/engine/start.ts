@@ -1,6 +1,8 @@
 import { mapCylinders, type PerCylinder } from './cylinders';
 import type { Chamber, Engine } from './definition/compile';
-import { AMBIENT, RESIDUAL_TEMPERATURE } from './gas';
+import { AMBIENT, propertiesOf, RESIDUAL_TEMPERATURE } from './gas';
+import { isOpenToward } from './ignition';
+import { directInjection } from './injection';
 import { advance } from './section';
 import { type ChamberState, freezeState, kineticEnergy, type State } from './state';
 import { CYCLE, RADIANS_PER_SECOND_PER_RPM } from './units';
@@ -8,11 +10,21 @@ import { CYCLE, RADIANS_PER_SECOND_PER_RPM } from './units';
 /** 1 気筒だけを、ほとんど同じ速さで回すための、ごく重いはずみ車（kg·m²） */
 const HEAVY = 1e9;
 
-/** 大気圧のガスで満たした作動室。`fuelShare` は、燃料の質量の割合 */
-function filled({ gas, ignitionDelay }: Engine, { shapeAt }: Chamber, angle: number, temperature: number, fuelShare: number): ChamberState {
-  const mass = (AMBIENT.pressure * shapeAt(angle).volume) / (gas.constant * temperature);
+/** 大気圧のガスで満たした作動室。`fuelShare` と `burnedShare` は、燃料と、燃えた後のガスの、質量の割合 */
+function filled({ gas, fuel, ignitionDelay }: Engine, { shapeAt }: Chamber, angle: number, temperature: number, fuelShare: number, burnedShare: number): ChamberState {
+  const { constant, heatAtVolume } = propertiesOf(gas, fuel, { mass: 1, fuel: fuelShare, hydrogen: { burned: burnedShare } });
+  const mass = (AMBIENT.pressure * shapeAt(angle).volume) / (constant * temperature);
   const autoignition = ignitionDelay === null ? null : { progress: 0, reference: null, injected: null };
-  return { mass, energy: mass * gas.heatAtVolume * temperature, fuel: mass * fuelShare, fired: false, burn: null, autoignition };
+  const hydrogen = fuel.composition === null ? null : { burned: mass * burnedShare, lit: 'none' as const };
+  return { mass, energy: mass * heatAtVolume * temperature, fuel: mass * fuelShare, fired: false, burn: null, autoignition, hydrogen };
+}
+/** キックで始めるときの、吸い込んだばかりのガス。直噴で、吸気弁がもう閉じていれば、噴いた後にする（DEF-14、2cA-02） */
+function fresh(engine: Engine, chamber: Chamber, angle: number): ChamberState {
+  const { gas, fuel, definition } = engine;
+  const content = filled(engine, chamber, angle, AMBIENT.temperature, fuel.share, 0);
+  if (definition.fuel !== 'hydrogen' || definition.supply !== 'direct' || isOpenToward(chamber.intake, angle, 1)) return content;
+  const { injected, enthalpy } = directInjection(gas, fuel, content) ?? { injected: 0, enthalpy: 0 };
+  return { ...content, mass: content.mass + injected, energy: content.energy + enthalpy, fuel: content.fuel + injected };
 }
 
 /**
@@ -35,9 +47,8 @@ function start(engine: Engine): State | null {
   const isRunning = from === 'running';
   const angle = isRunning ? 0 : 180;
   const omega = rpm * RADIANS_PER_SECOND_PER_RPM;
-  const first = isRunning
-    ? filled(engine, engine.chambers[0], angle, RESIDUAL_TEMPERATURE, 0)
-    : filled(engine, engine.chambers[0], angle, AMBIENT.temperature, engine.fuel.share);
+  const [chamber] = engine.chambers;
+  const first = isRunning ? filled(engine, chamber, angle, RESIDUAL_TEMPERATURE, 0, 1) : fresh(engine, chamber, angle);
   const state: State = {
     cycle: 0,
     angle,

@@ -9,6 +9,7 @@ import type {
   EngineDefinition,
   FuelName,
   StartDefinition,
+  SupplyName,
   ValveDefinition,
 } from './types';
 
@@ -58,6 +59,8 @@ const START_RPM = between(100, 6000);
 const OCTANE = between(80, 100);
 /** 壁の温度（℃） */
 const WALL = between(0, 250);
+/** 熱い所の温度（℃）（AD-42） */
+const HOT_SPOT = between(200, 900);
 /** 画面で組み替えられる数の範囲（設計書 5.11）。往復する部品の質量は、全気筒の合計（6.4）。 */
 export const RANGES = Object.freeze({
   inertia: CRANKSHAFT.inertia,
@@ -81,14 +84,17 @@ const isWithin = (value: number, base: number, { min, max }: { readonly min: num
   value >= base * min * (1 - ROUNDING) && value <= base * max * (1 + ROUNDING);
 
 const FUELS: readonly FuelName[] = ['gasoline', 'diesel', 'hydrogen'];
+const SUPPLIES: readonly SupplyName[] = ['port', 'direct'];
 const STARTS: readonly StartDefinition['from'][] = ['running', 'kick'];
 const MAX_CYLINDERS = 6;
 /** 動かせる並び。気筒ごとの遅れを、1 番から順に書いたもの（DEF-09） */
 const DELAYS: readonly (readonly number[])[] = [[0], [0, 360], [0, 180], [0, 540, 180, 360], [0, 480, 240, 600, 120, 360]];
 
-/** 燃料によって、書けないことのある項目と、書ける燃料（DEF-12・13） */
+/** 燃料によって、書けないことのある項目と、書ける燃料（DEF-12〜14） */
 const OWNERS: ReadonlyMap<string, string> = new Map([
-  ...['octane', 'intake.throttleArea', 'start.throttle', 'start.spark'].map((where) => [where, 'ガソリン'] as const),
+  ['octane', 'ガソリン'],
+  ...['intake.throttleArea', 'start.throttle', 'start.spark'].map((where) => [where, 'ガソリンと水素'] as const),
+  ...['supply', 'hotSpot'].map((where) => [where, '水素'] as const),
   ...['wallTemperature', 'start.amount', 'start.injection'].map((where) => [where, '軽油'] as const),
 ]);
 
@@ -96,11 +102,8 @@ const isFields = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const keysOf = <T extends object>(ranges: T): (keyof T & string)[] => Object.keys(ranges) as (keyof T & string)[];
 
-/** 検査を通った定義。水素は、まだ動かせないので `EngineDefinition` に入れていない */
-type Checked = EngineDefinition | (Omit<EngineDefinition, 'fuel'> & { readonly fuel: 'hydrogen' });
-
-/** 形と値は正しいが、まだ動かせないところ（DEF-08・DEF-09・DEF-11〜13、設計書 6.3・7.3）。 */
-function unsupportedIn({ balancer, cylinders, start, ...definition }: Checked): readonly Diagnostic[] {
+/** 形と値は正しいが、まだ動かせないところ（DEF-08・DEF-09・DEF-11〜14、設計書 6.3・7.3・8.3）。 */
+function unsupportedIn({ balancer, cylinders, start, ...definition }: EngineDefinition): readonly Diagnostic[] {
   const found: Diagnostic[] = [];
   const report = (where: string, message: string): void => void found.push({ kind: 'unsupported', where, message });
   if (!DELAYS.some((delays) => delays.length === cylinders.length && delays.every((delay, i) => delay === cylinders[i]?.delay))) {
@@ -114,7 +117,7 @@ function unsupportedIn({ balancer, cylinders, start, ...definition }: Checked): 
   if (cylinders.length > 1 && balancer.shaft !== 0) report('balancer.shaft', '気筒が 2 つ以上のエンジンには、まだバランサー軸を付けられません。');
   if (cylinders.length > 1 && 'octane' in definition) report('octane', '気筒が 2 つ以上のエンジンでは、まだノッキングを計算できません。');
   if (cylinders.length > 1 && definition.fuel === 'diesel') report('fuel', '気筒が 2 つ以上のエンジンには、まだ軽油を使えません。');
-  if (definition.fuel === 'hydrogen') report('fuel', '水素は、まだ使えません。');
+  if (cylinders.length > 1 && definition.fuel === 'hydrogen') report('fuel', '気筒が 2 つ以上のエンジンには、まだ水素を使えません。');
   return found;
 }
 
@@ -187,11 +190,14 @@ export function parseEngine(input: unknown): ParseResult {
   const top: Fields = input;
   // 燃料が決まらなければ、ガソリンの形とみなして、ほかの誤りも知らせる
   const isDiesel = top.fuel === 'diesel';
+  const isHydrogen = top.fuel === 'hydrogen';
+  /** その燃料では、必ず書く項目 */
+  const own = isDiesel ? ['wallTemperature'] : isHydrogen ? ['supply', 'hotSpot'] : [];
   checkFields(
     top,
     '',
-    ['format', 'version', 'name', 'crankshaft', 'balancer', 'cylinders', 'intake', 'exhaust', 'fuel', 'start', ...(isDiesel ? ['wallTemperature'] : [])],
-    isDiesel || top.fuel === 'hydrogen' ? [] : ['octane'],
+    ['format', 'version', 'name', 'crankshaft', 'balancer', 'cylinders', 'intake', 'exhaust', 'fuel', 'start', ...own],
+    isDiesel || isHydrogen ? [] : ['octane'],
   );
   const name = read(top, '', 'name', isText(100), '1〜100 文字の文字列');
   const crankshaft = readNumbers(section('crankshaft', keysOf(CRANKSHAFT)), 'crankshaft', CRANKSHAFT);
@@ -201,8 +207,10 @@ export function parseEngine(input: unknown): ParseResult {
   const exhaust = readNumbers(section('exhaust', keysOf(EXHAUST)), 'exhaust', EXHAUST);
   const fuel = read(top, '', 'fuel', (v): v is FuelName => FUELS.some((known) => known === v), `${FUELS.map((known) => `"${known}"`).join('・')} のどれか`);
 
-  const octane = isDiesel ? undefined : readNumber(top, '', 'octane', OCTANE);
+  const octane = isDiesel || isHydrogen ? undefined : readNumber(top, '', 'octane', OCTANE);
   const wallTemperature = isDiesel ? readNumber(top, '', 'wallTemperature', WALL) : undefined;
+  const supply = isHydrogen ? read(top, '', 'supply', (v): v is SupplyName => SUPPLIES.some((known) => known === v), '"port" か "direct" ') : undefined;
+  const hotSpot = isHydrogen ? readNumber(top, '', 'hotSpot', HOT_SPOT) : undefined;
 
   const { ranges: controlRanges, toggle } = isDiesel ? DIESEL_CONTROLS : GASOLINE_CONTROLS;
   const startFields = section('start', ['from', 'rpm', ...Object.keys(controlRanges), toggle]);
@@ -258,10 +266,11 @@ export function parseEngine(input: unknown): ParseResult {
     name, crankshaft, balancer, cylinders, intake, exhaust, fuel,
     ...(octane === undefined ? {} : { octane }), // 書いていなければ、項目も作らない。公開した定義の形を変えないため（SHR-05）
     ...(wallTemperature === undefined ? {} : { wallTemperature }),
+    ...(isHydrogen ? { supply, hotSpot } : {}),
     start,
-  } as unknown as Checked;
+  } as unknown as EngineDefinition;
   const unsupported = unsupportedIn(definition);
-  if (unsupported.length > 0 || definition.fuel === 'hydrogen') return failed(unsupported);
+  if (unsupported.length > 0) return failed(unsupported);
   const engine = compileEngine(definition);
   // 値がどれも範囲の中でも、組み合わせが極端だと、2 番から後の気筒を初めの角度まで回せない（2aC-01）
   if (firstState(engine) === null) return failed([{ kind: 'unsupported', where: 'cylinders', message: 'この値の組み合わせでは、2 番から後の気筒の、初めの状態を計算できません。' }]);

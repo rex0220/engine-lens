@@ -204,7 +204,7 @@ describe('検査を通る状態からは、壊れずに計算を続けられる�
           omega: isStill ? 0 : (random() < 0.5 ? -1 : 1) * pick(1e-12, MAX_OMEGA),
           time: pick(1e-9, 1e6),
           cycleEnergy: pick(1e-12, kineticEnergy(engine, 0, MAX_OMEGA)),
-          chambers: [{ mass, energy: mass * engine.gas.heatAtVolume * temperature, fuel: mass * engine.fuel.share * [0, 1, random()][Math.floor(random() * 3)]!, fired: random() < 0.5, burn: random() < 0.5 ? null : { age: duration * random() * 0.999, duration }, autoignition: null }],
+          chambers: [{ mass, energy: mass * engine.gas.heatAtVolume * temperature, fuel: mass * engine.fuel.share * [0, 1, random()][Math.floor(random() * 3)]!, fired: random() < 0.5, burn: random() < 0.5 ? null : { age: duration * random() * 0.999, duration }, autoignition: null, hydrogen: null }],
           controls: { throttle: pick(0, 1), load: random() < 0.4 ? 0 : pick(0.1, 1000), advance: pick(-20, 60), spark: random() < 0.9 },
         });
         if (state === null) continue; // 圧力と温度が、丸めで境目を外れたもの

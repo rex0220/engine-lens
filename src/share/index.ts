@@ -81,7 +81,7 @@ function readContent(texts: Readonly<Partial<Record<ContentKey, string>>>): Cham
   const content: Read<Pick<ChamberState, 'mass' | 'energy' | 'fuel' | 'fired'>> = { mass: readNumber(mass), energy: readNumber(energy), fuel: readNumber(fuel), fired: readBoolean(fired) };
   const burn = readTogether({ age, duration });
   const autoignition = progress === undefined ? null : readAutoignition(progress, texts);
-  return isRead(content) && burn !== undefined && autoignition !== undefined ? { ...content, burn, autoignition } : null;
+  return isRead(content) && burn !== undefined && autoignition !== undefined ? { ...content, burn, autoignition, hydrogen: null } : null; // 水素の状態は、まだ URL に書けない（8.10 の 4）
 }
 /** `writeState()` の書いたものを読む。値の数が、その実験の気筒の数と燃料に合わなければ null。ありうる状態かどうかは調べない。 */
 function readState(text: string, engine: Engine): State | null {

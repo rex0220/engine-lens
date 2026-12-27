@@ -168,9 +168,13 @@ describe('気筒の一覧と「未対応」（DEF-04・DEF-08）', () => {
     json.cylinders.push({ ...json.cylinders[0], id: '2', delay: 360, ...changes });
   };
 
-  it('水素は「未対応」。ほかの「未対応」と、まとめて知らせる', () => {
-    expect(broken(put('fuel', 'hydrogen'))).toEqual(['unsupported fuel']);
-    expect(broken((json) => (second({ delay: 90 })(json), (json.fuel = 'hydrogen')))).toEqual(['unsupported cylinders', 'unsupported fuel']);
+  it('水素は 1 気筒だけ。2 気筒以上は、ほかの「未対応」と、まとめて知らせる（DEF-14）', () => {
+    const put2 = (changes: Json) => (json: Json): void => {
+      second(changes)(json);
+      Object.assign(json, { fuel: 'hydrogen', supply: 'port', hotSpot: 400 });
+    };
+    expect(broken(put2({}))).toEqual(['unsupported fuel']);
+    expect(broken(put2({ delay: 90 }))).toEqual(['unsupported cylinders', 'unsupported fuel']);
   });
 
   it('書き誤りがあれば、「未対応」は知らせない', () => {
@@ -299,11 +303,15 @@ describe('オクタン価と軽油（DEF-12・DEF-13、設計書 7.3）', () => 
     for (const [path, value] of Object.entries(onlyGasoline)) {
       const json = diesel(put(path, value));
       expect(problems(json)).toEqual([`error ${path}`]);
-      expect(reasons(json)[path]).toBe('ガソリンの定義だけに書ける項目です。');
+      expect(reasons(json)[path]).toBe(path === 'octane' ? 'ガソリンの定義だけに書ける項目です。' : 'ガソリンと水素の定義だけに書ける項目です。');
+    }
+    for (const [path, value] of [['supply', 'port'], ['hotSpot', 400]] as const) {
+      for (const json of [knocking(put(path, value)), diesel(put(path, value))]) expect(reasons(json)[path]).toBe('水素の定義だけに書ける項目です。');
     }
     expect(reasons(knocking(put('start.color', 1)))['start.color']).toBe('知らない項目です。');
     // 燃料の名前だけを替えたときは、替えた後の燃料にそろえて知らせる
     expect(broken(put('fuel', 'diesel')).sort()).toEqual(['intake.throttleArea', 'start.amount', 'start.injection', 'start.spark', 'start.throttle', 'wallTemperature'].map((where) => `error ${where}`));
+    expect(broken(put('fuel', 'hydrogen')).sort()).toEqual(['error hotSpot', 'error supply']);
   });
 
   it('気筒が 2 つ以上なら、オクタン価も軽油も「未対応」', () => {

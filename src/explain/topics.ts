@@ -38,7 +38,7 @@ export type Change = { readonly [K in ControlKey]: { readonly key: K; readonly f
 export type Relation = 'far-above' | 'above' | 'even' | 'below' | 'against' | 'none';
 
 /** 上死点・下死点と、弁の開閉 */
-export type Passing = Exclude<EventKind, 'spark' | 'burn-end' | 'injection' | 'ignition' | 'knock' | 'reversed' | 'stopped'>;
+export type Passing = Exclude<EventKind, 'spark' | 'burn-end' | 'injection' | 'ignition' | 'knock' | 'intake-ignition' | 'reversed' | 'stopped'>;
 /** `Run` の間も書く、大きなできごと。early は、火花より前の自然着火。unlit は、噴いた軽油に火が付かずに終わったことで、角度は噴いた所 */
 export type Milestone = 'spark' | 'injection' | 'ignition' | 'early' | 'knock' | 'unlit' | 'reversed' | 'stopped';
 

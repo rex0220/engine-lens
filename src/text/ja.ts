@@ -317,6 +317,7 @@ export const ja = {
       injection: '軽油の噴射',
       ignition: '自然着火',
       knock: 'ノッキング',
+      'intake-ignition': '吸気中の着火',
       reversed: '逆転',
       stopped: '停止',
     } satisfies Record<EventKind, string>,

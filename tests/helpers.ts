@@ -57,6 +57,22 @@ export const coldDiesel = (change: (json: Json) => void = () => {}): Json =>
     change(json);
   });
 
+/** 水素のアイドルの値（設計書 8.4 の `hydrogen-idle-1`）。吸気管への噴射で、熱い所は 400 ℃ */
+export const hydrogen = (change: (json: Json) => void = () => {}): Json =>
+  changed('idle-1', (json) => {
+    Object.assign(json, { fuel: 'hydrogen', supply: 'port', hotSpot: 400 });
+    Object.assign(json.start, { rpm: 1000, throttle: 0.124, load: 0, advance: 5 });
+    change(json);
+  });
+/** バックファイアの実験の値（`backfire-1`）。熱い所は 600 ℃ */
+export const backfire = (change: (json: Json) => void = () => {}): Json =>
+  hydrogen((json) => {
+    json.hotSpot = 600;
+    json.crankshaft.inertia = 0.2;
+    Object.assign(json.start, { rpm: 1500, throttle: 1, load: 12 });
+    change(json);
+  });
+
 /** 2 気筒以上の並び */
 export const MULTI = LAYOUT_IDS.filter((name) => name !== '1');
 
@@ -162,6 +178,7 @@ const PLACES = {
   mass: motion.placeOf(0, motion.MASS), energy: motion.placeOf(0, motion.ENERGY), fuel: motion.placeOf(0, motion.FUEL),
   gasWork: motion.placeOf(0, motion.GAS_WORK), burnHeat: motion.placeOf(0, motion.BURN_HEAT), wallHeat: motion.placeOf(0, motion.WALL_HEAT),
   enthalpy: motion.placeOf(0, motion.ENTHALPY), progress: motion.placeOf(0, motion.PROGRESS),
+  burned: motion.placeOf(0, motion.BURNED), back: motion.placeOf(0, motion.BACK),
 } as const;
 export type Moment = Readonly<Record<keyof typeof PLACES, number>>;
 export type RateOf = (moment: Moment, after: number) => Moment;
@@ -173,7 +190,7 @@ function writeMoment(moment: Moment, out = motion.createMoment(1)): motion.Momen
 const written = (rate: RateOf): motion.RateOf => (moment, after, out) => void writeMoment(rate(readMoment(moment), after), out);
 
 export const ZERO: Moment = {
-  angle: 0, omega: 0, mass: 0, energy: 0, fuel: 0, gasWork: 0, resistanceWork: 0, burnHeat: 0, wallHeat: 0, enthalpy: 0, progress: 0,
+  angle: 0, omega: 0, mass: 0, energy: 0, fuel: 0, gasWork: 0, resistanceWork: 0, burnHeat: 0, wallHeat: 0, enthalpy: 0, progress: 0, burned: 0, back: 0,
 };
 /** エンジンの式で、1 気筒の値の変わる速さを求める。 */
 export const rateOf = (engine: Engine, controls: Controls, direction: motion.Direction, burn: ChamberState['burn']): RateOf => (moment, after) => {
@@ -279,6 +296,18 @@ export function randomIgnition(random: () => number, fuel: 'gasoline' | 'diesel'
   const { throttle: amount, spark: injection, ...start } = json.start;
   return { ...json, fuel, wallTemperature: pick(0, 250), start: { ...start, amount, injection } };
 }
+
+/** 範囲の中の、でたらめな水素の定義。熱い所で火が付きやすい値を多めにする。 */
+export function randomHydrogen(random: () => number): Json {
+  const pick = picker(random);
+  const json = randomDefinition(random);
+  if (random() < 0.6) json.crankshaft.inertia = pick(0.05, 1);
+  if (random() < 0.6) Object.assign(json.start, { load: pick(0, 20), rpm: pick(200, 3000) });
+  json.start.spark = random() < 0.7;
+  return { ...json, fuel: 'hydrogen', supply: random() < 0.5 ? 'port' : 'direct', hotSpot: random() < 0.7 ? pick(500, 900) : pick(200, 900) };
+}
+/** 回転数がほとんど変わらないように、はずみ車をごく重くしたエンジン */
+export const held = (json: Json): Engine => ({ ...engineOf(json), inertia: 1e9 });
 
 /** 終わりまで動かし、最初の反転と、その後を調べる（設計書 3.8）。 */
 export function outcome(engine: Engine) {

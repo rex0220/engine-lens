@@ -1,6 +1,6 @@
 import { cylinderAngle } from './cylinders';
 import type { Engine } from './definition/compile';
-import { isBurning, pressureOf, temperatureOf } from './gas';
+import { airOf, isBurning, pressureOf, propertiesOf, temperatureOf, volumeShareOf } from './gas';
 import { endGasTemperature, gatheringOf } from './ignition';
 import { cylinderOf, cylinderTorque, gasTorque, isStopped, kineticEnergy, type State } from './state';
 import { RADIANS_PER_SECOND_PER_RPM } from './units';
@@ -16,7 +16,7 @@ export const strokeAt = (angle: number): Stroke => STROKES[Math.floor(angle / 18
  */
 export const strokeBetween = (start: number, end: number): Stroke => strokeAt(Math.min(start, end));
 
-/** 状態から読み取った値。SI 単位で、回転数だけ rpm。行程・圧力・温度・容積・燃えているか・自然着火は、選んだ気筒のもの。 */
+/** 状態から読み取った値。SI 単位で、回転数だけ rpm。行程・圧力・温度・容積・燃えているか・自然着火・水素は、選んだ気筒のもの。 */
 export interface Reading {
   readonly stroke: Stroke;
   readonly pressure: number;
@@ -39,7 +39,7 @@ export interface Reading {
   readonly stopped: boolean;
   /** 燃えているか。点火しても、燃える燃料がほとんど無ければ偽 */
   readonly burning: boolean;
-  /** 自然着火の途中のようす（PHY-11）。計算しない定義なら null */
+  /** 自然着火の途中のようす（PHY-11）。水素では、熱い所での着火のようす（PHY-15）。計算しない定義なら null */
   readonly autoignition: {
     /** 着火の進み。0〜1 */
     readonly progress: number;
@@ -47,6 +47,13 @@ export interface Reading {
     readonly delay: number | null;
     /** 炎がまだ届いていない混合気の温度（K）。炎が広がっている間だけ */
     readonly endGas: number | null;
+  } | null;
+  /** 作動室の水素（PHY-14）。水素でない定義なら null */
+  readonly hydrogen: {
+    /** 水素が、作動室のガスの体積に占める割合。0〜1 */
+    readonly share: number;
+    /** 空気の質量（kg）。燃えた後のガスは含めない */
+    readonly air: number;
   } | null;
 }
 
@@ -62,7 +69,7 @@ export function inspect(engine: Engine, state: State, cylinder = 0): Reading {
   // 止まっている間は、抵抗がガスのトルクをちょうど打ち消す
   const direction = Math.sign(omega !== 0 ? omega : gas);
   const resistance = stopped ? -gas : -direction * (engine.friction + controls.load + engine.frictionPerSpeed * Math.abs(omega));
-  const [pressure, temperature] = [pressureOf(engine.gas, content.energy, volume), temperatureOf(engine.gas, content)];
+  const [pressure, temperature] = [pressureOf(engine.gas, content.energy, volume), temperatureOf(propertiesOf(engine.gas, engine.fuel, content), content)];
   const { ignitionDelay } = engine;
   const autoignitionNow = (): Reading['autoignition'] => {
     if (content.autoignition === null || ignitionDelay === null) return null;
@@ -88,5 +95,6 @@ export function inspect(engine: Engine, state: State, cylinder = 0): Reading {
     stopped,
     burning: isBurning(engine.fuel, content, content.burn),
     autoignition: autoignitionNow(),
+    hydrogen: content.hydrogen === null ? null : Object.freeze({ share: volumeShareOf(engine.gas, engine.fuel, content), air: airOf(content) }),
   });
 }

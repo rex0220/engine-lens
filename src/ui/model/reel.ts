@@ -77,6 +77,7 @@ function between(from: Point, to: Point, elapsed: number): State {
       fired: before.fired,
       burn: before.burn === null ? null : { age: before.burn.age + since, duration: before.burn.duration },
       autoignition: before.autoignition === null || after.autoignition === null ? null : ignitionBetween(before.autoignition, after.autoignition.progress, share, since),
+      hydrogen: before.hydrogen === null || after.hydrogen === null ? null : { burned: mix(before.hydrogen.burned, after.hydrogen.burned, share), lit: before.hydrogen.lit },
     };
   });
   return { ...a, cycle, angle, omega: mix(a.omega, b.omega, share), time: a.time + since, chambers };

@@ -41,8 +41,8 @@ describe('1 区間の途中の値（UI-05、AD-20）', () => {
     const found = traces(engine, 300);
     expect(found.length).toBeGreaterThan(20);
     for (const { from, traced } of found) {
-      const { next, events, balance, points, elapsed } = traced;
-      expect(JSON.stringify({ type: 'moved', next, events, balance })).toBe(JSON.stringify(advance(engine, from)));
+      const { next, events, balance, returned, points, elapsed } = traced;
+      expect(JSON.stringify({ type: 'moved', next, events, balance, returned })).toBe(JSON.stringify(advance(engine, from)));
       expect(points[0]).toEqual({ elapsed: 0, state: from });
       expect(points.at(-1)).toEqual({ elapsed, state: next });
       expect(points.at(-1)?.state).toBe(next);

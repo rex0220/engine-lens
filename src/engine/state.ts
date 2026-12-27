@@ -11,14 +11,25 @@ export interface Injected {
   /** 噴いてからの時間（秒） */
   readonly age: number;
 }
-/** 自然着火の途中のようす（設計書 7.3）。 */
+/** 自然着火の途中のようす（設計書 7.3）。水素では、熱い所での着火のようす（設計書 8.3）で、`progress` だけを使う。 */
 export interface Autoignition {
-  /** 着火の進み。0〜1 で、1 に届くと火が付く。気筒の角度で 180° を通ると 0 に戻る */
+  /** 着火の進み。0〜1 で、1 に届くと火が付く。気筒の角度で 180° を通ると 0 に戻る。水素では、火が付いたとき、薄くなったとき、吸気弁の開閉で 0 に戻る */
   readonly progress: number;
   /** ガソリンの炎が広がっている間だけ、まだ燃えていない混合気を、断熱で大気圧に戻したときの温度（K） */
   readonly reference: number | null;
   /** 軽油が火を待っている間だけ */
   readonly injected: Injected | null;
+}
+/**
+ * この回の吸気で、熱い所で火が付いたか（AD-45）。`none` は付いていない。
+ * `returning` は、付いて、そのための逆流が続いているかもしれない。`settled` は、付いたが、燃え終わって、流れが吸い込みに戻った。
+ */
+export type Lit = 'none' | 'returning' | 'settled';
+/** 水素のエンジンだけの値（設計書 8.3）。 */
+export interface Hydrogen {
+  /** 燃えた後のガスの質量（kg） */
+  readonly burned: number;
+  readonly lit: Lit;
 }
 export interface ChamberState extends Gas {
   /** この圧縮で、点火か噴射を済ませたか。自然に火が付いたときも真。気筒の角度で 180° を通ると偽に戻る（AD-15） */
@@ -27,6 +38,8 @@ export interface ChamberState extends Gas {
   readonly burn: { readonly age: number; readonly duration: number } | null;
   /** 自然着火を計算しない定義なら null（SHR-05） */
   readonly autoignition: Autoignition | null;
+  /** 水素でない定義なら null（SHR-05） */
+  readonly hydrogen: Hydrogen | null;
 }
 
 /** エンジンの状態。圧力・温度・トルク・行程・止まっているかどうかは、ここから求める（設計書 3.4）。 */
@@ -53,6 +66,7 @@ export function freezeState(state: State): State {
       if (chamber.autoignition.injected !== null) Object.freeze(chamber.autoignition.injected);
       Object.freeze(chamber.autoignition);
     }
+    if (chamber.hydrogen !== null) Object.freeze(chamber.hydrogen);
     Object.freeze(chamber);
   }
   Object.freeze(state.chambers);

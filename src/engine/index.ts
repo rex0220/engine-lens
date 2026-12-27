@@ -1,13 +1,13 @@
-// エンジンの公開 API（docs/architecture.md 3.7・5.3・6.3・7.3）。
+// エンジンの公開 API（docs/architecture.md 3.7・5.3・6.3・7.3・8.3）。
 //
 // 純粋な TypeScript だけを置く。React・DOM・ブラウザーの API・時計・乱数を使わない（要件 ENG-01・ENG-02）。
 export type * from './definition/types';
 export { FORMAT, parseEngine, type ParseResult, RANGES, VERSION } from './definition/parse';
 export type { Span } from './definition/ranges';
-export { type Chamber, type Engine, isDiesel } from './definition/compile';
+export { type Chamber, type Engine, isDiesel, isHydrogen } from './definition/compile';
 export { crankAngle, cylinderAngle, mapCylinders, type PerCylinder } from './cylinders';
 export { AMBIENT, valveAreaAt } from './gas';
-export { type Autoignition, type ChamberState, type ControlChanges, type ControlKey, controlOf, type Injected, isIgnitionOn, type State, withControls } from './state';
+export { type Autoignition, type ChamberState, type ControlChanges, type ControlKey, controlOf, type Hydrogen, type Injected, isIgnitionOn, type Lit, type State, withControls } from './state';
 export { initialState } from './start';
 export { advance, type Advance, type Balance, type ChamberBalance, type EngineEvent, type EventKind, type FailureReason, type Point, type Residual, sparkAngle } from './section';
 export { inspect, type Reading, type Stroke, strokeAt, strokeBetween } from './inspect';
