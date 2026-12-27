@@ -66,6 +66,9 @@ function account({ extent, isPrevious, start, end, before, after, gas, others, r
 /** 1 区間の、気筒ごとの仕事 */
 const works = ({ seat, degrees, own, others, resistance }: WorksWords): string => `この ${degrees} で、${seat.number} 番は ${did(own)}、ほかの気筒は ${did(others)}、摩擦と負荷に ${joined(resistance, '使いました', 'を')}。`;
 
+/** 噴いてから、火が付くまで */
+const waited = (injected: string, delay: DelayWords): string => `${delay.angle === null ? `噴いたのは ${injected} で` : `噴いた ${injected} から ${delay.angle} 先で`}、${delay.time} かかりました。`;
+
 function section({ place, start, end, isBackward, isBurning, isWaiting, ending, stroke }: SectionWords): string {
   const name = `${place}${STROKES[stroke]}行程`;
   const range = `（${start} → ${end}）`;
@@ -188,14 +191,15 @@ export const ja = {
       off: '点火は切ってあります。',
       before: '点火の前です。',
       missed: (angle: string) => `この圧縮では、点火していません。いまの点火の角度（${angle}）は、もう通り過ぎています。`,
-      after: (angle: string | null, highest: string) => `${angle === null ? '' : `${angle} での`}点火の後です。圧力は ${highest} まで上がりました。`,
+      /** `lately` は、同じ区間で火が付いたときに足す文 */
+      after: (angle: string | null, highest: string, lately = '') => `${angle === null ? '' : `${angle} での`}点火の後です。${lately}圧力は ${highest} まで上がりました。`,
       'injection-off': '噴射は切ってあります。',
       'injection-none': '噴く量が 0% なので、噴射していません。',
       'injection-before': '噴射の前です。',
       'injection-missed': (angle: string) => `この圧縮では、噴射していません。いまの噴射の角度（${angle}）は、もう通り過ぎています。`,
       waiting: (angle: string) => `${angle} での噴射の後で、着火の前です。`,
       unlit: '噴いた軽油に、火は付いていません。',
-      lit: (angle: string | null, highest: string) => `${angle === null ? '' : `${angle} での`}着火の後です。圧力は ${highest} まで上がりました。`,
+      lit: (angle: string | null, highest: string, lately = '') => `${angle === null ? '' : `${angle} での`}着火の後です。${lately}圧力は ${highest} まで上がりました。`,
     } satisfies Record<Ignition, string | ((angle: string, highest: string) => string)>,
     worst: (words: StrokeWords, ago: string, among: string, before: string, lost: string | null) =>
       `直近の ${among} つの行程で、いちばん勢いを失ったのは、${ago} つ前の${strokeName(words)}です。${lost === null ? joined(before, 'を、すべて') : `${joined(before, 'のうち')}、${joined(lost, 'を')}`}失いました。`,
@@ -222,10 +226,15 @@ export const ja = {
     /** `lit` は、同じ区間で火が付いたとき */
     injected: (angle: string, mass: string, air: string, lit: (DelayWords & { readonly at: string }) | null) =>
       lit === null
-        ? `${angle} で、軽油を ${mass} 噴きました。空気は ${air} です。まだ燃えていません。`
+        ? `${angle} で、軽油を ${mass} 噴きました。噴いた瞬間の空気は ${air} でした。まだ燃えていません。`
         : `${angle} で、軽油を ${mass} 噴き、${lit.angle === null ? '' : `${lit.angle} 先の `}${lit.at} で火が付きました。${lit.time} かかりました。噴いた瞬間の空気は ${air} でした。`,
     lit: (angle: string, injected: string, delay: DelayWords, isBackward: boolean) =>
-      `${angle} で、${isBackward ? '逆向きに回りながら、' : ''}火が付きました。${delay.angle === null ? `噴いたのは ${injected} で` : `噴いた ${injected} から ${delay.angle} 先で`}、${delay.time} かかりました。`,
+      `${angle} で、${isBackward ? '逆向きに回りながら、' : ''}火が付きました。${waited(injected, delay)}`,
+    /** 速さが 0 になったのと同じ区間で、火が付いた。角度は、その前の文に書いてある */
+    lately: {
+      lit: waited,
+      early: (isBeforeSpark: boolean) => `${isBeforeSpark ? '点火の前に' : '火花が無いのに'}、混合気の全部に、自然に火が付きました。`,
+    },
     faint: '燃える燃料は、ほとんどありません。',
     unlit: {
       exhausted: (progress: string) => `噴いた軽油に、火は付きませんでした。着火の進みは ${progress} までで、燃えずに排気されます。`,
@@ -327,6 +336,9 @@ export const ja = {
     ignitions: { ignition: '着火', early: '自然着火', knock: 'ノッキング' } satisfies Record<IgnitionMark['kind'], string>,
     /** 噴いた軽油が、火を待っていた間。`unlit` は、付かずに終わった */
     waits: { lit: '着火の遅れ', waiting: '着火待ち', unlit: '着火せず' } satisfies Record<Wait['result'], string>,
+    /** 読み上げの名前に足す。`isPast` は、前の 720° の印 */
+    mark: (name: string, angle: string, isPast: boolean) => `${isPast ? '前の 720° の ' : ''}${angle} で${name}`,
+    describe: (name: string, news: readonly string[]) => [name, ...news].join('、'),
     /** 狭い図で使う、行程の名前 */
     shortStrokes: STROKES,
     note: '濃い線は直近の 720°、薄い線はその前の 720°。',
@@ -449,7 +461,7 @@ export const ja = {
       progress: '着火の進み',
       progressNote: '100% になると、自然に火が付きます。',
       delay: 'いまの着火の遅れ',
-      delayNote: 'いまの圧力と温度が続くとしたときに、火が付くまでの時間',
+      delayNote: 'いまの圧力と温度が続くとして、着火の進みが 0% から 100% になるまでの時間',
       /** 遅れが長すぎて、数で書く意味が無いとき */
       long: '1 s 以上',
       endGas: '燃えていない混合気',

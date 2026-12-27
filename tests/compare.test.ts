@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { initialState, inspect, shake, type State, strokeAt, withControls } from '../src/engine';
+import { type ControlChanges, initialState, inspect, shake, type State, strokeAt, withControls } from '../src/engine';
 import { advance } from '../src/engine/section';
 import { type SampleId } from '../src/samples';
 import { build, sampleEngine, type Settings, settingsOf } from '../src/share/experiment';
 import { type Comparer, createComparer, differencesBetween, type Outcome } from '../src/ui/model/compare';
+import { openStart, openText, textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player, type PlayerOptions } from '../src/ui/model/player';
 import { averageOf, createRecent, lastCycleOf } from '../src/ui/model/recent';
 import { coldDiesel, diesel, engineOf, type Json, knocking, move, SAMPLE_IDS, totalAngle } from './helpers';
@@ -473,6 +474,25 @@ describe('ノッキングと着火の遅れ（7.5、2bB-05・2bR-03）', () => {
     expect([47, 48].map((count) => after(off, count).delay?.kind)).toEqual(['unknown', 'none']);
   });
 
+  it('着火の遅れ: 待っている間に操作して共有した URL でも、`last` の無い URL でも、「待っている」になる（2bC-02）', () => {
+    const settings = settingsOf('diesel-cold-1');
+    const actions: readonly ControlChanges[] = [{}, { injection: false }, { load: 5 }, { amount: 0.5 }];
+    for (const changes of actions) {
+      const player = playerOf('diesel-cold-1');
+      for (let i = 0; i < 12; i += 1) player.step();
+      if (Object.keys(changes).length > 0) player.control(changes);
+      const text = textOf({ sample: 'diesel-cold-1', settings, player, look: openStart().look })!;
+      for (const each of [text, text.replace(/&last=[^&]*/, '')]) {
+        const opened = openText(each);
+        if (typeof opened === 'string') throw new Error(opened);
+        expect([changes, createComparer(opened.player, settings).outcome.delay]).toEqual([changes, { kind: 'waiting', injected: 350 }]);
+      }
+    }
+    // 待っていなければ、分からないまま
+    const opened = openText('v=1&e=diesel-cold-1');
+    expect(typeof opened !== 'string' && createComparer(opened.player, settings).outcome.delay).toEqual({ kind: 'unknown' });
+  });
+
   it('着火の遅れ: 結果が出ていれば、次を待っている間も、いちばん新しい結果を使う', () => {
     // 2 回目に噴いた後（60 区間目）でも、直近の 720° には 1 回目の結果がある
     expect(after(coldDiesel(), 60).delay).toMatchObject({ kind: 'exhausted' });
@@ -497,6 +517,17 @@ describe('ノッキングと着火の遅れ（7.5、2bB-05・2bR-03）', () => {
     expect([player.record.position, comparer.outcome.knock?.kind]).toEqual([26, 'unknown']);
     while (player.finished < 26) player.advance(1 / 60, always);
     expect(comparer.outcome.knock?.kind).toBe('knock');
+
+    // 噴射も同じ。図が 350° を過ぎて着くまでは、「着火待ち」と出さない（2bC-02）
+    const cold = createPlayer(engineOf(coldDiesel()));
+    for (let i = 0; i < 11; i += 1) cold.step();
+    settle(cold);
+    const waiting = createComparer(cold, settingsOf('idle-1'));
+    cold.run();
+    cold.advance(0.001, always);
+    expect([cold.record.position, waiting.outcome.delay?.kind]).toEqual([12, 'unknown']);
+    while (cold.finished < 12) cold.advance(1 / 60, always);
+    expect(waiting.outcome.delay?.kind).toBe('waiting');
   });
 
   it('結末が「圧縮で止まった」なら、着火の前か後かが付く', () => {

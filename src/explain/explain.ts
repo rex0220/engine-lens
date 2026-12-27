@@ -2,7 +2,7 @@ import { type ChamberState, type ControlKey, controlOf, type Controls, CYCLE, ty
 import { angleIn, gasWorkOf, othersWorkOf } from './cylinder';
 import { delayOf, eventOf, phaseOf, unlitIn } from './ignition';
 import { accountsOf, cycleOf, endsOf, isWhole, type Passed, type StrokeAccount } from './strokes';
-import type { Change, Headline, Milestone, Passing, Relation, Remaining, Seat, Story, Topic, Works } from './topics';
+import type { Change, Headline, JustLit, Milestone, Passing, Relation, Remaining, Seat, Story, Topic, Works } from './topics';
 import { wayOf } from './way';
 
 // 解説に書く話題と数値を選ぶ（docs/architecture.md 5.9・6.6）。`cylinder` は、見ている気筒の番号（0 から数える）。
@@ -96,6 +96,18 @@ export function ignitionOf(engine: Engine, section: Pick<Passage, 'from' | 'next
   if (!controls.spark) return 'off';
   return isPast ? 'missed' : 'before';
 }
+/** 点火の角度が来るはずだったのに、その前に火が付いたか */
+const isBeforeSpark = ({ controls }: State, angle: number): boolean => isIgnitionOn(controls) && angle < sparkAngle(controls);
+/** この区間で火が付いたなら、そのこと（2bD-02） */
+function litIn(engine: Engine, { next, burn, events }: Passage, cylinder: number): JustLit | null {
+  const knock = eventOf(events, 'knock', cylinder);
+  if (knock !== null) return { kind: 'knock', angle: knock.angle, left: knock.left };
+  const lit = eventOf(events, 'ignition', cylinder);
+  if (lit === null) return null;
+  const delay = delayOf(engine, next, lit, cylinder);
+  if (lit.waited === null || delay === null) return { kind: 'early', isBeforeSpark: isBeforeSpark(next, lit.angle) };
+  return { kind: 'lit', injected: lit.waited.angle, delay, hasFuel: burn?.isReal === true };
+}
 function ignitionTopics(engine: Engine, account: StrokeAccount, sections: readonly Passage[], cylinder: number): readonly Topic[] {
   const { next } = sections.at(-1) as Passage;
   const phase = ignitionOf(engine, sections.at(-1) as Passage, cylinder);
@@ -107,12 +119,15 @@ function ignitionTopics(engine: Engine, account: StrokeAccount, sections: readon
   const events = parts.flatMap((part) => part.events);
   // ノッキングした後でも、点火していれば、点火の角度を書く
   const spark = eventOf(events, 'spark', cylinder);
+  const lately = litIn(engine, sections.at(-1) as Passage, cylinder);
   return [{
     kind: 'ignition',
-    phase: spark === null ? phase : 'after',
+    // 共有 URL を開いた直後は、点火した区間が無い。それでも、ノッキングしたなら、点火している
+    phase: spark === null && lately?.kind !== 'knock' ? phase : 'after',
     angle: (spark ?? eventOf(events, 'ignition', cylinder))?.angle ?? null,
     // 正転の圧縮では、点火の前より後のほうが高い。行程の全体から選んでも、点火してからの最高圧力になる
     highest: Math.max(...parts.map(({ highestPressure }) => highestPressure)),
+    lately,
   }];
 }
 
@@ -169,7 +184,7 @@ function burnTopics(engine: Engine, { from, next, burn, surge, air }: Passage, e
         return [{ kind: 'injected', angle, mass: event.injected, air: air as number, lit: lit && delay && { angle: lit.angle, delay }, hasFuel: lit === null || hasFuel }];
       }
       case 'ignition': {
-        if (event.waited === null) return [{ kind: 'early', angle, isBeforeSpark: isIgnitionOn(next.controls) && angle < sparkAngle(next.controls) }];
+        if (event.waited === null) return [{ kind: 'early', angle, isBeforeSpark: isBeforeSpark(next, angle) }];
         // 同じ区間で噴いたなら、噴射の話題に書いてある
         if (eventOf(events, 'injection', cylinder) !== null) return [];
         const [start, end] = endsOf(engine, { from, next }, cylinder);
@@ -228,6 +243,8 @@ function tellSection(engine: Engine, sections: readonly Passage[], urgent: reado
   return { seat: seatOf(engine, cylinder), headline, topics, events: [...events.filter((event) => !isTold(event, topics)), ...othersSparks(section, cylinder)] };
 }
 
+/** 速さが 0 になったのと同じ区間で火が付いたときに、足した文に書いてあるできごと */
+const TOLD = { knock: ['knock'], early: ['ignition'], lit: ['injection', 'ignition'] } as const satisfies Record<JustLit['kind'], readonly EventKind[]>;
 /** 見出しか話題に、もう書いてあるか。 */
 function isTold({ kind, angle }: Remaining, topics: readonly Topic[]): boolean {
   if (kind === 'reversed' || kind === 'stopped') return true;
@@ -246,6 +263,7 @@ function isTold({ kind, angle }: Remaining, topics: readonly Topic[]): boolean {
       case 'lit':
         return kind === 'ignition';
       case 'ignition':
+        if ('lately' in topic && topic.lately !== null && TOLD[topic.lately.kind].some((told) => told === kind)) return true;
         return (topic.phase === 'after' && kind === 'spark' || topic.phase === 'lit' && kind === 'ignition' || topic.phase === 'waiting' && kind === 'injection') && topic.angle === angle;
       default:
         return false;

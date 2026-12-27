@@ -1,5 +1,5 @@
 import type { Stroke } from '../engine';
-import type { Change, Cost, Delay, Extent, Gain, Headline, Seat, Story, StrokeAccount, Topic } from '../explain';
+import type { Change, Cost, Delay, Extent, Gain, Headline, JustLit, Seat, Story, StrokeAccount, Topic } from '../explain';
 import * as f from './format';
 import type { Text } from './index';
 
@@ -97,6 +97,22 @@ function surgeText({ from, highest, isOver }: Extract<Topic, { kind: 'knock' }>,
   return hasRisen ? t.rising(before, after) : t.burning;
 }
 
+/** 速さが 0 になったのと同じ区間で、火が付いたこと（2bD-02）。無ければ空 */
+function latelyText(lately: JustLit | null, { story: t, gap }: Text): string {
+  switch (lately?.kind) {
+    case undefined:
+      return '';
+    case 'knock':
+      return t.knock.lit(f.degrees(lately.angle), f.percent(lately.left, 1));
+    case 'early':
+      return t.lately.early(lately.isBeforeSpark);
+    case 'lit': {
+      const told = t.lately.lit(f.degrees(lately.injected), delayWords(lately.delay));
+      return lately.hasFuel ? told : `${told}${gap}${t.faint}`;
+    }
+  }
+}
+
 const isGain = (way: Cost | Gain): way is Gain => way === 'expand' || way === 'atmosphere';
 
 /** 変えた操作の、前と後 */
@@ -145,7 +161,7 @@ function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
       if (topic.why === 'first') return t.first;
       return topic.why === 'only' ? `${t.only}${gap}${t.partial}` : t.partial;
     case 'ignition':
-      if (topic.phase === 'after' || topic.phase === 'lit') return t.ignition[topic.phase](topic.angle === null ? null : f.degrees(topic.angle), f.pressure(topic.highest));
+      if (topic.phase === 'after' || topic.phase === 'lit') return t.ignition[topic.phase](topic.angle === null ? null : f.degrees(topic.angle), f.pressure(topic.highest), latelyText(topic.lately, text));
       if (topic.phase === 'missed' || topic.phase === 'injection-missed' || topic.phase === 'waiting') return t.ignition[topic.phase](f.degrees(topic.angle));
       return t.ignition[topic.phase];
     case 'worst': {

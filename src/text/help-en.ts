@@ -27,7 +27,7 @@ export const helpEn: HelpTexts = {
       ['Choose [Knocking] under [Experiment] and press [10 cycles]', 'Every time the gas burns, the mixture that the flame has not reached ignites by itself. Choose [Values]: the [Knock strength] is the share that was still unburned at that moment.'],
       ['Press [Restore and restart] for the [Octane number] in [Changed from the standard], then press [10 cycles] again', 'This gasoline does not ignite by itself so easily, and the engine no longer knocks. Choose [Before/after] and compare the [Knock] row. In the [After] column, it is [None].'],
       ['Choose [Cold start, low compression] under [Experiment] and press [10 cycles]', 'This is a cold diesel engine. Even when it is compressed, the air does not get hot enough, and the injected fuel never ignites. That is why [Ignition] under [Just before] stays grayed out.'],
-      ['Press [Restore and restart] for the [Compression ratio] in [Changed from the standard], then press [10 cycles] again', 'The compression ratio goes up from 10 to 18. The fuel ignites in the very first compression, and the engine keeps running. The [Ignition delay] row in [Before/after] shows the angles of the injection and the ignition.'],
+      ['Press [Restore and restart] for the [Compression ratio] in [Changed from the standard], then press [10 cycles] again', 'The compression ratio goes up from 10 to 18. The first injection ignites just after top dead center, and the engine keeps running. The [Ignition delay] row in [Before/after] shows the angles of the injection and the ignition.'],
     ],
     experiments: {
       heading: 'What to look for in the eleven experiments',
@@ -111,7 +111,7 @@ export const helpEn: HelpTexts = {
       heading: 'Controls and rebuilding',
       rows: [
         ['[Throttle], [Load], [Spark advance], [Spark on]', 'Controls you can change even while the engine is moving. A slider takes effect where you let it go. No time passes, and [Step Back] undoes it.'],
-        ['[Fuel], [Injection timing], [Injection]', 'The controls a diesel engine has in place of [Throttle], [Spark advance] and [Spark on]. The [Injection timing] is how many degrees before top dead center the fuel is injected.'],
+        ['[Fuel], [Injection timing], [Injection]', 'The controls a diesel engine has in place of [Throttle], [Spark advance] and [Spark on]. The [Injection timing] is how many degrees before top dead center the fuel is injected. With a negative value, it is injected after top dead center.'],
         ['[Rebuild]', 'Things you cannot swap while the engine is moving, such as the flywheel inertia and the compression ratio. Enter the values and press [Restart with these values] to begin from the start with the new engine. The current throttle, load and other controls carry over.'],
         ['[Restore], [Restore and restart]', 'Buttons in [Changed from the standard]. [Restore] puts a control back on the spot. [Restore and restart] puts back a part of the build or a starting value, and begins from the start.'],
         ['[Reset]', 'Returns the same engine to its initial state. The history is lost. If you opened a shared URL, you also go to the initial state, not to the state in the URL.'],
@@ -185,7 +185,7 @@ export const helpEn: HelpTexts = {
     {
       heading: 'Controls and build',
       rows: [
-        ['[Spark advance]', 'How many degrees before top dead center the spark fires. At 10°, it fires at 350°. Burning takes time, so the gas is lit a little early.'],
+        ['[Spark advance]', 'How many degrees before top dead center the spark fires. At 10°, it fires at 350°. Burning takes time, so the gas is lit a little early. With a negative value, it fires after top dead center.'],
         ['[Throttle]', 'How far the intake passage is open. The more it opens, the more gas gets in and the harder it pushes.'],
         ['[Load]', 'The torque on the crank from whatever the engine drives. It works against the rotation.'],
         ['[Compression ratio]', 'The volume at bottom dead center divided by the volume at top dead center. At 10, the gas is squeezed into one tenth of the space.'],
@@ -198,7 +198,7 @@ export const helpEn: HelpTexts = {
         ['[Ignition delay]', 'The time from when the gas gets hot and its pressure rises until it ignites by itself. The hotter the gas and the higher the pressure, the shorter it is. Both keep changing, so the progress is added up bit by bit, and the gas ignites when the [Ignition progress] reaches 100%.'],
         ['[Knock]', 'While the flame from the spark is still spreading, the mixture it has not reached ignites by itself. What is left burns all at once. The more is left, the more sharply the pressure jumps. In a real engine, continued knock can cause damage. This teaching tool does not calculate the pressure waves, the sound or the damage.'],
         ['[Octane number]', 'How well the gasoline resists auto-ignition. The higher it is, the less easily the engine knocks. In the knocking experiment, you can set it from 80 to 100.'],
-        ['[Injection]', 'A diesel engine injects its fuel a little before top dead center. In a real engine, the injection nozzle turns the fuel into a fine mist that mixes easily with the air. This teaching tool does not calculate how long the injection takes, how fine the mist is or how it mixes.'],
+        ['[Injection]', 'A diesel engine injects its fuel into air that compression has made hot. The standard timing is 10° before top dead center. In a real engine, the injection nozzle turns the fuel into a fine mist that mixes easily with the air. This teaching tool does not calculate how long the injection takes, how fine the mist is or how it mixes.'],
         ['Governor', 'A device in a real diesel engine that adjusts the amount of fuel to hold the speed. This teaching tool has none, so the speed drops under load.'],
       ],
       note: 'The ignition delay comes from formulas based on experiments. The one for gasoline is multiplied by 5, a placeholder that sets how easily the engine knocks.',

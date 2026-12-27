@@ -85,15 +85,18 @@ const TOPICS: readonly Topic[] = [
   { kind: 'partial', why: 'first' },
   { kind: 'ignition', phase: 'off' },
   { kind: 'ignition', phase: 'before' },
-  { kind: 'ignition', phase: 'after', angle: 320, highest: 9.35e6 },
-  { kind: 'ignition', phase: 'after', angle: null, highest: 9.35e6 },
+  { kind: 'ignition', phase: 'after', angle: 320, highest: 9.35e6, lately: null },
+  { kind: 'ignition', phase: 'after', angle: null, highest: 9.35e6, lately: null },
+  { kind: 'ignition', phase: 'after', angle: 320, highest: 9.35e6, lately: { kind: 'knock', angle: 342.6, left: 0.1021 } },
   { kind: 'worst', account: account(), ago: 1, among: 2 },
   { kind: 'worst', account: account({ start: 327.8, end: 261.8, after: 1 }), ago: 3, among: 4 },
   { kind: 'changed', changes: [{ key: 'throttle', from: 0.124, to: 0.5 }, { key: 'load', from: null, to: 2.5 }, { key: 'advance', from: 10, to: -5 }, { key: 'spark', from: true, to: false }], isDiesel: false },
   { kind: 'changed', changes: [{ key: 'amount', from: 0.3, to: 0.5 }, { key: 'load', from: null, to: 2.5 }, { key: 'advance', from: 10, to: -5 }, { key: 'injection', from: true, to: false }], isDiesel: true },
   ...(['injection-off', 'injection-none', 'injection-before', 'unlit'] as const).map((phase): Topic => ({ kind: 'ignition', phase })),
   ...(['missed', 'injection-missed', 'waiting'] as const).map((phase): Topic => ({ kind: 'ignition', phase, angle: 350 })),
-  ...[355.3, null].map((angle): Topic => ({ kind: 'ignition', phase: 'lit', angle, highest: 9.35e6 })),
+  ...[355.3, null].map((angle): Topic => ({ kind: 'ignition', phase: 'lit', angle, highest: 9.35e6, lately: null })),
+  ...[true, false].map((isBeforeSpark): Topic => ({ kind: 'ignition', phase: 'lit', angle: 355.2, highest: 9.35e6, lately: { kind: 'early', isBeforeSpark } })),
+  ...DELAYS.slice(0, 2).flatMap((delay) => [true, false].map((hasFuel): Topic => ({ kind: 'ignition', phase: 'lit', angle: 355.2, highest: 9.35e6, lately: { kind: 'lit', injected: 350, delay, hasFuel } }))),
   { kind: 'spark', angle: 350, duration: 0.0065, mayKnock: false },
   { kind: 'spark', angle: 350, duration: 0.0065, mayKnock: true },
   { kind: 'spark', angle: 350, duration: null, mayKnock: false },
@@ -159,7 +162,10 @@ describe('解説の文（UI-04・UI-07、GEN-04）', () => {
       const [ja, en] = BOTH.map((language) => linesOf(story, language)) as [readonly string[], readonly string[]];
       expect(en).toHaveLength(ja.length);
       ja.forEach((line, i) => {
-        for (const each of [line, en[i]!]) expect(each).not.toMatch(WRONG);
+        for (const each of [line, en[i]!]) {
+          expect(each).not.toMatch(WRONG);
+          expect(each).not.toMatch(/ {2}/);
+        }
         expect(numbers(line), line).toEqual(numbers(en[i]!));
       });
     }

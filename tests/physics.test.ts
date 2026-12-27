@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { initialState, inspect, type State } from '../src/engine';
 import type { Engine } from '../src/engine/definition/compile';
 import { pistonAt } from '../src/engine/crank';
-import { AMBIENT, burnDuration, GASOLINE, gasRates, inSeries, isBurning, massFlow, pressureOf, type Surroundings, temperatureOf, valveAreaAt, WORKING_GAS } from '../src/engine/gas';
+import { AMBIENT, burnDuration, DIESEL_OIL, GASOLINE, gasRates, inSeries, isBurning, massFlow, pressureOf, type Surroundings, temperatureOf, valveAreaAt, WORKING_GAS } from '../src/engine/gas';
 import { advance } from '../src/engine/section';
 import { gasTorque, kineticEnergy } from '../src/engine/state';
 import { changed, engineOf, integrate, type Moment, move, rateOf, run, sample, totalAngle, withState, ZERO } from './helpers';
@@ -222,6 +222,16 @@ describe('燃焼（PHY-03）', () => {
         expect([part, isBurning(GASOLINE, gas, { age: duration * part, duration })]).toEqual([part, isReal]);
         expect(isBurning(GASOLINE, gas, null)).toBe(false);
       }
+    }
+  });
+
+  // ちょうど 1% は、刻みで積分すると丸めで動くので、点火した瞬間だけを見る
+  it('ガソリンの薄さの境目は、v1.1.0 と同じ 1% ちょうど。軽油だけ、わずかに低い（SHR-05、2bC-01）', () => {
+    const lit = { age: 0, duration: 0.009 };
+    for (const [fuel, isReal] of [[GASOLINE, false], [DIESEL_OIL, true]] as const) {
+      const edge = 0.01 * fuel.limit;
+      const burning = (part: number): boolean => isBurning(fuel, { mass: 1, energy: 1, fuel: edge * part }, lit);
+      expect([burning(1 + 1e-12), burning(1), burning(1 - 5e-10), burning(1 - 2e-9)]).toEqual([true, true, isReal, false]);
     }
   });
 

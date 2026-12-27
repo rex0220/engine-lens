@@ -5,7 +5,7 @@ import type { ChamberState } from './state';
 
 // 自然着火の式（docs/architecture.md 7.3、AD-31〜33）。圧力は Pa、温度は K。
 
-/** 着火の遅れ（秒）。圧力と温度が、そのまま続くとしたとき、自然に火が付くまでの時間 */
+/** 着火の遅れ τ（秒）。圧力と温度が、そのまま続くとしたとき、着火の進みが 0 から 1 になるまでの時間 */
 export type IgnitionDelay = (pressure: number, temperature: number) => number;
 
 /** ガソリンの式に掛ける数。教材の実験に合わせた仮の値（AD-31） */

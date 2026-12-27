@@ -228,6 +228,18 @@ describe('断面図（UI-17）', () => {
     expect([news(), parts('knock').length]).toEqual([[], 0]);
   });
 
+  it('火花より前の自然着火は、図には炎だけで、読み上げの名前に入れる（PHY-12、2bD-06）', () => {
+    const engine = sampleEngine('knock-1');
+    const state = withState(initialState(engine), { angle: 375 }, { fired: true, autoignition: { progress: 1, reference: null, injected: null } });
+    const events = [{ kind: 'ignition', angle: 361.3, cylinder: 0, waited: null }] as const;
+    for (const [text, name] of [[TEXTS.ja, '断面図: 膨張、自然着火'], [TEXTS.en, 'Auto-ignition']] as const) {
+      const { container, unmount } = render(<Cutaway engine={engine} shown={{ position: 1, state, events, elapsed: null }} cylinder={0} size={{ width: 460, height: 420 }} isSmall={false} strongest={0} text={text} />);
+      expect([container.querySelectorAll('[data-part="ignition"]').length, container.querySelectorAll('[data-part="news"]').length]).toEqual([4, 0]);
+      expect(container.querySelector('svg')!.getAttribute('aria-label')).toContain(name);
+      unmount();
+    }
+  });
+
   it('逆向きに回っていて付いたら、時間だけを書く（2bR-02）', () => {
     const engine = sampleEngine('diesel-idle-1');
     const state = withState(initialState(engine), { angle: 345, omega: -50 }, { fired: true, burn: { age: 0.0001, duration: 0.005 }, autoignition: { progress: 1, reference: null, injected: null } });
@@ -294,9 +306,65 @@ describe('波形（UI-17）', () => {
       step(48);
       expect([parts(kind, WAVE).map((each) => each.closest('[opacity]')!.getAttribute('opacity')), parts('ignition-name', WAVE).length]).toEqual([['0.45', '1'], 1]);
     }
+    // 火花や噴射を切って、直近の 720° に印が無くなっても、前の印は薄い（2bD-04）
+    for (const [id, count, box, kind] of [['knock-1', 26, '点火する', 'knock-angle'], ['diesel-idle-1', 24, '噴射する', 'ignition-angle']] as const) {
+      choose(id);
+      step(count);
+      screen.getByRole('checkbox', { name: box }).click();
+      settle();
+      step(47);
+      const opacities = () => parts(kind, WAVE).map((each) => each.closest('[opacity]')!.getAttribute('opacity'));
+      expect([id, opacities()]).toEqual([id, ['1']]);
+      step(1);
+      expect([id, opacities(), parts('ignition-name', WAVE).length]).toEqual([id, ['0.45'], 1]);
+    }
     choose('idle-1');
     step(30);
     expect([parts('ignition-angle', WAVE), parts('knock-angle', WAVE), parts('wait', WAVE)]).toEqual([[], [], []]);
+  });
+
+  it('読み上げの名前に、出ている印と、火を待っていることを足す。公開済みの実験では変わらない（2bD-06、SHR-05）', () => {
+    const name = (): string => figure(WAVE).getAttribute('aria-label')!;
+    show();
+    press('波形');
+    select('波形の縦軸', 'pressure');
+    for (const id of PLAIN) {
+      choose(id);
+      step(26);
+      expect([id, name()]).toEqual([id, id === 'twin-1' || id === 'four-1' || id === 'six-1' ? '波形: 1 番、圧力' : '波形: 圧力']);
+    }
+    choose('knock-1');
+    step(25);
+    expect(name()).toBe('波形: 圧力');
+    step(1);
+    expect(name()).toBe('波形: 圧力、379.8° でノッキング');
+    step(48); // 次のサイクルでは、新しいほう
+    expect(name()).toBe('波形: 圧力、380.3° でノッキング');
+    screen.getByRole('checkbox', { name: '点火する' }).click();
+    settle();
+    step(48);
+    expect(name()).toBe('波形: 圧力、前の 720° の 380.3° でノッキング');
+    press('English');
+    expect(figure(/^Waveform/).getAttribute('aria-label')).toBe('Waveform: Pressure, Knock at 380.3° in the previous 720°');
+    press('日本語');
+
+    choose('diesel-cold-1');
+    step(12);
+    expect(name()).toBe('波形: 圧力、着火待ち');
+    step(10);
+    expect(name()).toBe('波形: 圧力、着火せず');
+    // 塗りの出ない縦軸では、書かない
+    select('波形の縦軸', 'temperature');
+    expect(name()).toBe('波形: 温度');
+    choose('diesel-idle-1');
+    step(24);
+    expect(name()).toBe('波形: 温度、354.8° で着火');
+    // 塗りが出ていても、付いたのなら、印のほうだけ
+    select('波形の縦軸', 'pressure');
+    expect([parts('wait', WAVE).length, name()]).toEqual([1, '波形: 圧力、354.8° で着火']);
+    // 小さい図では、印を描かないので、書かない
+    press('断面図');
+    expect(name()).toBe('波形: 圧力');
   });
 
   it('印の行を足すのは、自然着火を計算する実験だけ。公開済みの実験の図は、場所も変わらない（SHR-05）', () => {

@@ -195,8 +195,8 @@ describe('軽油の、噴射と着火の文（7.6、GEN-04、2bB-03・2bR-02・2
   it('噴射だけの区間と、着火だけの区間と、燃え終わり', () => {
     const json = coldDiesel(ratio(18));
     const injected = watch(json, 12);
-    expect(injected.lines().slice(0, 2)).toEqual(['1 サイクル目の圧縮行程・着火待ち（345° → 360°）', '350° で、軽油を 4.5 mg 噴きました。空気は 426 ℃ です。まだ燃えていません。']);
-    expect(injected.lines('en').slice(0, 2)).toEqual(['Cycle 1, compression, not lit yet (345° → 360°)', 'At 350°, 4.5 mg of diesel fuel was injected. The air is at 426 ℃. The fuel is not burning yet.']);
+    expect(injected.lines().slice(0, 2)).toEqual(['1 サイクル目の圧縮行程・着火待ち（345° → 360°）', '350° で、軽油を 4.5 mg 噴きました。噴いた瞬間の空気は 426 ℃ でした。まだ燃えていません。']);
+    expect(injected.lines('en').slice(0, 2)).toEqual(['Cycle 1, compression, not lit yet (345° → 360°)', 'At 350°, 4.5 mg of diesel fuel was injected into air at 426 ℃. The fuel is not burning yet.']);
     const lit = watch(json, 13);
     expect(lit.lines().slice(0, 2)).toEqual(['1 サイクル目の膨張行程・燃焼中（360° → 375°）', '362.9° で、火が付きました。噴いた 350° から 12.9° 先で、3.42 ms かかりました。']);
     expect(lit.lines('en')[1]).toBe('The fuel ignited at 362.9°. It was injected at 350°, 12.9° earlier, and took 3.42 ms to ignite.');
@@ -350,11 +350,56 @@ describe('速さが 0 になったところ（7.6、5.9）', () => {
       json.octane = 80;
       ratio(25, { from: 'kick', rpm: 380, spark: false })(json);
     }));
-    expect(spontaneous.lines()[2]).toBe('345.2° での着火の後です。圧力は 18.24 MPa まで上がりました。');
+    expect(spontaneous.lines()[2]).toBe('345.2° での着火の後です。火花が無いのに、混合気の全部に、自然に火が付きました。圧力は 18.24 MPa まで上がりました。');
+    expect(spontaneous.lines('en')[2]).toBe('The fuel had already ignited at 345.2°. Without the spark, all of the mixture ignited by itself. The pressure rose to 18.24 MPa.');
 
     const knocked = turned(knocking(start({ from: 'kick', rpm: 400, advance: 60 })));
-    expect(knocked.lines()[2]).toMatch(/^300° での点火の後です。圧力は \d+\.\d\d MPa まで上がりました。$/);
-    expect(knocked.lines().at(-1)).toContain('323.1° ノッキング');
+    expect(knocked.lines()[2]).toMatch(/^300° での点火の後です。.*圧力は \d+\.\d\d MPa まで上がりました。$/);
+  });
+
+  it('速さが 0 になったのと同じ区間で火が付いたら、残りの割合と、着火の遅れも書く（2bD-02）', () => {
+    const until = (json: Json): Watched => {
+      const watched = watch(json);
+      while (watched.player.record.state.omega !== 0) watched.player.step();
+      return watched;
+    };
+    /** 共有 URL で開いたときと同じ、直前の区間だけの解説 */
+    const alone = ({ player }: Watched, language: Language = 'ja'): readonly string[] => {
+      const { state } = player.recordAt(player.record.position - 1);
+      const opened = createPlayer(player.engine, { opening: { state: player.record.state, before: state } });
+      return tellStory(createTeller(opened, createRecent(opened)).story as Story, TEXTS[language]).topics;
+    };
+
+    const knocked = until(knocking(start({ from: 'kick', rpm: 400, advance: 60 })));
+    expect([knocked.lines().slice(2), knocked.lines('en').slice(2)]).toEqual([
+      ['300° での点火の後です。323.1° で、炎がまだ届いていない 0.8% に、自然に火が付きました（ノッキング）。圧力は 5.83 MPa まで上がりました。', 'できごと: 323.2° 燃え終わり'],
+      ['The spark had already fired at 300°. At 323.1°, the 0.8% of the mixture that the flame had not reached ignited by itself (knock). The pressure rose to 5.83 MPa.', 'Events: burn ends at 323.2°'],
+    ]);
+    // 点火した区間が無くても、ノッキングしたなら、点火の後
+    expect([alone(knocked)[2], alone(knocked, 'en')[2]]).toEqual([
+      '点火の後です。323.1° で、炎がまだ届いていない 0.8% に、自然に火が付きました（ノッキング）。圧力は 5.83 MPa まで上がりました。',
+      'The spark had already fired. At 323.1°, the 0.8% of the mixture that the flame had not reached ignited by itself (knock). The pressure rose to 5.83 MPa.',
+    ]);
+
+    const lit = until(coldDiesel(ratio(18, { rpm: 278, advance: 60 })));
+    const told = '352.4° での着火の後です。噴いた 300° から 52.4° 先で、68.4 ms かかりました。圧力は 2.91 MPa まで上がりました。';
+    expect([lit.lines().slice(2), lit.lines('en').slice(2), alone(lit)[2]]).toEqual([
+      [told], ['The fuel had already ignited at 352.4°. It was injected at 300°, 52.4° earlier, and took 68.4 ms to ignite. The pressure rose to 2.91 MPa.'], told,
+    ]);
+
+    // 噴射も同じ区間なら、「できごと」の行には残さない。燃える燃料がほとんど無ければ、そう書く
+    const all = until(coldDiesel(ratio(22, { rpm: 300, advance: 10 })));
+    expect(all.lines().slice(2)).toEqual([expect.stringMatching(/^354\.1° での着火の後です。噴いた 350° から 4\.1° 先で、11\.6 ms かかりました。圧力は 4\.24 MPa まで上がりました。$/)]);
+    const faint = until(coldDiesel(ratio(22, { rpm: 300, advance: 10, amount: 0.005 })));
+    expect(faint.lines()[2]).toMatch(/ms かかりました。燃える燃料は、ほとんどありません。圧力は/);
+    expect(all.lines()[2]).not.toContain('ほとんどありません');
+
+    // 点火の角度が、まだ先にあるとき
+    const ahead = until(hot({ from: 'kick', rpm: 380, advance: 0 }));
+    expect([ahead.lines()[2], ahead.lines('en')[2]]).toEqual([
+      expect.stringContaining('での着火の後です。点火の前に、混合気の全部に、自然に火が付きました。圧力は'),
+      expect.stringContaining('Before the spark, all of the mixture ignited by itself. The pressure rose to'),
+    ]);
   });
 });
 
@@ -400,6 +445,26 @@ describe('始まりと、見出しと、`Run` の間（7.6、GEN-04）', () => {
     while (!back.player.record.events.some(({ kind }) => kind === 'injection')) back.player.step();
     while (contentOf(back).autoignition!.injected !== null) back.player.step();
     expect(tellStory(explainRunOf(back)!, TEXTS.ja).topics.at(-1)).toBe('1 サイクル目の 300° で噴いた軽油には、火が付きませんでした。');
+  });
+});
+
+describe('いまの着火の遅れの意味（PHY-11、2bD-01）', () => {
+  it('進みが 0 から 1 になるまでの時間で、いまからの残り時間ではない。補足の文も、そう書く', () => {
+    for (const [json, count, language] of [[coldDiesel(ratio(18)), 12, 'ja'], [knocking(), 25, 'en']] as const) {
+      const watched = watch(json, count);
+      const { engine, record } = watched.player;
+      const { progress, delay } = inspect(engine, record.state).autoignition!;
+      expect(progress).toBeGreaterThan(0.5);
+      // 進みの増える速さは、1 ÷ 遅れ。区間の終わりのごく短い間で比べる
+      const points = tracedOf(watched).points.filter(({ state }) => state.chambers[0].autoignition!.progress > 0);
+      const [before, last] = points.slice(-2);
+      const rate = (last!.state.chambers[0].autoignition!.progress - before!.state.chambers[0].autoignition!.progress) / (last!.elapsed - before!.elapsed);
+      expect(Math.abs(rate * delay! - 1)).toBeLessThan(0.05);
+      // 残り時間とは、はっきり違う
+      expect((1 - progress) * delay!).toBeLessThan(0.5 * delay!);
+      const note = TEXTS[language].values.ignition.delayNote;
+      for (const word of ['0%', '100%', language === 'ja' ? '着火の進み' : 'ignition progress']) expect(note).toContain(word);
+    }
   });
 });
 
@@ -449,20 +514,21 @@ describe('直近の結果の選び方（7.5、2bB-05）', () => {
     expect(knockingIn(sections, true, 1)).toEqual({ kind: 'early', angle: 359 });
     expect(marksIn(sections[3]!.events, 0)).toEqual([]);
     // ガソリンの自然着火には、遅れが無い
-    expect(lagIn(engine, sections, true, 0)).toEqual({ kind: 'none' });
+    expect(lagIn(engine, sections[0]!.next, sections, true, 0)).toEqual({ kind: 'none' });
   });
 
   it('着火の遅れも、新しいほう', () => {
     const waited = { angle: 350, age: 0.001 };
     const { engine, sections } = sectionsWith(diesel(), [ignition(352, waited)], [ignition(355, waited)], []);
-    expect(lagIn(engine, sections, true, 0)).toEqual({ kind: 'lit', injected: 350, angle: 355, delay: { angle: 5, age: 0.001 } });
-    expect([lagIn(engine, sections.slice(2), true, 0), lagIn(engine, sections.slice(2), false, 0), lagIn(engine, [], false, 0)]).toEqual([{ kind: 'none' }, { kind: 'unknown' }, { kind: 'unknown' }]);
+    const { next } = sections[0]!;
+    expect(lagIn(engine, next, sections, true, 0)).toEqual({ kind: 'lit', injected: 350, angle: 355, delay: { angle: 5, age: 0.001 } });
+    expect([lagIn(engine, next, sections.slice(2), true, 0), lagIn(engine, next, sections.slice(2), false, 0), lagIn(engine, next, [], false, 0)]).toEqual([{ kind: 'none' }, { kind: 'unknown' }, { kind: 'unknown' }]);
   });
 });
 
 /** どの記録でも、できごとは、見出しか話題か、できごとの行に、必ず 1 回だけ出る */
 describe('できごとの数え残しが無い（GEN-04）', () => {
-  const NAMES = { injection: /噴き、|噴きました|噴射/, ignition: /火が付きました(?!（ノ)|着火の後|自然着火/, knock: /ノッキング(）|$|、)/ } as const;
+  const NAMES = { injection: /噴き、|噴きました|噴射|噴いた \d/, ignition: /火が付きました(?!（ノ)|着火の後|自然着火/, knock: /ノッキング(）|$|、)/ } as const;
   it.each<[string, () => Json, number]>([
     ['knock-1', () => knocking(), 300],
     ['進角 17°', () => knocking(start({ advance: 17 })), 100],
@@ -473,6 +539,8 @@ describe('できごとの数え残しが無い（GEN-04）', () => {
     ['逆向きの着火', () => coldDiesel(ratio(18, { rpm: 274, advance: 60 })), 60],
     ['着火してからの逆転', () => coldDiesel((json) => { json.wallTemperature = 147; ratio(22, { rpm: 340, advance: 60, amount: 1 })(json); }), 60],
     ['着火と逆転が、同じ区間', () => hot({ from: 'kick', rpm: 380, spark: false }), 60],
+    ['噴射と着火と逆転が、同じ区間', () => coldDiesel(ratio(22, { rpm: 300, advance: 10 })), 60],
+    ['着火と逆転だけが、同じ区間', () => coldDiesel(ratio(18, { rpm: 278, advance: 60 })), 60],
     ['噴射と逆転が、同じ区間', () => coldDiesel(ratio(10, { rpm: 200, advance: 28 })), 60],
   ])('%s', (_, json, count) => {
     const watched = watch(json());

@@ -180,7 +180,7 @@ function countOf(sample: SampleId, changes: Partial<Settings>, cycles: number, k
   return count;
 }
 /** 初めて起きたときの、サイクルの番号（1 から数える）、できごと、その瞬間の温度、その区間の圧力の跳ね上がり */
-function firstOf(sample: SampleId, kind: 'injection' | 'ignition' | 'knock', changes: Partial<Settings> = {}) {
+function firstOf(sample: SampleId, kind: 'spark' | 'injection' | 'ignition' | 'knock', changes: Partial<Settings> = {}) {
   const player = playerOf(sample, changes);
   for (let count = 0; count < 100; count += 1) {
     const { state } = player.record;
@@ -576,7 +576,10 @@ describe('案内の中身（HLP-02）', () => {
       };
       expect([canReturn(), canReturn({ ratio })]).toEqual([false, true]);
       const low = settingsOf('diesel-cold-1').ratio;
-      expectWords(step(13), [`圧縮比が ${low} から ${ratio} に上がります`, '1 回目の圧縮から火が付いて、回り続けます', '[着火の遅れ] の行に、噴いた角度と、火が付いた角度が出ます'], [`goes up from ${low} to ${ratio}`, 'ignites in the very first compression, and the engine keeps running', 'The [Ignition delay] row in [Before/after] shows the angles of the injection and the ignition']);
+      expectWords(step(13), [`圧縮比が ${low} から ${ratio} に上がります`, '1 回目に噴いた軽油に、上死点を少し過ぎたところで火が付き、回り続けます', '[着火の遅れ] の行に、噴いた角度と、火が付いた角度が出ます'], [`goes up from ${low} to ${ratio}`, 'The first injection ignites just after top dead center, and the engine keeps running', 'The [Ignition delay] row in [Before/after] shows the angles of the injection and the ignition']);
+      // 1 回目の噴射は上死点の前で、付くのは、少し過ぎた膨張行程（2bD-03）
+      const [fuel, flame] = (['injection', 'ignition'] as const).map((kind) => firstOf('diesel-cold-1', kind, { ratio }));
+      expect([fuel!.cycle, flame!.cycle, fuel!.angle < 360, flame!.angle > 360, flame!.angle < 365]).toEqual([1, 1, true, true, true]);
       // 新しい節の題
       expectWords((texts) => texts.screen[2]!.heading, [`${IGNITED.length} つの実験`], [`the ${NUMBERS[IGNITED.length]} auto-ignition experiments`]);
       // 自然着火を計算しないガソリンの実験が、ほかにある
@@ -590,6 +593,9 @@ describe('案内の中身（HLP-02）', () => {
       expectWords(word(2, 1), ['熱いほど、圧力が高いほど、短くなります', '[着火の進み] が 100% に届くと火が付きます'], ['The hotter the gas and the higher the pressure, the shorter it is', 'when the [Ignition progress] reaches 100%']);
       expectWords(word(2, 2), ['本物では、続くとエンジンを傷めるおそれがあります', '圧力の波も、音も、傷みも計算していません'], ['In a real engine, continued knock can cause damage', 'does not calculate the pressure waves, the sound or the damage']);
       expectWords(word(2, 3), ['大きいほど、ノッキングしにくくなります', `${min} から ${max} まで変えられます`], ['The higher it is, the less easily the engine knocks', `from ${min} to ${max}`]);
+      const usual = settingsOf('diesel-idle-1').advance;
+      expect(settingsOf('diesel-cold-1').advance).toBe(usual);
+      expectWords(word(2, 4), ['圧縮して熱くなった空気に、軽油を噴く', `標準では、上死点の ${usual}° 前`], ['into air that compression has made hot', `The standard timing is ${usual}° before top dead center`]);
       expectWords(word(2, 4), ['噴射ノズルが軽油を細かい霧にして', '噴く時間も、霧の細かさも、混ざり方も計算していません'], ['the injection nozzle turns the fuel into a fine mist', 'does not calculate how long the injection takes, how fine the mist is or how it mixes']);
       expectWords(word(2, 5), ['噴く量を加減して、回転を保つ仕組み', 'この教材には無い'], ['adjusts the amount of fuel to hold the speed', 'This teaching tool has none']);
       expectWords((texts) => texts.words[2]!.note!, [`仮の値の ${SCALE} を掛けています`], [`multiplied by ${SCALE}, a placeholder`]);
@@ -602,7 +608,13 @@ describe('案内の中身（HLP-02）', () => {
       player.step();
       expect(eventOf(player, 'ignition')).toBeLessThan(380);
       expectWords(moving(1, 2), ['火花より前の自然着火も探します', 'ディーゼルには、[点火] の代わりに [自然着火] があります'], ['which finds auto-ignition before the spark too', 'Diesel engines have [Ignition] in place of [Spark]']);
-      expectWords(moving(2, 1), ['[噴射の時期] は、上死点の何度前に噴くか'], ['The [Injection timing] is how many degrees before top dead center']);
+      expectWords(moving(2, 1), ['[噴射の時期] は、上死点の何度前に噴くか', '負の値なら、上死点を過ぎてから噴きます'], ['The [Injection timing] is how many degrees before top dead center', 'With a negative value, it is injected after top dead center']);
+      expectWords(word(1, 0), ['負の値なら、上死点を過ぎてから点火します'], ['With a negative value, it fires after top dead center']);
+      // 負の値を選べて、その角度で噴き、点火する（2bD-07）
+      const late = -20;
+      expect([late, late - 1].map((advance) => buildEngine('idle-1', { ...STANDARD, advance }).ok)).toEqual([true, false]);
+      expect(firstOf('diesel-idle-1', 'injection', { advance: late }).angle).toBe(360 - late);
+      expect(firstOf('idle-1', 'spark', { advance: late }).angle).toBe(360 - late);
       expectWords(screenOf(1, 0), ['ディーゼルでは、[ディーゼルのアイドル] と比べます'], ['A diesel engine is compared with [Diesel idle]']);
       expect(standardFor(settingsOf('diesel-cold-1'))).toEqual(settingsOf('diesel-idle-1'));
       expectWords(part(0, 1), ['ディーゼルでは、空気だけを入れます'], ['In a diesel engine, it lets in only air']);

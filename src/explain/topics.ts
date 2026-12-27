@@ -49,6 +49,12 @@ export interface Works {
   readonly resistance: number;
 }
 
+/** 速さが 0 になったのと同じ区間で、火が付いたこと（7.6、2bD-02）。early は、火花より前の自然着火。lit は、噴いた軽油 */
+export type JustLit =
+  | { readonly kind: 'knock'; readonly angle: number; readonly left: number }
+  | { readonly kind: 'early'; readonly isBeforeSpark: boolean }
+  | { readonly kind: 'lit'; readonly injected: number; readonly delay: Delay; readonly hasFuel: boolean };
+
 export type Topic =
   | { readonly kind: 'failed'; readonly reason: FailureReason }
   /** 止まっていて進まない。ガスのトルクの大きさと、摩擦と負荷で支えられる限度 */
@@ -62,7 +68,7 @@ export type Topic =
   | { readonly kind: 'ignition'; readonly phase: 'missed' | 'injection-missed'; readonly angle: number }
   /** `angle` は、噴いた角度 */
   | { readonly kind: 'ignition'; readonly phase: 'waiting'; readonly angle: number }
-  | { readonly kind: 'ignition'; readonly phase: 'after' | 'lit'; readonly angle: number | null; readonly highest: number }
+  | { readonly kind: 'ignition'; readonly phase: 'after' | 'lit'; readonly angle: number | null; readonly highest: number; readonly lately: JustLit | null }
   /** 直近の `among` 個の行程で、いちばん勢いを失ったのは、`ago` 個前 */
   | { readonly kind: 'worst'; readonly account: StrokeAccount; readonly ago: number; readonly among: number }
   /** 軽油では、進角を、噴射の時期と書く */

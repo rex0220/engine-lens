@@ -164,6 +164,8 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, tex
   const { angle: turned, time } = delay === null ? { angle: null, time: '' } : delayWords(delay);
   const waited = t.delay.text(turned, time);
   const newsWith = (waitedLines: readonly string[]): readonly string[] => [...(delay === null ? [] : [t.delay.title, ...waitedLines]), ...(knock === null ? [] : [t.knock])];
+  // 火花より前の自然着火は、図には炎の印だけなので、読み上げに名前を足す（2bD-06）
+  const early = ignition !== null && delay === null ? [text.wave.ignitions.early] : [];
   const gas = gasName(engine, state, text, cylinder);
   const { head } = body;
 
@@ -187,7 +189,7 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, tex
   const turning = stopped ? t.stopped : state.omega === 0 ? t.still : state.omega < 0 ? t.reversed : null;
 
   return (
-    <svg viewBox={`${-width / 2} ${body.top} ${width} ${height}`} role="img" aria-label={t.describe(withCylinder(engine, cylinder, gas, text), newsWith([waited]))} className="block size-full">
+    <svg viewBox={`${-width / 2} ${body.top} ${width} ${height}`} role="img" aria-label={t.describe(withCylinder(engine, cylinder, gas, text), [...newsWith([waited]), ...early])} className="block size-full">
       <circle data-part="flywheel" r={body.flywheel} className="fill-flywheel stroke-line" strokeWidth={2} />
       <circle data-part="mark" cx={polar(pose.angle + 90, body.flywheel - 8)[0]} cy={polar(pose.angle + 90, body.flywheel - 8)[1]} r={3.5} className="fill-muted" />
       <rect data-part="gas" x={-body.halfBore} y={head} width={2 * body.halfBore} height={pose.crown - head} fill={color} opacity={0.78} />

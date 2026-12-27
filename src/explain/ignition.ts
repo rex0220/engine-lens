@@ -89,14 +89,15 @@ export function knockingIn(sections: readonly Between[], isWhole: boolean, cylin
   return found.at(-1) ?? { kind: isWhole ? 'none' : 'unknown' };
 }
 
-/** 続いた区間の中の、いちばん新しい着火の遅れ（7.5）。 */
+/** 続いた区間の中の、いちばん新しい着火の遅れ（7.5）。waiting だけは、いまの状態から決める */
 export type Lag =
   | { readonly kind: 'lit'; readonly injected: number; readonly angle: number; readonly delay: Delay }
   | { readonly kind: 'exhausted'; readonly progress: number }
   | { readonly kind: 'turned' }
   | { readonly kind: 'waiting'; readonly injected: number }
   | { readonly kind: 'none' | 'unknown' };
-export function lagIn(engine: Engine, sections: readonly Between[], isWhole: boolean, cylinder: number): Lag {
+/** `state` は、いまの状態。待っている間に操作して共有した URL では、開いた直後に区間が無い（2bC-02） */
+export function lagIn(engine: Engine, state: State, sections: readonly Between[], isWhole: boolean, cylinder: number): Lag {
   const ends = sections.flatMap((section): readonly Lag[] => {
     const lit = eventOf(section.events, 'ignition', cylinder);
     const delay = lit && delayOf(engine, section.next, lit, cylinder);
@@ -105,7 +106,7 @@ export function lagIn(engine: Engine, sections: readonly Between[], isWhole: boo
     if (unlit === null) return [];
     return [unlit.why === 'turned' ? { kind: 'turned' } : { kind: 'exhausted', progress: unlit.progress }];
   });
-  const waiting = (sections.at(-1)?.next.chambers[cylinder] as ChamberState | undefined)?.autoignition?.injected;
+  const waiting = (state.chambers[cylinder] as ChamberState).autoignition?.injected;
   return ends.at(-1) ?? (waiting ? { kind: 'waiting', injected: waiting.angle } : { kind: isWhole ? 'none' : 'unknown' });
 }
 

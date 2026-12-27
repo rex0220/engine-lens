@@ -43,7 +43,7 @@ export interface Reading {
   readonly autoignition: {
     /** 着火の進み。0〜1 */
     readonly progress: number;
-    /** いまの圧力と温度が続くとしたときの、着火の遅れ（秒）。進みを足し上げている間だけ */
+    /** いまの圧力と温度が続くとしたときの、着火の遅れ τ（秒）。進みが 0 から 1 になるまでの時間で、残り時間ではない（2bD-01）。進みを足し上げている間だけ */
     readonly delay: number | null;
     /** 炎がまだ届いていない混合気の温度（K）。炎が広がっている間だけ */
     readonly endGas: number | null;

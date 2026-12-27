@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Controls, createSession, initialState, type State, withControls } from '../src/engine';
+import { type Controls, createSession, initialState, inspect, type State, withControls } from '../src/engine';
 import { MODELS } from '../src/samples';
 import { decodeShare, encodeShare, MAX_LENGTH } from '../src/share';
 import { sampleEngine, SETTING_KEYS, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
@@ -17,6 +17,18 @@ import { bits, built, checkRecord, opened, problem, rangesFor, read, start, swap
 
 /** 自然着火を計算しない、1 気筒の実験 */
 const USUAL = SINGLES.filter((id) => !IGNITED.includes(id));
+
+describe('v1.1.0 と同じ表示（SHR-05）', () => {
+  it('燃料の濃さが 1% のごく手前の URL で、「燃焼中」と出ない（2bC-01）', () => {
+    // Codex のレビューの例。濃さは 0.9999999995%。1% ちょうどまで濃くすると、燃焼中になる
+    const text = 'v=1&e=idle-1&now=0,360,99.27215488020393,0.06208316930962716,274.1556778080377,0.00006378953846527036,47.07261233153975,3.681999212387555e-8,1,0.0017565623180541582,0.006504517162023122,0.124,0,10,1';
+    const burning = (each: string): boolean => {
+      const { engine, record } = opened(each).player;
+      return inspect(engine, record.state).burning;
+    };
+    expect([burning(text), burning(text.replace('3.681999212387555e-8', '3.68199922e-8'))]).toEqual([false, true]);
+  });
+});
 
 describe('共有 URL の往復（SHR-01・SHR-04）', () => {
   it.each([...SINGLES, ...MODELS.diesel])('%s のすべての記録が、直前の記録とできごとも含めて、ビットまで同じに戻る', (id) => {

@@ -1,7 +1,7 @@
 import type { Stroke } from '../engine';
 import type { Cost, Gain, Seat } from '../explain';
 import type { Text } from './index';
-import type { AccountWords, SectionWords, StrokeWords, Work, WorksWords } from './story';
+import type { AccountWords, DelayWords, SectionWords, StrokeWords, Work, WorksWords } from './story';
 
 // 英語の文。形は ja.ts と同じで、抜けは型検査で見つかる（docs/architecture.md 5.9）。
 
@@ -51,6 +51,8 @@ function account({ extent, isPrevious, start, end, before, after, gas, others, r
 /** 1 区間の、気筒ごとの仕事 */
 const works = ({ seat, degrees, own, others, resistance }: WorksWords): string =>
   `Over these ${degrees}, cylinder ${seat.number} ${did(own)}, ${theOthers(seat)} ${did(others)}, and friction and load used ${resistance}.`;
+
+const waited = (injected: string, delay: DelayWords): string => `It was injected at ${injected}${delay.angle === null ? '' : `, ${delay.angle} earlier`}, and took ${delay.time} to ignite.`;
 
 function section({ place, start, end, isBackward, isBurning, isWaiting, ending, stroke }: SectionWords): string {
   const range = `(${start} → ${end})`;
@@ -164,14 +166,14 @@ export const en: Text = {
       off: 'The spark is switched off.',
       before: 'The spark had not fired yet.',
       missed: (angle) => `The spark did not fire in this compression. The crank had already passed the current spark angle, ${angle}.`,
-      after: (angle, highest) => `The spark had already fired${angle === null ? '' : ` at ${angle}`}. The pressure rose to ${highest}.`,
+      after: (angle, highest, lately = '') => `The spark had already fired${angle === null ? '' : ` at ${angle}`}. ${lately === '' ? '' : `${lately} `}The pressure rose to ${highest}.`,
       'injection-off': 'The injection is switched off.',
       'injection-none': 'The fuel amount is 0%, so nothing was injected.',
       'injection-before': 'The fuel had not been injected yet.',
       'injection-missed': (angle) => `No fuel was injected in this compression. The crank had already passed the current injection angle, ${angle}.`,
       waiting: (angle) => `The fuel had been injected at ${angle}, but had not ignited yet.`,
       unlit: 'The injected fuel did not ignite.',
-      lit: (angle, highest) => `The fuel had already ignited${angle === null ? '' : ` at ${angle}`}. The pressure rose to ${highest}.`,
+      lit: (angle, highest, lately = '') => `The fuel had already ignited${angle === null ? '' : ` at ${angle}`}. ${lately === '' ? '' : `${lately} `}The pressure rose to ${highest}.`,
     },
     worst: (words, ago, among, before, lost) =>
       `Of the last ${among} strokes, the ${strokeName(words)} ${ago === '1' ? 'just before this one' : `${ago} strokes ago`} lost the most: ${lost === null ? `all of its ${before}` : `${lost} out of ${before}`}.`,
@@ -195,10 +197,14 @@ export const en: Text = {
     early: (angle, isBeforeSpark) => `${isBeforeSpark ? 'Before' : 'Without'} the spark, all of the mixture ignited by itself at ${angle}.`,
     injected: (angle, mass, air, lit) =>
       lit === null
-        ? `At ${angle}, ${mass} of diesel fuel was injected. The air is at ${air}. The fuel is not burning yet.`
+        ? `At ${angle}, ${mass} of diesel fuel was injected into air at ${air}. The fuel is not burning yet.`
         : `At ${angle}, ${mass} of diesel fuel was injected. It ignited ${lit.angle === null ? '' : `${lit.angle} later, `}at ${lit.at}, after ${lit.time}. The air was at ${air} when the fuel was injected.`,
     lit: (angle, injected, delay, isBackward) =>
-      `The fuel ignited at ${angle}${isBackward ? ', while the crank was turning backward' : ''}. It was injected at ${injected}${delay.angle === null ? '' : `, ${delay.angle} earlier`}, and took ${delay.time} to ignite.`,
+      `The fuel ignited at ${angle}${isBackward ? ', while the crank was turning backward' : ''}. ${waited(injected, delay)}`,
+    lately: {
+      lit: waited,
+      early: (isBeforeSpark) => `${isBeforeSpark ? 'Before' : 'Without'} the spark, all of the mixture ignited by itself.`,
+    },
     faint: 'There is almost no fuel to burn.',
     unlit: {
       exhausted: (progress) => `The injected fuel never ignited. The ignition progress reached only ${progress}, and the fuel leaves unburned with the exhaust.`,
@@ -294,6 +300,8 @@ export const en: Text = {
     marks: { intake: 'Intake', exhaust: 'Exhaust', spark: 'Spark', injection: 'Injection' },
     ignitions: { ignition: 'Ignition', early: 'Auto-ignition', knock: 'Knock' },
     waits: { lit: 'Ignition delay', waiting: 'Not lit yet', unlit: 'Never lit' },
+    mark: (name, angle, isPast) => `${name} at ${angle}${isPast ? ' in the previous 720°' : ''}`,
+    describe: (name, news) => [name, ...news].join(', '),
     shortStrokes: { intake: 'Int.', compression: 'Comp.', expansion: 'Exp.', exhaust: 'Exh.' },
     note: 'Bold line: the last 720°. Faint line: the 720° before that. ',
     torqueNote: 'Green torque turns the crank forward. Red torque turns it backward.',
@@ -397,7 +405,7 @@ export const en: Text = {
       progress: 'Ignition progress',
       progressNote: 'At 100%, it ignites by itself.',
       delay: 'Ignition delay now',
-      delayNote: 'Time until it would ignite if the pressure and temperature stayed as they are now',
+      delayNote: 'Time for the ignition progress to go from 0% to 100% at the current pressure and temperature',
       long: '1 s or more',
       endGas: 'Unburned mixture',
       endGasNote: 'Temperature of the mixture the flame has not reached. Shown only while the flame is spreading.',

@@ -37,14 +37,16 @@ export interface FuelProperties {
   readonly share: number;
   /** 作動室のガスに占める、燃料の質量の割合の上限。吸い込む燃料なら `share`、軽油なら、噴く量の 100%（設計書 7.3） */
   readonly limit: number;
+  /** 燃料が `limit` のこの割合より薄ければ、燃えるものが無いとみなす */
+  readonly thinnest: number;
   /** 燃える時間。基準の回転数で `angle` 度ぶんで、回転数の `power` 乗に比例して角度が延びる */
   readonly burn: { readonly angle: number; readonly rpm: number; readonly power: number; readonly minRpm: number };
 }
 const BURN: FuelProperties['burn'] = Object.freeze({ angle: 50, rpm: 3000, power: 0.26, minRpm: 50 });
 const MIXTURE = 1 / 15.7;
-export const GASOLINE: FuelProperties = Object.freeze({ heat: 44e6 * 0.8, share: MIXTURE, limit: MIXTURE, burn: BURN });
-/** 軽油。1 kg を燃やし切るのに、空気が 14.5 kg 要る。いちばん多く噴いても、その 1.4 倍の空気を残す。燃え方はガソリンと同じにする（AD-34） */
-export const DIESEL_OIL: FuelProperties = Object.freeze({ heat: 42.5e6 * 0.8, share: 0, limit: 1 / (14.5 * 1.4), burn: BURN });
+export const GASOLINE: FuelProperties = Object.freeze({ heat: 44e6 * 0.8, share: MIXTURE, limit: MIXTURE, thinnest: 0.01, burn: BURN });
+/** 軽油。1 kg を燃やし切るのに、空気が 14.5 kg 要る。いちばん多く噴いても、その 1.4 倍の空気を残す。燃え方はガソリンと同じにする（AD-34）。ちょうど 1% 噴いたときに、丸めで「燃焼中」が出たり消えたりしないよう、薄さの境目だけをわずかに下げる（2bC-01） */
+export const DIESEL_OIL: FuelProperties = Object.freeze({ heat: 42.5e6 * 0.8, share: 0, limit: 1 / (14.5 * 1.4), thinnest: 0.01 * (1 - 1e-9), burn: BURN });
 
 /** 燃え始めた瞬間の速さ（rad/s。0 以上）から、燃える時間（秒）を決める。 */
 export function burnDuration({ burn }: FuelProperties, omega: number): number {
@@ -112,10 +114,8 @@ export interface GasRates extends Gas {
   readonly wallHeat: number;
 }
 
-/** 燃料がこれより薄ければ、燃えるものが無いとみなす。いちばん濃いときに対する割合。軽油をちょうど 1% 噴いたときに、丸めで行き来しないよう、わずかに下げてある */
-const THINNEST = 0.01 * (1 - 1e-9);
 /** 燃えるだけの燃料があるか */
-export const hasFuel = ({ limit }: FuelProperties, { fuel, mass }: Pick<Gas, 'fuel' | 'mass'>): boolean => fuel >= THINNEST * limit * mass;
+export const hasFuel = ({ limit, thinnest }: FuelProperties, { fuel, mass }: Pick<Gas, 'fuel' | 'mass'>): boolean => fuel >= thinnest * limit * mass;
 
 /** 燃えずに残っている割合。燃える速さの式（下の `gasRates()`）を積分したもの */
 export const leftAfter = ({ age, duration }: NonNullable<Surroundings['burn']>): number => Math.exp(-5 * Math.min(age / duration, 1) ** 3);

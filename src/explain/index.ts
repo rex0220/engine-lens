@@ -3,5 +3,5 @@ export { angleIn, cylinderCycle } from './cylinder';
 export { explain, explainRun, type Ignition, ignitionOf, type Passage, type Told } from './explain';
 export { type Delay, delayOf, eventOf, happenedIn, type IgnitionMark, type IgnitionPhase, type Knocking, knockingIn, type Lag, lagIn, marksIn, phaseOf, type Unlit, unlitIn, type Wait, waitsIn } from './ignition';
 export { accountsOf, cycleOf, endsOf, type Passed, type StrokeAccount } from './strokes';
-export type { Change, Extent, Headline, Milestone, Passing, Relation, Remaining, Seat, Story, Topic, Works } from './topics';
+export type { Change, Extent, Headline, JustLit, Milestone, Passing, Relation, Remaining, Seat, Story, Topic, Works } from './topics';
 export type { Cost, Gain, Way } from './way';

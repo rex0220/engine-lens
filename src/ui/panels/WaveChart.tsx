@@ -76,8 +76,14 @@ function Marks({ engine, controls, area: { left, top }, x, text }: { readonly en
   );
 }
 
+/** 直近の 720° と、その前の 720° の印。古い順 */
+interface IgnitionMarks {
+  readonly near: readonly IgnitionMark[];
+  readonly far: readonly IgnitionMark[];
+}
+
 /** 実際に火が付いた角度（7.5）。名前は、いちばん新しいものだけに添える。前の 720° のものは薄くする。 */
-function Ignitions({ near, far, y, area: { right }, x, text }: { readonly near: readonly IgnitionMark[]; readonly far: readonly IgnitionMark[]; readonly y: number; readonly area: Area; readonly x: (angle: number) => number; readonly text: Text }) {
+function Ignitions({ near, far, y, area: { right }, x, text }: IgnitionMarks & { readonly y: number; readonly area: Area; readonly x: (angle: number) => number; readonly text: Text }) {
   const all = [...far, ...near];
   const latest = all.at(-1);
   if (latest === undefined) return null;
@@ -87,7 +93,7 @@ function Ignitions({ near, far, y, area: { right }, x, text }: { readonly near: 
   return (
     <>
       {all.map(({ kind, angle }, i) => (
-        <g key={i} opacity={i < far.length && near.length > 0 ? 0.45 : 1}>
+        <g key={i} opacity={i < far.length ? 0.45 : 1}>
           {kind === 'knock' ? <Jolt x={x(angle)} y={y} part="knock-angle" /> : <EdgedFlame x={x(angle)} y={y} scale={0.85} part="ignition-angle" />}
         </g>
       ))}
@@ -155,6 +161,16 @@ const waveName = (engine: Engine, cylinder: number, wave: Wave, text: Text): str
   return wave === 'pressure' || wave === 'temperature' ? withCylinder(engine, cylinder, name, text) : name;
 };
 
+/** 図に出ている印と塗りの、いちばん新しいもの。読み上げの名前に足す（2bD-06）。塗りは、付いたのなら、印のほうに書いてある */
+function newsOf(marks: IgnitionMarks | null, waits: readonly Wait[], { wave: t }: Text): readonly string[] {
+  const latest = marks?.near.at(-1) ?? marks?.far.at(-1);
+  const result = waits.at(-1)?.result;
+  return [
+    ...(latest === undefined ? [] : [t.mark(t.ignitions[latest.kind], degrees(latest.angle), marks?.near.length === 0)]),
+    ...(result === undefined || result === 'lit' ? [] : [t.waits[result]]),
+  ];
+}
+
 interface WaveChartProps {
   readonly engine: Engine;
   readonly shown: Shown;
@@ -180,7 +196,7 @@ export function WaveChart({ engine, shown, span, cylinder, wave, size, isSmall, 
   const part = last === undefined ? null : partOf(last, elapsed, now);
   const lines = part === null ? past : [...past, draw(part.samples)];
   const earlier = span.near.slice(0, -1);
-  const marksOf = (): { readonly near: readonly IgnitionMark[]; readonly far: readonly IgnitionMark[] } => {
+  const marksOf = (): IgnitionMarks => {
     // 見せている途中の区間からは、もう起きたことだけ
     const { ignition, knock } = happenedIn(shown, cylinder);
     const latest = elapsed === null ? (last?.events ?? []) : [ignition, knock].filter((event) => event !== null);
@@ -188,13 +204,15 @@ export function WaveChart({ engine, shown, span, cylinder, wave, size, isSmall, 
     return { far: marksIn(eventsIn(span.far), cylinder), near: marksIn([...eventsIn(earlier), ...latest], cylinder) };
   };
   const waits = isDiesel(engine) && wave === 'pressure' && part !== null ? waitsIn([...earlier, part].flatMap(({ samples }) => samples)) : [];
+  const marks = plain || engine.ignitionDelay === null ? null : marksOf();
+  const label = text.figures.named(text.figures.names.wave, waveName(engine, cylinder, wave, text));
   const here = { x: x(now.angle), y: y(UNITS[wave].convert(now[wave])) };
   return (
-    <Chart size={size} label={text.figures.named(text.figures.names.wave, waveName(engine, cylinder, wave, text))}>
+    <Chart size={size} label={text.wave.describe(label, newsOf(marks, waits, text))}>
       <Strokes area={area} x={x} isPlain={plain} text={text} />
       <Levels ticks={ticks} y={y} area={area} />
       <Waits waits={waits} area={area} x={x} isPlain={plain} text={text} />
-      {plain || engine.ignitionDelay === null ? null : <Ignitions {...marksOf()} y={laneAt(engine, area.top, 3)} area={area} x={x} text={text} />}
+      {marks === null ? null : <Ignitions {...marks} y={laneAt(engine, area.top, 3)} area={area} x={x} text={text} />}
       {plain ? null : <Marks engine={engine} controls={state.controls} area={area} x={x} text={text} />}
       <g data-part="fill" opacity={0.3}>
         {lines.map(({ above, below }, i) => (
