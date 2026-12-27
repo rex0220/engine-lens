@@ -1,4 +1,4 @@
-import { type Controls, createSession, CYCLE, type Engine, type Halt, type HistoryRecord, initialState, type Opening, type State, trace } from '../../engine';
+import { type ControlChanges, type ControlKey, controlOf, createSession, CYCLE, type Engine, type GasolineControls, type Halt, type HistoryRecord, initialState, type Opening, type State, trace } from '../../engine';
 import { createLandmarks, type Landmark } from './landmarks';
 import { elapsedOf, type Leg, type Shown, shownIn, travelled } from './reel';
 
@@ -29,7 +29,7 @@ const SAME_MOMENT = 1e-9;
 export type Motion = 'still' | 'run' | 'follow' | 'skip';
 
 /** つまみで変えられる値 */
-export type KnobKey = Exclude<keyof Controls, 'spark'>;
+export type KnobKey = Exclude<keyof GasolineControls, 'spark'>;
 /** つまみの、まだ記録にしていない値 */
 export interface Draft {
   readonly key: KnobKey;
@@ -84,7 +84,7 @@ export interface Player {
   /** 選んだできごとの起きた区間の、直前の記録へ移る（UI-06）。点火は、気筒 `cylinder` のもの（STP-11） */
   goBefore(kind: Landmark, cylinder?: number): void;
   /** 操作の値を変えて、記録にする */
-  control(changes: Partial<Controls>): void;
+  control(changes: ControlChanges): void;
   /** つまみを動かす。`isHeld` は、つかんでいる間。キーで動かしたときは、少し待って記録にする */
   adjust(key: KnobKey, value: number, isHeld: boolean): void;
   /** つまみを離した */
@@ -130,7 +130,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     // 開いた状態の操作の値が、定義の初めの値と違えば、それより前に変えている
     const { controls } = session.record(session.oldest).state;
     const { controls: usual } = initialState(engine);
-    if ((Object.keys(usual) as (keyof Controls)[]).some((key) => controls[key] !== usual[key])) return session.oldest;
+    if ((Object.keys(usual) as ControlKey[]).some((key) => controlOf(controls, key) !== controlOf(usual, key))) return session.oldest;
     return session.current.cause.type === 'control' ? session.current.position : null;
   })();
   /** まとめて進めている間の、進んだ角度と、進める角度（度） */
@@ -163,9 +163,9 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
   };
 
   /** 操作の値を記録にする。`Run` は続ける。 */
-  const apply = (changes: Partial<Controls>): void => {
+  const apply = (changes: ControlChanges): void => {
     const { controls } = session.current.state;
-    if (Object.entries(changes).every(([key, value]) => controls[key as keyof Controls] === value)) return;
+    if (Object.entries(changes).every(([key, value]) => controlOf(controls, key as ControlKey) === value)) return;
     if (motion !== 'run') settle();
     halt = null;
     landmarks.forgetLater();

@@ -420,7 +420,7 @@ describe('操作のつまみ（STP-07、5.5）', () => {
     expect([player.motion, player.record.position, player.shown]).toEqual(['run', at + 1, shown]);
     pass(player, 0.3);
     expect(player.recordAt(at + 1).cause.type).toBe('control');
-    expect(player.recordAt(at + 2).state.controls.throttle).toBe(1);
+    expect(player.recordAt(at + 2).state.controls).toMatchObject({ throttle: 1 });
   });
 
   it('過去の記録で操作すると、後の記録は捨てられる', () => {
@@ -539,7 +539,7 @@ describe('操作が重なったとき（5.5 の表）', () => {
     pass(player, KEY_SECONDS - 0.1 - 0.01);
     expect(player.draft?.value).toBe(0.5);
     pass(player, 0.02);
-    expect(player.record.state.controls.throttle).toBe(0.5);
+    expect(player.record.state.controls).toMatchObject({ throttle: 0.5 });
   });
 
   it.each([[0.3, 1], [0.1, 3], [0.05, 6], [1 / 60, 18], [1 / 120, 36], [0.3 / 7, 7]])('%d 秒の描画 %d 回で、ちょうど 0.3 秒たてば、同じつまみをもう一度動かしても、前の値は記録になる（1D-02）', (frame, count) => {

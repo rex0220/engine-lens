@@ -1,4 +1,4 @@
-import { type ChamberState, type Controls, CYCLE, type Engine, type EngineEvent, type EventKind, type Halt, type HistoryRecord, inspect, sparkAngle, type State, strokeAt, strokeBetween } from '../engine';
+import { type ChamberState, controlOf, type Controls, CYCLE, type Engine, type EngineEvent, type EventKind, type GasolineControls, type Halt, type HistoryRecord, inspect, isIgnitionOn, sparkAngle, type State, strokeAt, strokeBetween } from '../engine';
 import { angleIn, gasWorkOf, othersWorkOf } from './cylinder';
 import { accountsOf, cycleOf, endsOf, isWhole, type Passed, type StrokeAccount } from './strokes';
 import type { Change, Headline, Milestone, Passing, Relation, Remaining, Seat, Story, Topic, Works } from './topics';
@@ -40,7 +40,9 @@ const A_LITTLE = 1e-9;
 const MILESTONES: ReadonlySet<EventKind> = new Set<Milestone>(['spark', 'reversed', 'stopped']);
 type Of<K extends EventKind> = Remaining & { readonly kind: K };
 const isMilestone = (event: Remaining): event is Of<Milestone> => MILESTONES.has(event.kind);
-const isPassing = (event: Remaining): event is Of<Passing> => !isMilestone(event) && event.kind !== 'burn-end';
+/** 燃え始めと燃え終わり。噴射・自然着火・ノッキングの文は、まだ無い（7.10 の 3） */
+const BURNS: ReadonlySet<EventKind> = new Set<EventKind>(['burn-end', 'injection', 'ignition', 'knock']);
+const isPassing = (event: Remaining): event is Of<Passing> => !isMilestone(event) && !BURNS.has(event.kind);
 const isCenter = ({ kind }: Remaining): boolean => kind === 'top-dead-center' || kind === 'bottom-dead-center';
 
 const seatOf = ({ chambers: { length: count } }: Engine, cylinder: number): Seat | null => (count === 1 ? null : { number: cylinder + 1, count });
@@ -79,7 +81,7 @@ export function ignitionOf(engine: Engine, section: Pick<Passage, 'from' | 'next
   const [start, end] = endsOf(engine, section, cylinder);
   if (end < start || strokeBetween(start, end) !== 'compression') return null;
   if (fired) return 'after';
-  if (!controls.spark) return 'off';
+  if (!isIgnitionOn(controls)) return 'off';
   // 進角を途中で大きくすると、点火の角度を通り過ぎていることがある。ちょうどその角度から出る区間も、点火しない（1C-06）
   return end >= sparkAngle(controls) ? 'missed' : 'before';
 }
@@ -191,7 +193,7 @@ function isTold({ kind, angle }: Remaining, topics: readonly Topic[]): boolean {
   });
 }
 
-const changeOf = <K extends keyof Controls>(key: K, before: Controls | null, { controls }: State): Change => ({ key, from: before?.[key] ?? null, to: controls[key] }) as Change;
+const changeOf = (key: keyof GasolineControls, before: Controls | null, { controls }: State): Change => ({ key, from: (before && controlOf(before, key)) ?? null, to: controlOf(controls, key) }) as Change;
 
 /** 記録の解説。`sections` も、見ている気筒で読んだもの。 */
 export function explain(engine: Engine, { record: { cause, state }, before, sections, halt }: Told, cylinder: number): Story {
@@ -205,7 +207,7 @@ export function explain(engine: Engine, { record: { cause, state }, before, sect
 
   if (cause.type === 'section' && sections.length > 0) return tellSection(engine, sections, urgent, cylinder);
   if (cause.type === 'control') {
-    const changes = (Object.keys(cause.changes) as (keyof Controls)[]).map((key) => changeOf(key, before, state));
+    const changes = (Object.keys(cause.changes) as (keyof GasolineControls)[]).map((key) => changeOf(key, before, state));
     return { seat, headline: { kind: 'control', cycle, angle }, topics: [...urgent, { kind: 'changed', changes }], events: [] };
   }
   const kind = ({ initial: 'start', opened: 'opened', section: 'oldest' } as const)[cause.type];

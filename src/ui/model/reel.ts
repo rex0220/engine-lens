@@ -1,4 +1,4 @@
-import { type ChamberState, CYCLE, type EngineEvent, mapCylinders, type Point, type State } from '../../engine';
+import { type Autoignition, type ChamberState, CYCLE, type EngineEvent, mapCylinders, type Point, type State } from '../../engine';
 
 // 図に見せている瞬間（docs/architecture.md 5.5）。記録と記録の間を、`trace()` の点から補う。
 
@@ -45,6 +45,13 @@ function fold(cycle: number, angle: number): { readonly cycle: number; readonly 
   return folded < CYCLE ? { cycle: cycle + turns, angle: folded } : { cycle: cycle + turns + 1, angle: 0 };
 }
 
+/** 2 点の間の、自然着火のようす。進みは減らないので、減っていれば、終わりの点で 0 に戻したもの（7.3） */
+const ignitionBetween = ({ progress, reference, injected }: Autoignition, after: number, share: number, since: number): Autoignition => ({
+  progress: after < progress ? progress : mix(progress, after, share),
+  reference,
+  injected: injected === null ? null : { angle: injected.angle, age: injected.age + since },
+});
+
 /** 隣り合う 2 点の間の状態。角度は速さも使う 3 次の式で、ほかは直線で補う。 */
 function between(from: Point, to: Point, elapsed: number): State {
   const seconds = to.elapsed - from.elapsed;
@@ -69,6 +76,7 @@ function between(from: Point, to: Point, elapsed: number): State {
       // 点火と燃え終わりは、どの気筒のものも必ず点になっているので、間では変わらない
       fired: before.fired,
       burn: before.burn === null ? null : { age: before.burn.age + since, duration: before.burn.duration },
+      autoignition: before.autoignition === null || after.autoignition === null ? null : ignitionBetween(before.autoignition, after.autoignition.progress, share, since),
     };
   });
   return { ...a, cycle, angle, omega: mix(a.omega, b.omega, share), time: a.time + since, chambers };

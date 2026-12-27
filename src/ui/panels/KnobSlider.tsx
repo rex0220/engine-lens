@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { controlOf } from '../../engine';
 import type { PlayerHandle } from '../hooks/use-player';
 import type { KnobKey } from '../model/player';
 
@@ -16,7 +17,7 @@ interface KnobSliderProps extends Pick<PlayerHandle, 'player' | 'act'> {
 export function KnobSlider({ player, act, name, label, min, max, step, disabled, write }: KnobSliderProps) {
   const isHeld = useRef(false);
   const { draft, record } = player;
-  const value = draft?.key === name ? draft.value : record.state.controls[name];
+  const value = draft?.key === name ? draft.value : Number(controlOf(record.state.controls, name));
   const release = (): void => {
     if (!isHeld.current) return;
     isHeld.current = false;

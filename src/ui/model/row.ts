@@ -1,4 +1,4 @@
-import { type Chamber, crankAngle, CYCLE, cylinderAngle, type Engine, inspect, sparkAngle, type State, type Stroke, strokeAt } from '../../engine';
+import { type Chamber, crankAngle, CYCLE, cylinderAngle, type Engine, inspect, isIgnitionOn, sparkAngle, type State, type Stroke, strokeAt } from '../../engine';
 import { type Body, type Pose, poseOf } from './cutaway';
 
 // 並びの図の、値と場所（docs/architecture.md 6.5、UI-12）。上に、横から見た全気筒、下に、クランクの角度で 720° の一覧を置く。
@@ -15,7 +15,7 @@ export interface Member {
 export function membersOf(engine: Engine, state: State): readonly Member[] {
   return engine.chambers.map(({ delay }, i) => {
     const { stroke, burning } = inspect(engine, state, i);
-    return { stroke, burning, pose: poseOf(engine, state, i), spark: state.controls.spark ? crankAngle(sparkAngle(state.controls), delay) : null };
+    return { stroke, burning, pose: poseOf(engine, state, i), spark: isIgnitionOn(state.controls) ? crankAngle(sparkAngle(state.controls), delay) : null };
   });
 }
 

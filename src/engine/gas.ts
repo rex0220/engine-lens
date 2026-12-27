@@ -33,18 +33,20 @@ export const WORKING_GAS: GasProperties = Object.freeze({
 export interface FuelProperties {
   /** 1 kg の発熱（J/kg）。比熱を一定にして温度が高く出るぶん、0.8 を掛けて抑えてある */
   readonly heat: number;
-  /** 混合気に占める燃料の質量の割合 */
+  /** 吸い込むガスに占める、燃料の質量の割合。軽油は後から噴くので 0 */
   readonly share: number;
+  /** 作動室のガスに占める、燃料の質量の割合の上限。吸い込む燃料なら `share`、軽油なら、噴く量の 100%（設計書 7.3） */
+  readonly limit: number;
   /** 燃える時間。基準の回転数で `angle` 度ぶんで、回転数の `power` 乗に比例して角度が延びる */
   readonly burn: { readonly angle: number; readonly rpm: number; readonly power: number; readonly minRpm: number };
 }
-export const GASOLINE: FuelProperties = Object.freeze({
-  heat: 44e6 * 0.8,
-  share: 1 / 15.7,
-  burn: Object.freeze({ angle: 50, rpm: 3000, power: 0.26, minRpm: 50 }),
-});
+const BURN: FuelProperties['burn'] = Object.freeze({ angle: 50, rpm: 3000, power: 0.26, minRpm: 50 });
+const MIXTURE = 1 / 15.7;
+export const GASOLINE: FuelProperties = Object.freeze({ heat: 44e6 * 0.8, share: MIXTURE, limit: MIXTURE, burn: BURN });
+/** 軽油。1 kg を燃やし切るのに、空気が 14.5 kg 要る。いちばん多く噴いても、その 1.4 倍の空気を残す。燃え方はガソリンと同じにする（AD-34） */
+export const DIESEL_OIL: FuelProperties = Object.freeze({ heat: 42.5e6 * 0.8, share: 0, limit: 1 / (14.5 * 1.4), burn: BURN });
 
-/** 点火した瞬間の速さ（rad/s）から、燃える時間（秒）を決める。 */
+/** 燃え始めた瞬間の速さ（rad/s。0 以上）から、燃える時間（秒）を決める。 */
 export function burnDuration({ burn }: FuelProperties, omega: number): number {
   const rpm = Math.max(burn.minRpm, omega / RADIANS_PER_SECOND_PER_RPM);
   return (burn.angle * (rpm / burn.rpm) ** burn.power) / (6 * rpm);
@@ -99,7 +101,7 @@ export interface Surroundings {
   /** 絞りを含めた吸気の面積と、排気の面積（m²） */
   readonly intakeArea: number;
   readonly exhaustArea: number;
-  /** 燃えているときの、点火からの時間と燃える時間（秒） */
+  /** 燃えているときの、燃え始めからの時間と燃える時間（秒） */
   readonly burn: { readonly age: number; readonly duration: number } | null;
 }
 
@@ -110,17 +112,17 @@ export interface GasRates extends Gas {
   readonly wallHeat: number;
 }
 
-/** 点火しても、燃料がこれより薄ければ、燃えているとはしない。新しい混合気の濃さに対する割合 */
+/** 燃料がこれより薄ければ、燃えるものが無いとみなす。いちばん濃いときに対する割合 */
 const THINNEST = 0.01;
+/** 燃えるだけの燃料があるか */
+export const hasFuel = ({ limit }: FuelProperties, { fuel, mass }: Pick<Gas, 'fuel' | 'mass'>): boolean => fuel >= THINNEST * limit * mass;
 
-/**
- * 実際に燃えているか（設計書 3.7）。点火したときの燃料の濃さを、残りの燃料から逆算して決める。
- * 燃える速さの式を積分すると、残りは exp(−5(t/D)³) 倍になる。
- */
+/** 燃えずに残っている割合。燃える速さの式（下の `gasRates()`）を積分したもの */
+export const leftAfter = ({ age, duration }: NonNullable<Surroundings['burn']>): number => Math.exp(-5 * Math.min(age / duration, 1) ** 3);
+/** 点火しただけでなく、実際に燃えているか（設計書 3.7）。燃え始めたときの燃料の濃さを、残りの燃料から逆算して決める。 */
 export function isBurning(fuel: FuelProperties, gas: Gas, burn: Surroundings['burn']): boolean {
   if (burn === null) return false;
-  const first = gas.fuel * Math.exp(5 * (burn.age / burn.duration) ** 3);
-  return first >= THINNEST * fuel.share * gas.mass;
+  return hasFuel(fuel, { fuel: gas.fuel * Math.exp(5 * (burn.age / burn.duration) ** 3), mass: gas.mass });
 }
 
 /** 設計書 3.3 の、ガスの質量・エネルギー・燃料の式。 */

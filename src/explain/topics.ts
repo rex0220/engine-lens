@@ -1,4 +1,4 @@
-import type { Controls, EventKind, FailureReason, Stroke } from '../engine';
+import type { EventKind, FailureReason, GasolineControls, Stroke } from '../engine';
 import type { StrokeAccount } from './strokes';
 import type { Way } from './way';
 
@@ -28,13 +28,13 @@ export type Headline =
 export type Extent = 'whole' | 'so-far' | 'part';
 
 /** 変えた操作の値。前の記録が残っていなければ、`from` は null */
-export type Change = { readonly [K in keyof Controls]: { readonly key: K; readonly from: Controls[K] | null; readonly to: Controls[K] } }[keyof Controls];
+export type Change = { readonly [K in keyof GasolineControls]: { readonly key: K; readonly from: GasolineControls[K] | null; readonly to: GasolineControls[K] } }[keyof GasolineControls];
 
 /** ガスのトルクと、摩擦と負荷の比べ方。`even` はほぼ同じ、`against` はガスも回転を妨げている、`none` はほぼ 0 */
 export type Relation = 'far-above' | 'above' | 'even' | 'below' | 'against' | 'none';
 
 /** 上死点・下死点と、弁の開閉 */
-export type Passing = Exclude<EventKind, 'spark' | 'burn-end' | 'reversed' | 'stopped'>;
+export type Passing = Exclude<EventKind, 'spark' | 'burn-end' | 'injection' | 'ignition' | 'knock' | 'reversed' | 'stopped'>;
 /** `Run` の間も書く、大きなできごと */
 export type Milestone = 'spark' | 'reversed' | 'stopped';
 

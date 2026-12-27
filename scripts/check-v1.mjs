@@ -1,8 +1,8 @@
 // @ts-check
-// 1 気筒の計算が、公開した v1.0.0 とビットまで同じかを調べる（TST-05、SHR-05、docs/architecture.md 6.9）。
+// 公開した版と、計算がビットまで同じかを調べる（TST-05、SHR-05、docs/architecture.md 6.9・7.9）。
 //
-// 使い方: node scripts/check-v1.mjs
-// Git のタグ v1.0.0 から src/ の一部を取り出し、いまのものと並べて動かす。同じ CPU の上で比べるので、arm64 と x64 で 1 回ずつ動かす。
+// 使い方: node scripts/check-v1.mjs [比べるタグ]（書かなければ v1.0.0）
+// v1.0.0 とは 1 気筒を、v1.1.0 からは多気筒も比べる。Git のタグから src/ の一部を取り出し、いまのものと並べて動かす。同じ CPU の上で比べるので、arm64 と x64 で 1 回ずつ動かす。
 // 1 つでも違えば、終わりの値を 1 にする。調べる組は、分けて同時に動かす。
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -12,19 +12,24 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const TAG = 'v1.0.0';
 /** 組み替えと途中の操作を調べる組の数と、1 組のエンジンの数、1 台を進める区間の数 */
 const [GROUPS, ENGINES, SECTIONS] = [6, 80, 200];
-const PARTS = ['idle-1', 'kick-start-1', 'balancer-1', 'stopping', 'urls', ...Array.from({ length: GROUPS }, (_, i) => `rebuilt-${i + 1}`)];
+const SINGLE_PARTS = ['idle-1', 'kick-start-1', 'balancer-1', 'stopping', 'urls', ...Array.from({ length: GROUPS }, (_, i) => `rebuilt-${i + 1}`)];
+/** 多気筒の組。気筒が多いほど時間がかかるので、進める区間を減らす（1 組で 1 分ほど） */
+const MULTI_SECTIONS = /** @type {const} */ ({ 'twin-1': 2400, 'four-1': 960, 'six-1': 480 });
+const MULTI_ENGINES = { count: 12, sections: 120 };
+const LAYOUTS = ['2-360', '2-180', '4', '6'];
+const MULTI_PARTS = [...Object.keys(MULTI_SECTIONS), 'urls-multi', ...LAYOUTS.map((layout) => `divided-${layout}`)];
 /** 数えるもの。0 のままなら、調べたつもりで、調べていない */
 const COUNTS = /** @type {const} */ (['区間', '逆転', '停止', '逆向きの区間', '負のサイクル', '途中の操作', '違い']);
 
-const [, , part, folder] = process.argv;
-if (part === undefined || folder === undefined) await checkAll();
-else console.log(JSON.stringify(await checkPart(part, folder)));
+const [, , first = 'v1.0.0', folder] = process.argv;
+if (folder === undefined) await checkAll(first);
+else console.log(JSON.stringify(await checkPart(first, folder)));
 
-/** タグの src/ を取り出し、組ごとに別のプロセスで調べて、まとめる。 */
-async function checkAll() {
+/** タグの src/ を取り出し、組ごとに別のプロセスで調べて、まとめる。 @param {string} TAG */
+async function checkAll(TAG) {
+  const PARTS = TAG === 'v1.0.0' ? SINGLE_PARTS : [...SINGLE_PARTS, ...MULTI_PARTS];
   const place = mkdtempSync(join(tmpdir(), 'engine-lens-v1-'));
   try {
     mkdirSync(join(place, 'src'));
@@ -98,6 +103,8 @@ async function checkPart(name, place) {
     return { ...engine, SAMPLES: samples.SAMPLES, sampleEngine, buildEngine: experiment.buildEngine, settingsOf, decodeShare, encodeShare };
   };
   const [old, now] = [await load(place), await load(ROOT)];
+  /** v1.0.0 には、気筒の番号も、気筒ごとの収支も無い */
+  const isOldest = old.mapCylinders === undefined;
 
   /** @type {Record<string, number>} */
   const counts = Object.fromEntries(COUNTS.map((key) => [key, 0]));
@@ -112,27 +119,33 @@ async function checkPart(name, place) {
 
   /** できごと。いまのものには気筒の番号がある（6.3）。1 気筒なら 0 で、速さが 0 になったときは null */
   const plainEvents = (/** @type {{ kind: string, angle: number, cylinder?: number | null }[]} */ events) =>
-    events.map(({ kind, angle, ...rest }) => {
+    !isOldest ? events : events.map(({ kind, angle, ...rest }) => {
       const expected = kind === 'reversed' || kind === 'stopped' ? null : 0;
       return 'cylinder' in rest && rest.cylinder !== expected ? { kind, angle, cylinder: rest.cylinder } : { kind, angle };
     });
   /** 収支。いまのものは、作動室の側を気筒ごとに持つ（6.3） */
   const plainBalance = (/** @type {any} */ balance) => {
-    if (balance.chambers === undefined) return balance;
+    if (!isOldest) return balance;
     const { gasWork: total, resistanceWork, mechanical, chambers, ...others } = balance;
     const [{ gasWork, burnHeat, wallHeat, enthalpy, residual }, ...rest] = chambers;
     return { gasWork, resistanceWork, burnHeat, wallHeat, enthalpy, mechanical, chamber: residual, ...others, ...(Object.is(total, gasWork) && rest.length === 0 ? {} : { total, rest }) };
   };
-  const plainResult = (/** @type {any} */ result) => (result.type === 'moved' ? { ...result, events: plainEvents(result.events), balance: plainBalance(result.balance) } : result);
+  /** 状態。自然着火の項目は v1.2.0 で足した。計算しない定義では null なので、無いものとして比べる（7.3） */
+  const plainState = (/** @type {any} */ state) => ({
+    ...state,
+    chambers: state.chambers.map((/** @type {any} */ { autoignition = null, ...content }) => (autoignition === null ? content : { ...content, autoignition })),
+  });
+  const plainResult = (/** @type {any} */ result) => (result.type === 'moved' ? { ...result, next: plainState(result.next), events: plainEvents(result.events), balance: plainBalance(result.balance) } : result);
+  const plainRecord = (/** @type {any} */ record) => ({ ...record, state: plainState(record.state), events: plainEvents(record.events) });
 
   /** 両方を 1 区間進めて、結果・途中の値・読み取った値を比べ、次の状態を返す。進めなければ null */
   const step = (/** @type {[any, any]} */ [a, b], /** @type {[any, any]} */ [from, mine]) => {
     const [before, after] = [old.advance(a, from), now.advance(b, mine)];
-    compare('advance()', before, plainResult(after));
+    compare('advance()', isOldest ? before : plainResult(before), plainResult(after));
     const [traced, tracedNow] = [old.trace(a, from), now.trace(b, mine)];
     compare('trace()', traced, tracedNow === null ? null : { ...tracedNow, events: plainEvents(tracedNow.events), balance: plainBalance(tracedNow.balance) }, false);
     if (before.type !== 'moved' || after.type !== 'moved') return null;
-    compare('inspect()', old.inspect(a, before.next), now.inspect(b, after.next), false);
+    for (let i = 0; i < before.next.chambers.length; i += 1) compare('inspect()', old.inspect(a, before.next, i), now.inspect(b, after.next, i), false);
     compare('shake()', old.shake(a, before.next), now.shake(b, after.next), false);
     count('区間');
     if (before.next.omega < 0) count('逆向きの区間');
@@ -145,8 +158,8 @@ async function checkPart(name, place) {
     const [a, b] = engines;
     const both = /** @type {[any, any]} */ ([old.initialState(a), now.initialState(b)]);
     compare('定義', a.definition, b.definition);
-    compare('initialState()', ...both);
-    compare('初めの inspect()', old.inspect(a, both[0]), now.inspect(b, both[1]), false);
+    compare('initialState()', plainState(both[0]), plainState(both[1]));
+    for (let i = 0; i < both[0].chambers.length; i += 1) compare('初めの inspect()', old.inspect(a, both[0], i), now.inspect(b, both[1], i), false);
     for (const rpm of [1, 937.5, 3000, 6000, -1200]) compare('shakeOrders()', old.shakeOrders(a, rpm), now.shakeOrders(b, rpm), false);
     return both;
   };
@@ -158,17 +171,20 @@ async function checkPart(name, place) {
 
   if (name === 'stopping') {
     for (const id of ['light-flywheel-1', 'early-spark-1']) runSample(id, 4800);
-  } else if (name === 'urls') {
-    checkAddresses();
+  } else if (name === 'urls' || name === 'urls-multi') {
+    checkAddresses(name === 'urls' ? '' : 'v1.1.0-');
   } else if (name.startsWith('rebuilt-')) {
-    checkRebuilt(Number(name.slice('rebuilt-'.length)));
-  } else runSample(name, 4800);
+    checkRebuilt(Number(name.slice('rebuilt-'.length)), null, ENGINES, SECTIONS);
+  } else if (name.startsWith('divided-')) {
+    const layout = name.slice('divided-'.length);
+    checkRebuilt(GROUPS + 1 + LAYOUTS.indexOf(layout), layout, MULTI_ENGINES.count, MULTI_ENGINES.sections);
+  } else runSample(name, /** @type {Record<string, number>} */ (MULTI_SECTIONS)[name] ?? 4800);
   return counts;
 
   /** 公開済みの URL。開いた履歴と書き直した文字を比べ、直前の記録からの計算し直しと、いまの状態からの続きを見る。 */
-  function checkAddresses() {
+  function checkAddresses(/** @type {string} */ version) {
     for (const cpu of ['arm64', 'x64']) {
-      for (const line of readFileSync(join(ROOT, 'tests', 'urls', `${cpu}.txt`), 'utf8').split('\n')) {
+      for (const line of readFileSync(join(ROOT, 'tests', 'urls', `${version}${cpu}.txt`), 'utf8').split('\n')) {
         if (!line.startsWith('v=')) continue;
         const [text = ''] = line.split('\t');
         const [a, b] = [old.decodeShare(text), now.decodeShare(text)];
@@ -177,11 +193,12 @@ async function checkPart(name, place) {
           continue;
         }
         const engines = /** @type {[any, any]} */ ([a.shared.engine, b.shared.engine]);
-        compare('URL の中身', { ...a.shared, engine: null }, { ...b.shared, engine: null }, false);
+        const plainShared = (/** @type {any} */ { opening: { state, before }, ...others }) => ({ ...others, engine: null, state: plainState(state), before: before === undefined ? null : plainState(before) });
+        compare('URL の中身', plainShared(a.shared), plainShared(b.shared), false);
         compare('書き直した文字', old.encodeShare(a.shared), now.encodeShare(b.shared));
         const [before, after] = [old.createSession(engines[0], { opening: a.shared.opening }), now.createSession(engines[1], { opening: b.shared.opening })];
         compare('記録の数', before.latest, after.latest);
-        for (let at = 0; at <= before.latest; at += 1) compare('開いた記録', before.record(at), { ...after.record(at), events: plainEvents(after.record(at).events) });
+        for (let at = 0; at <= before.latest; at += 1) compare('開いた記録', isOldest ? before.record(at) : plainRecord(before.record(at)), plainRecord(after.record(at)));
         if (a.shared.opening.before !== undefined) step(engines, [a.shared.opening.before, b.shared.opening.before]);
         let both = /** @type {[any, any] | null} */ ([a.shared.opening.state, b.shared.opening.state]);
         for (let i = 0; i < 12 && both !== null; i += 1) both = step(engines, both);
@@ -189,8 +206,8 @@ async function checkPart(name, place) {
     }
   }
 
-  /** 組み替えの値と、途中の操作。値は決まった並びのでたらめで、4 回に 1 回は範囲の端にする。 */
-  function checkRebuilt(/** @type {number} */ group) {
+  /** 組み替えの値と、途中の操作。値は決まった並びのでたらめで、4 回に 1 回は範囲の端にする。`layout` があれば、標準のアイドルをその並びにする。 */
+  function checkRebuilt(/** @type {number} */ group, /** @type {string | null} */ layout, /** @type {number} */ engineCount, /** @type {number} */ sections) {
     // tests/helpers.ts の randomNumbers() と同じ。大きな数の掛け算で作ると、桁が落ちて短い周期に入り、同じ条件を何度も調べてしまう
     let seed = 20261226 + group * 7919;
     const random = () => {
@@ -206,8 +223,8 @@ async function checkPart(name, place) {
       return way < 0.25 ? max : min + (max - min) * random();
     };
     const controls = () => ({ throttle: between(0, 1), load: random() < 0.6 ? 0 : between(0, 25), advance: between(-20, 60), spark: random() < 0.85 });
-    const ids = Object.keys(old.SAMPLES);
-    for (let n = 0; n < ENGINES; n += 1) {
+    const ids = layout === null ? Object.keys(old.SAMPLES).filter((id) => (old.SAMPLES[id].layout ?? '1') === '1') : ['idle-1'];
+    for (let n = 0; n < engineCount; n += 1) {
       const id = ids[Math.floor(random() * ids.length)];
       const changes = {
         inertia: random() < 0.2 ? between(0.001, 10) : 0.004 * 100 ** random(),
@@ -218,13 +235,14 @@ async function checkPart(name, place) {
         from: random() < 0.3 ? 'kick' : 'running',
         rpm: between(100, 6000),
         ...controls(),
+        ...(layout === null ? {} : { layout, shaft: 0, from: 'running' }),
       };
       const built = [old, now].map(({ buildEngine, settingsOf }) => buildEngine(id, { ...settingsOf(id), ...changes }));
       if (!built.every(({ ok }) => ok)) throw new Error(JSON.stringify(built));
       kinds.add(JSON.stringify([id, changes]));
       const engines = /** @type {[any, any]} */ (built.map(({ engine }) => engine));
       let both = /** @type {[any, any] | null} */ (start(engines));
-      for (let i = 1; i <= SECTIONS && both !== null; i += 1) {
+      for (let i = 1; i <= sections && both !== null; i += 1) {
         if (i % 23 === 0 || both[0].omega === 0) {
           const next = controls();
           both = [old.withControls(both[0], next), now.withControls(both[1], next)];
@@ -233,7 +251,7 @@ async function checkPart(name, place) {
         both = step(engines, both);
       }
     }
-    if (kinds.size !== ENGINES) throw new Error(`${ENGINES} 台のうち、違うものは ${kinds.size} 台だけです`);
+    if (kinds.size !== engineCount) throw new Error(`${engineCount} 台のうち、違うものは ${kinds.size} 台だけです`);
   }
 }
 

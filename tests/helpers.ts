@@ -1,4 +1,4 @@
-import { type ChamberState, type Controls, type Engine, type Halt, initialState, mapCylinders, parseEngine, type Session, type State } from '../src/engine';
+import { type ChamberState, type Controls, createSession, type Engine, type Halt, initialState, mapCylinders, parseEngine, restoreState, type Session, type State } from '../src/engine';
 import * as motion from '../src/engine/motion';
 import { advance, type Balance, type EngineEvent, type StepLimits } from '../src/engine/section';
 import { freezeState } from '../src/engine/state';
@@ -23,6 +23,34 @@ export const changed = (name: SampleId, change: (json: Json) => void): Json => {
   change(json);
   return json;
 };
+
+/** ノッキングを見る実験の値（設計書 7.4 の `knock-1`）。`change` で、さらに書き換える。 */
+export const knocking = (change: (json: Json) => void = () => {}): Json =>
+  changed('idle-1', (json) => {
+    json.octane = 90;
+    json.cylinders[0].compressionRatio = 13;
+    json.crankshaft.inertia = 0.2;
+    Object.assign(json.start, { rpm: 1700, throttle: 1, load: 16, advance: 14 });
+    change(json);
+  });
+/** 標準のアイドルを、軽油の定義にしたもの。ディーゼルのアイドルの値（`diesel-idle-1`）。 */
+export const diesel = (change: (json: Json) => void = () => {}): Json =>
+  changed('idle-1', (json) => {
+    Object.assign(json, { fuel: 'diesel', wallTemperature: 147 });
+    delete json.intake.throttleArea;
+    json.cylinders[0].compressionRatio = 18;
+    Object.assign(json.crankshaft, { inertia: 0.2, frictionPerSpeed: 0.03 });
+    json.start = { from: 'running', rpm: 1000, amount: 0.3, load: 0, advance: 10, injection: true };
+    change(json);
+  });
+/** 冷えたディーゼルの始動の値（`diesel-cold-1`）。圧縮比 10 */
+export const coldDiesel = (change: (json: Json) => void = () => {}): Json =>
+  diesel((json) => {
+    json.wallTemperature = 27;
+    json.cylinders[0].compressionRatio = 10;
+    Object.assign(json.start, { from: 'kick', rpm: 700 });
+    change(json);
+  });
 
 /** 2 気筒以上の並び */
 export const MULTI = LAYOUT_IDS.filter((name) => name !== '1');
@@ -79,9 +107,9 @@ export function run(engine: Engine, from: State, until: (state: State) => boolea
       break;
     }
     const near = totalAngle(state);
-    for (const { kind, angle, cylinder } of result.events) {
-      const crank = angle + (cylinder === null ? 0 : engine.chambers[cylinder]!.delay);
-      events.push({ kind, angle: crank + 720 * Math.round((near - crank) / 720), cylinder });
+    for (const event of result.events) {
+      const crank = event.angle + (event.cylinder === null ? 0 : engine.chambers[event.cylinder]!.delay);
+      events.push({ ...event, angle: crank + 720 * Math.round((near - crank) / 720) });
     }
     state = result.next;
   }
@@ -102,12 +130,33 @@ export const untilZero = (engine: Engine, from = initialState(engine)): State =>
 export const withState = (state: State, changes: Partial<Omit<State, 'chambers'>>, chamber: Partial<ChamberState> = {}, cylinder = 0): State =>
   freezeState({ ...state, ...changes, chambers: mapCylinders(state.chambers, (content, i) => (i === cylinder ? { ...content, ...chamber } : content)) });
 
+/** 履歴を、渡された状態から始める。 */
+export const open = (engine: Engine, state: State, before?: State) => createSession(engine, { opening: { state, before } });
+/** `state` の直前の記録として、`before` を使えたか */
+export const links = (engine: Engine, before: State, state: State): boolean => !open(engine, state, before).droppedBefore;
+/** 文字にして読み戻したもの。凍結していない、別の値になる */
+export const copied = (state: State): State => JSON.parse(JSON.stringify(state)) as State;
+
+/** 履歴の記録を 1 件ずつ、外へ出して読み戻し、同じ記録になるかを見る。 */
+export function checkRoundTrip(engine: Engine, states: readonly State[]): number {
+  let count = 0;
+  for (const [index, state] of states.entries()) {
+    const restored = restoreState(engine, copied(state));
+    if (restored === null) throw new Error(`断られた: ${JSON.stringify([engine.definition, state])}`);
+    if (JSON.stringify(restored) !== JSON.stringify(state)) throw new Error(`違う: ${JSON.stringify([restored, state])}`);
+    const before = states[index - 1];
+    if (before !== undefined && !links(engine, before, restored)) throw new Error(`つながらない: ${JSON.stringify([engine.definition, before, state])}`);
+    count += 1;
+  }
+  return count;
+}
+
 /** 1 気筒の、1 区間の計算の途中の値。エンジンの中では数の並び（AD-25）なので、テストでは名前で書けるようにする。 */
 const PLACES = {
   angle: motion.ANGLE, omega: motion.OMEGA, resistanceWork: motion.RESISTANCE_WORK,
   mass: motion.placeOf(0, motion.MASS), energy: motion.placeOf(0, motion.ENERGY), fuel: motion.placeOf(0, motion.FUEL),
   gasWork: motion.placeOf(0, motion.GAS_WORK), burnHeat: motion.placeOf(0, motion.BURN_HEAT), wallHeat: motion.placeOf(0, motion.WALL_HEAT),
-  enthalpy: motion.placeOf(0, motion.ENTHALPY),
+  enthalpy: motion.placeOf(0, motion.ENTHALPY), progress: motion.placeOf(0, motion.PROGRESS),
 } as const;
 export type Moment = Readonly<Record<keyof typeof PLACES, number>>;
 export type RateOf = (moment: Moment, after: number) => Moment;
@@ -119,7 +168,7 @@ function writeMoment(moment: Moment, out = motion.createMoment(1)): motion.Momen
 const written = (rate: RateOf): motion.RateOf => (moment, after, out) => void writeMoment(rate(readMoment(moment), after), out);
 
 export const ZERO: Moment = {
-  angle: 0, omega: 0, mass: 0, energy: 0, fuel: 0, gasWork: 0, resistanceWork: 0, burnHeat: 0, wallHeat: 0, enthalpy: 0,
+  angle: 0, omega: 0, mass: 0, energy: 0, fuel: 0, gasWork: 0, resistanceWork: 0, burnHeat: 0, wallHeat: 0, enthalpy: 0, progress: 0,
 };
 /** エンジンの式で、1 気筒の値の変わる速さを求める。 */
 export const rateOf = (engine: Engine, controls: Controls, direction: motion.Direction, burn: ChamberState['burn']): RateOf => (moment, after) => {
@@ -190,6 +239,19 @@ export function randomDefinition(random: () => number): Json {
   });
 }
 
+/** 範囲の中の、でたらめな、オクタン価のあるガソリンか、軽油の定義。火が付きやすい値を多めにする。 */
+export function randomIgnition(random: () => number, fuel: 'gasoline' | 'diesel'): Json {
+  const pick = picker(random);
+  const json = randomDefinition(random);
+  if (random() < 0.6) json.crankshaft.inertia = pick(0.05, 1); // 軽すぎると、火が付く前に止まる
+  if (random() < 0.6) json.cylinders[0].compressionRatio = pick(12, 25);
+  if (random() < 0.6) Object.assign(json.start, { load: pick(0, 20), rpm: pick(200, 3000) });
+  if (fuel === 'gasoline') return { ...json, octane: pick(80, 100) };
+  delete json.intake.throttleArea;
+  const { throttle: amount, spark: injection, ...start } = json.start;
+  return { ...json, fuel, wallTemperature: pick(0, 250), start: { ...start, amount, injection } };
+}
+
 /** 終わりまで動かし、最初の反転と、その後を調べる（設計書 3.8）。 */
 export function outcome(engine: Engine) {
   let state = initialState(engine);
@@ -225,3 +287,13 @@ export function varied(name: SampleId, friction: number, heat: number): Engine {
 }
 /** 摩擦と発熱の、9 通りの組（TST-03） */
 export const NINE = [0.9, 1, 1.1].flatMap((friction) => [0.9, 1, 1.1].map((heat) => [friction, heat] as const));
+/** 摩擦・発熱・着火の遅れの、27 通りの組（TST-07） */
+export const TWENTY_SEVEN = NINE.flatMap(([friction, heat]) => [0.9, 1, 1.1].map((delay) => [friction, heat, delay] as const));
+/** 摩擦の 2 つの項・発熱・着火の遅れを、同じ割合で変えたエンジン。 */
+export function variedIgnition(json: Json, friction: number, heat: number, delay: number): Engine {
+  const { crankshaft } = json;
+  const engine = engineOf({ ...json, crankshaft: { ...crankshaft, friction: crankshaft.friction * friction, frictionPerSpeed: crankshaft.frictionPerSpeed * friction } });
+  const { ignitionDelay } = engine;
+  if (ignitionDelay === null) throw new Error('自然着火を計算しない定義です');
+  return { ...engine, fuel: { ...engine.fuel, heat: engine.fuel.heat * heat }, ignitionDelay: (pressure, temperature) => delay * ignitionDelay(pressure, temperature) };
+}

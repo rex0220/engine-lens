@@ -1,4 +1,4 @@
-import type { Controls, Stroke } from '../engine';
+import type { GasolineControls, Stroke } from '../engine';
 import type { Change, Cost, Extent, Gain, Headline, Seat, Story, StrokeAccount, Topic } from '../explain';
 import * as f from './format';
 import type { Text } from './index';
@@ -85,7 +85,7 @@ const isGain = (way: Cost | Gain): way is Gain => way === 'expand' || way === 'a
 
 /** 変えた操作の、前と後 */
 function changeText({ key, from, to }: Change, { story: { changed: t } }: Text): string {
-  const write = (value: Controls[keyof Controls]): string => {
+  const write = (value: GasolineControls[keyof GasolineControls]): string => {
     if (typeof value === 'boolean') return value ? t.spark.on : t.spark.off;
     return { throttle: f.percent(value, 1), load: f.load(value), advance: f.degrees(value), spark: '' }[key];
   };

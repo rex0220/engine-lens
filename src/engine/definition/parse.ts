@@ -1,6 +1,6 @@
 import { firstState } from '../start';
 import { compileEngine, type Engine } from './compile';
-import { between, CONTROL_RANGES, type Range, type Span } from './ranges';
+import { between, DIESEL_CONTROLS, GASOLINE_CONTROLS, type Range, type Span } from './ranges';
 import type {
   BalancerDefinition,
   CrankshaftDefinition,
@@ -8,7 +8,6 @@ import type {
   Diagnostic,
   EngineDefinition,
   FuelName,
-  IntakeDefinition,
   StartDefinition,
   ValveDefinition,
 } from './types';
@@ -42,18 +41,23 @@ const CYLINDER = {
   delay: { accepts: (value: number) => value >= 0 && value < 720, expected: '0 以上 720 未満' },
 } satisfies Readonly<Record<Exclude<keyof CylinderDefinition, 'id'>, Range>>;
 // 面積とピストンの面積の比は、別に調べる
-const INTAKE: Readonly<Record<keyof IntakeDefinition, Range>> = {
+const INTAKE: Readonly<Record<keyof ValveDefinition, Range>> = {
   open: between(-60, 40),
   close: between(150, 280),
   area: POSITIVE,
-  throttleArea: POSITIVE,
 };
+/** 絞り。軽油の定義には無い */
+const THROTTLED = { ...INTAKE, throttleArea: POSITIVE };
 const EXHAUST: Readonly<Record<keyof ValveDefinition, Range>> = {
   open: between(440, 570),
   close: between(680, 780),
   area: POSITIVE,
 };
 const START_RPM = between(100, 6000);
+/** 着火の遅れの式が使える範囲（AD-31） */
+const OCTANE = between(80, 100);
+/** 壁の温度（℃） */
+const WALL = between(0, 250);
 /** 画面で組み替えられる数の範囲（設計書 5.11）。往復する部品の質量は、全気筒の合計（6.4）。 */
 export const RANGES = Object.freeze({
   inertia: CRANKSHAFT.inertia,
@@ -80,12 +84,21 @@ const MAX_CYLINDERS = 6;
 /** 動かせる並び。気筒ごとの遅れを、1 番から順に書いたもの（DEF-09） */
 const DELAYS: readonly (readonly number[])[] = [[0], [0, 360], [0, 180], [0, 540, 180, 360], [0, 480, 240, 600, 120, 360]];
 
+/** 燃料によって、書けないことのある項目と、書ける燃料（DEF-12・13） */
+const OWNERS: ReadonlyMap<string, string> = new Map([
+  ...['octane', 'intake.throttleArea', 'start.throttle', 'start.spark'].map((where) => [where, 'ガソリン'] as const),
+  ...['wallTemperature', 'start.amount', 'start.injection'].map((where) => [where, '軽油'] as const),
+]);
+
 const isFields = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const keysOf = <T extends object>(ranges: T): (keyof T & string)[] => Object.keys(ranges) as (keyof T & string)[];
 
-/** 形と値は正しいが、まだ動かせないところ（DEF-08・DEF-09・DEF-11、設計書 6.3）。 */
-function unsupportedIn({ balancer, cylinders, fuel, start }: EngineDefinition): readonly Diagnostic[] {
+/** 検査を通った定義。水素は、まだ動かせないので `EngineDefinition` に入れていない */
+type Checked = EngineDefinition | (Omit<EngineDefinition, 'fuel'> & { readonly fuel: 'hydrogen' });
+
+/** 形と値は正しいが、まだ動かせないところ（DEF-08・DEF-09・DEF-11〜13、設計書 6.3・7.3）。 */
+function unsupportedIn({ balancer, cylinders, start, ...definition }: Checked): readonly Diagnostic[] {
   const found: Diagnostic[] = [];
   const report = (where: string, message: string): void => void found.push({ kind: 'unsupported', where, message });
   if (!DELAYS.some((delays) => delays.length === cylinders.length && delays.every((delay, i) => delay === cylinders[i]?.delay))) {
@@ -97,7 +110,9 @@ function unsupportedIn({ balancer, cylinders, fuel, start }: EngineDefinition): 
   }
   if (cylinders.length > 1 && start.from !== 'running') report('start.from', '気筒が 2 つ以上のエンジンは、まだキックでは始められません。');
   if (cylinders.length > 1 && balancer.shaft !== 0) report('balancer.shaft', '気筒が 2 つ以上のエンジンには、まだバランサー軸を付けられません。');
-  if (fuel !== 'gasoline') report('fuel', 'ガソリンのほかの燃料は、まだ使えません。');
+  if (cylinders.length > 1 && 'octane' in definition) report('octane', '気筒が 2 つ以上のエンジンでは、まだノッキングを計算できません。');
+  if (cylinders.length > 1 && definition.fuel === 'diesel') report('fuel', '気筒が 2 つ以上のエンジンには、まだ軽油を使えません。');
+  if (definition.fuel === 'hydrogen') report('fuel', '水素は、まだ使えません。');
   return found;
 }
 
@@ -127,9 +142,14 @@ export function parseEngine(input: unknown): ParseResult {
     if (!/^\w+$/.test(key)) return `${where}[${JSON.stringify(key)}]`; // `intake.area` という名前と、intake の中の area を区別する
     return where === '' ? key : `${where}.${key}`;
   };
-  const checkFields = (fields: Fields, where: string, keys: readonly string[]): void => {
+  const checkFields = (fields: Fields, where: string, keys: readonly string[], optional: readonly string[] = []): void => {
     for (const key of keys) if (!Object.hasOwn(fields, key)) report(pathOf(where, key), '項目がありません。');
-    for (const key of Object.keys(fields)) if (!keys.includes(key)) report(pathOf(where, key), '知らない項目です。');
+    for (const key of Object.keys(fields)) {
+      if (keys.includes(key) || optional.includes(key)) continue;
+      const path = pathOf(where, key);
+      const owner = OWNERS.get(path);
+      report(path, owner === undefined ? '知らない項目です。' : `${owner}の定義だけに書ける項目です。`);
+    }
   };
   /** 項目の値が条件に合えば返す。項目が無いことは checkFields が知らせる。 */
   const read = <T>(fields: Fields, where: string, key: string, accepts: (value: unknown) => value is T, expected: string): T | undefined => {
@@ -148,9 +168,9 @@ export function parseEngine(input: unknown): ParseResult {
     report(pathOf(where, key), `${range.expected}にしてください。`);
     return undefined;
   };
-  const readNumbers = <K extends string>(fields: Fields, where: string, ranges: Readonly<Record<K, Range>>): Partial<Record<K, number>> => {
+  const readNumbers = <K extends string>(fields: Fields, where: string, ranges: Readonly<Partial<Record<K, Range>>>): Partial<Record<K, number>> => {
     const values: Partial<Record<K, number>> = {};
-    for (const key of keysOf(ranges)) values[key] = readNumber(fields, where, key, ranges[key]);
+    for (const [key, range] of Object.entries(ranges) as [K, Range][]) values[key] = readNumber(fields, where, key, range);
     return values;
   };
   const isText = (max: number) => (value: unknown): value is string =>
@@ -163,21 +183,33 @@ export function parseEngine(input: unknown): ParseResult {
   };
 
   const top: Fields = input;
-  checkFields(top, '', ['format', 'version', 'name', 'crankshaft', 'balancer', 'cylinders', 'intake', 'exhaust', 'fuel', 'start']);
+  // 燃料が決まらなければ、ガソリンの形とみなして、ほかの誤りも知らせる
+  const isDiesel = top.fuel === 'diesel';
+  checkFields(
+    top,
+    '',
+    ['format', 'version', 'name', 'crankshaft', 'balancer', 'cylinders', 'intake', 'exhaust', 'fuel', 'start', ...(isDiesel ? ['wallTemperature'] : [])],
+    isDiesel || top.fuel === 'hydrogen' ? [] : ['octane'],
+  );
   const name = read(top, '', 'name', isText(100), '1〜100 文字の文字列');
   const crankshaft = readNumbers(section('crankshaft', keysOf(CRANKSHAFT)), 'crankshaft', CRANKSHAFT);
   const balancer = readNumbers(section('balancer', keysOf(BALANCER)), 'balancer', BALANCER);
-  const intake = readNumbers(section('intake', keysOf(INTAKE)), 'intake', INTAKE);
+  const intakeRanges: Partial<typeof THROTTLED> = isDiesel ? INTAKE : THROTTLED;
+  const intake = readNumbers<keyof typeof THROTTLED>(section('intake', keysOf(intakeRanges)), 'intake', intakeRanges);
   const exhaust = readNumbers(section('exhaust', keysOf(EXHAUST)), 'exhaust', EXHAUST);
   const fuel = read(top, '', 'fuel', (v): v is FuelName => FUELS.some((known) => known === v), `${FUELS.map((known) => `"${known}"`).join('・')} のどれか`);
 
-  const startFields = section('start', ['from', 'rpm', ...keysOf(CONTROL_RANGES), 'spark']);
+  const octane = isDiesel ? undefined : readNumber(top, '', 'octane', OCTANE);
+  const wallTemperature = isDiesel ? readNumber(top, '', 'wallTemperature', WALL) : undefined;
+
+  const { ranges: controlRanges, toggle } = isDiesel ? DIESEL_CONTROLS : GASOLINE_CONTROLS;
+  const startFields = section('start', ['from', 'rpm', ...Object.keys(controlRanges), toggle]);
   const from = read(startFields, 'start', 'from', (v): v is StartDefinition['from'] => STARTS.some((known) => known === v), '"running" か "kick" ');
   const start = {
     from,
     rpm: readNumber(startFields, 'start', 'rpm', START_RPM),
-    ...readNumbers(startFields, 'start', CONTROL_RANGES),
-    spark: read(startFields, 'start', 'spark', (v): v is boolean => typeof v === 'boolean', 'true か false '),
+    ...readNumbers(startFields, 'start', controlRanges as Readonly<Record<string, Range>>),
+    [toggle]: read(startFields, 'start', toggle, (v): v is boolean => typeof v === 'boolean', 'true か false '),
   };
 
   const cylinders: Partial<CylinderDefinition>[] = [];
@@ -220,9 +252,14 @@ export function parseEngine(input: unknown): ParseResult {
   if (errors.length > 0) return failed(errors);
 
   // 誤りが無ければ、すべての項目がそろっている
-  const definition = { name, crankshaft, balancer, cylinders, intake, exhaust, fuel, start } as EngineDefinition;
+  const definition = {
+    name, crankshaft, balancer, cylinders, intake, exhaust, fuel,
+    ...(octane === undefined ? {} : { octane }), // 書いていなければ、項目も作らない。公開した定義の形を変えないため（SHR-05）
+    ...(wallTemperature === undefined ? {} : { wallTemperature }),
+    start,
+  } as unknown as Checked;
   const unsupported = unsupportedIn(definition);
-  if (unsupported.length > 0) return failed(unsupported);
+  if (unsupported.length > 0 || definition.fuel === 'hydrogen') return failed(unsupported);
   const engine = compileEngine(definition);
   // 値がどれも範囲の中でも、組み合わせが極端だと、2 番から後の気筒を初めの角度まで回せない（2aC-01）
   if (firstState(engine) === null) return failed([{ kind: 'unsupported', where: 'cylinders', message: 'この値の組み合わせでは、2 番から後の気筒の、初めの状態を計算できません。' }]);

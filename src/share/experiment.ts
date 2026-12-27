@@ -1,4 +1,4 @@
-import { type Controls, type Engine, parseEngine, type ParseResult, RANGES, type Span, type StartDefinition } from '../engine';
+import { controlOf, type Controls, type Engine, type GasolineControls, parseEngine, type ParseResult, RANGES, type Span, type StartDefinition } from '../engine';
 import { MODELS, type SampleId, SAMPLES } from '../samples';
 import { divide, type LayoutId } from './layout';
 
@@ -20,8 +20,8 @@ export interface BuildSettings {
   readonly from: StartDefinition['from'];
   readonly rpm: number;
 }
-/** 組み替える値と、操作の初めの値 */
-export interface Settings extends BuildSettings, Controls {}
+/** 組み替える値と、操作の初めの値。いまは、ガソリンの実験だけ（7.10 の 1） */
+export interface Settings extends BuildSettings, GasolineControls {}
 
 export type BuildKey = keyof BuildSettings;
 export type SettingKey = keyof Settings;
@@ -29,7 +29,7 @@ export type SettingKey = keyof Settings;
 export type NumberKey = Exclude<BuildKey, 'layout' | 'from'>;
 
 export const BUILD_KEYS = ['layout', 'inertia', 'ratio', 'mass', 'weight', 'shaft', 'from', 'rpm'] as const satisfies readonly BuildKey[];
-export const CONTROL_KEYS = ['throttle', 'load', 'advance', 'spark'] as const satisfies readonly (keyof Controls)[];
+export const CONTROL_KEYS = ['throttle', 'load', 'advance', 'spark'] as const satisfies readonly (keyof GasolineControls)[];
 /** 並べる順。共有 URL も、この順で書く（5.12） */
 export const SETTING_KEYS: readonly SettingKey[] = [...BUILD_KEYS, ...CONTROL_KEYS];
 
@@ -112,7 +112,7 @@ export function changesFrom(settings: Settings, controls: Controls): readonly Ch
   return [
     ...BUILD_KEYS.filter((key) => settings[key] !== STANDARD[key]).map((key) => ({ kind: 'setting', key }) as const),
     ...CONTROL_KEYS.flatMap((key): readonly Change[] => {
-      if (controls[key] !== STANDARD[key]) return [{ kind: 'control', key }];
+      if (controlOf(controls, key) !== STANDARD[key]) return [{ kind: 'control', key }];
       return settings[key] !== STANDARD[key] ? [{ kind: 'start', key }] : [];
     }),
   ];

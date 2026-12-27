@@ -1,10 +1,9 @@
 import { cylinderAngle } from './cylinders';
 import type { Engine } from './definition/compile';
-import type { Controls } from './definition/types';
 import { isSameState, linkBetween } from './restore';
 import { advance, type EngineEvent, type FailureReason } from './section';
 import { initialState } from './start';
-import { changesBetween, cylinderOf, type State, withControls } from './state';
+import { changesBetween, type ControlChanges, cylinderOf, type State, withControls } from './state';
 
 /** その記録ができた理由。`changes` は、実際に変わった操作の値。 */
 export type Cause =
@@ -12,7 +11,7 @@ export type Cause =
   /** 渡された状態から始めた（共有 URL など） */
   | { readonly type: 'opened' }
   | { readonly type: 'section' }
-  | { readonly type: 'control'; readonly changes: Partial<Controls> };
+  | { readonly type: 'control'; readonly changes: ControlChanges };
 
 /** 履歴の 1 件。中まで凍結してあるので、外へそのまま渡せる。 */
 export interface HistoryRecord {
@@ -51,7 +50,7 @@ export interface Session {
   /** 残っている記録へ移る。範囲の外なら例外 */
   seek(position: number): void;
   /** 操作を変える。過去位置なら、後の記録を捨てる。値が変わらなければ、何も変えずに false を返す */
-  control(changes: Partial<Controls>): boolean;
+  control(changes: ControlChanges): boolean;
   /** 定義の初めの状態だけの履歴に戻す。渡された状態から始めたときも同じ（STP-10） */
   reset(): void;
 }

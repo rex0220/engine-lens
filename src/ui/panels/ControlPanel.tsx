@@ -1,4 +1,5 @@
 import { type Ref, useState } from 'react';
+import { isIgnitionOn } from '../../engine';
 import type { Text } from '../../text';
 import { degrees, fixed, load, percent } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';
@@ -22,7 +23,7 @@ export function ControlPanel({ player, act, cylinder, runButton, text }: Control
   const [isOpen, setIsOpen] = useState(false);
   const t = text.controls;
   const { motion, record, oldest, latest } = player;
-  const { spark } = record.state.controls;
+  const spark = isIgnitionOn(record.state.controls);
   /** まとめて進めている間は、「止める」と Reset のほかを押せない（5.5） */
   const isLocked = motion === 'skip';
   const knob = { player, act, disabled: isLocked };

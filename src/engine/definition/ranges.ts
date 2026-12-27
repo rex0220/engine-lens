@@ -1,4 +1,4 @@
-import type { Controls } from './types';
+import type { Controls, DieselControls, GasolineControls } from './types';
 
 // 数の範囲（docs/architecture.md 3.2）。定義の検査（parse.ts）と、状態の検査の両方で使う。
 
@@ -18,9 +18,22 @@ export const between = (min: number, max: number): Span => ({
   accepts: (value) => value >= min && value <= max,
   expected: `${min} 以上 ${max} 以下`,
 });
-/** 運転中に変えられる数の範囲。 */
-export const CONTROL_RANGES: Readonly<Record<Exclude<keyof Controls, 'spark'>, Range>> = {
-  throttle: between(0, 1),
-  load: between(0, 1000),
-  advance: between(-20, 60),
-};
+const LOAD = between(0, 1000);
+const ADVANCE = between(-20, 60);
+/** 運転中に変えられる値の決まり。数の範囲と、入り切りする値の名前。 */
+export interface ControlRules {
+  readonly ranges: Readonly<Record<string, Range>>;
+  readonly toggle: string;
+}
+/** 燃料ごとの決まり（AD-35）。 */
+export const GASOLINE_CONTROLS = {
+  ranges: { throttle: between(0, 1), load: LOAD, advance: ADVANCE } satisfies Record<Exclude<keyof GasolineControls, 'spark'>, Range>,
+  toggle: 'spark',
+} as const satisfies ControlRules;
+export const DIESEL_CONTROLS = {
+  ranges: { amount: between(0, 1), load: LOAD, advance: ADVANCE } satisfies Record<Exclude<keyof DieselControls, 'injection'>, Range>,
+  toggle: 'injection',
+} as const satisfies ControlRules;
+
+/** 軽油の操作か。 */
+export const areDiesel = (controls: Controls): controls is DieselControls => Object.hasOwn(controls, 'injection');

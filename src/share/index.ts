@@ -1,4 +1,4 @@
-import { type ChamberState, type Engine, initialState, mapCylinders, type Opening, type PerCylinder, restoreState, type State } from '../engine';
+import { type ChamberState, controlOf, type Engine, type GasolineControls, initialState, mapCylinders, type Opening, type PerCylinder, restoreState, type State } from '../engine';
 import { isSampleId, type SampleId } from '../samples';
 import { type Build, buildEngine, canDivide, CONTROL_KEYS, differing, SETTING_KEYS, type SettingKey, type Settings, settingsOf } from './experiment';
 import { isLayoutId } from './layout';
@@ -43,11 +43,11 @@ const CONTENT_KEYS = ['mass', 'energy', 'fuel', 'fired', 'age', 'duration'] as c
 
 /** 状態を `,` でつなぐ。燃えていなければ、`age` と `duration` は空。`String()` は、読み戻すとビットまで同じになる、いちばん短い十進で書く。 */
 function writeState(state: State): string {
-  const contents = state.chambers.flatMap(({ burn, ...content }) => {
-    const values = { ...content, age: burn?.age ?? '', duration: burn?.duration ?? '' };
+  const contents = state.chambers.flatMap(({ mass, energy, fuel, fired, burn }) => {
+    const values = { mass, energy, fuel, fired, age: burn?.age ?? '', duration: burn?.duration ?? '' };
     return CONTENT_KEYS.map((key) => values[key]);
   });
-  return [...WHOLE_KEYS.map((key) => state[key]), ...contents, ...CONTROL_KEYS.map((key) => state.controls[key])].map(write).join();
+  return [...WHOLE_KEYS.map((key) => state[key]), ...contents, ...CONTROL_KEYS.map((key) => controlOf(state.controls, key) ?? '')].map(write).join();
 }
 
 /** 読んだ値。書き方の違うものは null */
@@ -55,9 +55,9 @@ type Read<T> = { readonly [K in keyof T]: T[K] | null };
 const isRead = <T extends object>(values: Read<T>): values is T & Read<T> => !Object.values(values).includes(null);
 
 function readContent([mass, energy, fuel, fired, age, duration]: readonly string[]): ChamberState | null {
-  const content: Read<Omit<ChamberState, 'burn'>> = { mass: readNumber(mass), energy: readNumber(energy), fuel: readNumber(fuel), fired: readBoolean(fired) };
+  const content: Read<Pick<ChamberState, 'mass' | 'energy' | 'fuel' | 'fired'>> = { mass: readNumber(mass), energy: readNumber(energy), fuel: readNumber(fuel), fired: readBoolean(fired) };
   const burn: Read<NonNullable<ChamberState['burn']>> | null = age === '' && duration === '' ? null : { age: readNumber(age), duration: readNumber(duration) };
-  return isRead(content) && (burn === null || isRead(burn)) ? { ...content, burn } : null;
+  return isRead(content) && (burn === null || isRead(burn)) ? { ...content, burn, autoignition: null } : null;
 }
 /** `writeState()` の書いたものを読む。値の数が合わなければ null。ありうる状態かどうかは調べない。 */
 function readState(text: string, { chambers }: Engine): State | null {
@@ -68,7 +68,7 @@ function readState(text: string, { chambers }: Engine): State | null {
   const [cycle, angle, omega, time, cycleEnergy] = parts;
   const whole: Read<Pick<State, (typeof WHOLE_KEYS)[number]>> = { cycle: readNumber(cycle), angle: readNumber(angle), omega: readNumber(omega), time: readNumber(time), cycleEnergy: readNumber(cycleEnergy) };
   const [throttle, load, advance, spark] = parts.slice(end);
-  const controls: Read<State['controls']> = { throttle: readNumber(throttle), load: readNumber(load), advance: readNumber(advance), spark: readBoolean(spark) };
+  const controls: Read<GasolineControls> = { throttle: readNumber(throttle), load: readNumber(load), advance: readNumber(advance), spark: readBoolean(spark) };
   const contents = mapCylinders(chambers, (_, i) => {
     const from = WHOLE_KEYS.length + CONTENT_KEYS.length * i;
     return readContent(parts.slice(from, from + CONTENT_KEYS.length));

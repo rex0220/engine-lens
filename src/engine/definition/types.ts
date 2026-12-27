@@ -44,35 +44,62 @@ export interface IntakeDefinition extends ValveDefinition {
 
 export type FuelName = 'gasoline' | 'diesel' | 'hydrogen';
 
-/** 運転中に変えられる値（STP-07）。 */
-export interface Controls {
-  /** 絞りの開き。0〜1 */
-  readonly throttle: number;
+/** どの燃料でも、運転中に変えられる値。 */
+interface CommonControls {
   /** 負荷のトルク（N·m） */
   readonly load: number;
-  /** 進角（度）。負は、上死点より後 */
+  /** 進角（度）。軽油では、噴射を上死点の何度前にするか。負は、上死点より後 */
   readonly advance: number;
+}
+/** ガソリンのエンジンの、運転中に変えられる値（STP-07）。 */
+export interface GasolineControls extends CommonControls {
+  /** 絞りの開き。0〜1 */
+  readonly throttle: number;
   /** 点火するか */
   readonly spark: boolean;
 }
+/** ディーゼルの、運転中に変えられる値（STP-12）。 */
+export interface DieselControls extends CommonControls {
+  /** 噴く量。0〜1。1 は、空気が燃え切る量の 1.4 倍あるところ（設計書 7.3） */
+  readonly amount: number;
+  /** 噴射するか */
+  readonly injection: boolean;
+}
+/** 運転中に変えられる値。燃料ごとに型を分ける（AD-35） */
+export type Controls = GasolineControls | DieselControls;
 
-export interface StartDefinition extends Controls {
-  /** `running` は吸気の上死点で燃え残りのガスから、`kick` は圧縮の始まる下死点で混合気から始める（DEF-06） */
+interface StartPoint {
+  /** `running` は吸気の上死点で燃え残りのガスから、`kick` は圧縮の始まる下死点で、吸い込んだばかりのガスから始める（DEF-06） */
   readonly from: 'running' | 'kick';
   readonly rpm: number;
 }
+export type StartDefinition = StartPoint & Controls;
 
-export interface EngineDefinition {
+interface CommonDefinition {
   readonly name: string;
   readonly crankshaft: CrankshaftDefinition;
   readonly balancer: BalancerDefinition;
   /** 先頭が 1 番 */
   readonly cylinders: readonly CylinderDefinition[];
-  readonly intake: IntakeDefinition;
   readonly exhaust: ValveDefinition;
-  readonly fuel: FuelName;
-  readonly start: StartDefinition;
 }
+export interface GasolineDefinition extends CommonDefinition {
+  readonly fuel: 'gasoline';
+  /** オクタン価。書かなければ、ノッキングを計算しない（DEF-12、SHR-05） */
+  readonly octane?: number;
+  readonly intake: IntakeDefinition;
+  readonly start: StartPoint & GasolineControls;
+}
+/** 軽油の定義。絞りは無い（DEF-13） */
+export interface DieselDefinition extends CommonDefinition {
+  readonly fuel: 'diesel';
+  /** 壁の温度（℃） */
+  readonly wallTemperature: number;
+  readonly intake: ValveDefinition;
+  readonly start: StartPoint & DieselControls;
+}
+/** 動かせる定義。 */
+export type EngineDefinition = GasolineDefinition | DieselDefinition;
 
 /** 検査で見つかったこと。`error` は書き誤り、`unsupported` は、正しいがまだ動かせないもの（DEF-08）。 */
 export interface Diagnostic {

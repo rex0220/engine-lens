@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { type Controls, CYCLE, type Engine, type State } from '../../engine';
+import { type Controls, CYCLE, type Engine, isIgnitionOn, type State } from '../../engine';
 import { cylinderCycle } from '../../explain';
 import type { Text } from '../../text';
 import { degrees, UNITS } from '../../text/format';
@@ -45,10 +45,10 @@ function Strokes({ area: { left, right, top, bottom }, x, isPlain: plain, text }
 }
 
 /** 弁の開いている範囲と、点火の角度（5.8）。 */
-function Marks({ engine: { definition }, controls: { advance, spark }, area: { left, top }, x, text }: { readonly engine: Engine; readonly controls: Controls; readonly area: Area; readonly x: (angle: number) => number; readonly text: Text }) {
+function Marks({ engine: { definition }, controls, area: { left, top }, x, text }: { readonly engine: Engine; readonly controls: Controls; readonly area: Area; readonly x: (angle: number) => number; readonly text: Text }) {
   const t = text.wave.marks;
   const lane = (row: number): number => top - 9 - LANE * (2.5 - row);
-  const at = 360 - advance;
+  const at = 360 - controls.advance;
   return (
     <>
       {(['intake', 'exhaust'] as const).map((side, row) => (
@@ -66,7 +66,7 @@ function Marks({ engine: { definition }, controls: { advance, spark }, area: { l
       <text x={left - 4} y={lane(2) + FONT * 0.35} textAnchor="end">
         {t.spark}
       </text>
-      {spark ? <path data-part="spark-angle" transform={`translate(${x(at)} ${lane(2)})`} d="M-5 -4H5L0 5z" className="fill-burning" /> : null}
+      {isIgnitionOn(controls) ? <path data-part="spark-angle" transform={`translate(${x(at)} ${lane(2)})`} d="M-5 -4H5L0 5z" className="fill-burning" /> : null}
     </>
   );
 }

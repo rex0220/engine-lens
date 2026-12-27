@@ -239,6 +239,15 @@ describe('刻みの誤差（設計書 3.5 の 4、AD-17・AD-18）', () => {
     expect((error * 1e-10 * scale) / actual).toBeCloseTo(1, 1); // 許す誤差は、比べる大きさの 100 億分の 1
   });
 
+  it('着火の進みだけが指数関数で増えるときも、誤差の見積もりが本当の誤差と合う。比べる大きさは 1（PHY-11、設計書 7.3）', () => {
+    const from = { ...ZERO, omega: 100, mass: 1e-3, energy: 200, progress: 0.5 };
+    const h = 0.1;
+    const { next, error } = stepPair((moment) => ({ ...ZERO, progress: moment.progress }), from, h);
+    const actual = Math.abs(next.progress - from.progress * Math.exp(h));
+    expect(error).toBeGreaterThan(1);
+    expect((error * 1e-10) / actual).toBeCloseTo(1, 1);
+  });
+
   it('0C-01: 急に減速しても収支が合い、止まる角度の先にある弁は開かない（PHY-07・STP-09）', () => {
     const engine = engineOf(
       changed('idle-1', (json) => {

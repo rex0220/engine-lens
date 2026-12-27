@@ -1,4 +1,4 @@
-import { type Controls, CYCLE, RADIANS_PER_SECOND_PER_RPM, type Shake, shakeOrders, type Stroke, strokeBetween } from '../../engine';
+import { controlOf, type Controls, CYCLE, type GasolineControls, RADIANS_PER_SECOND_PER_RPM, type Shake, shakeOrders, type Stroke, strokeBetween } from '../../engine';
 import { cycleOf, endsOf, type Ignition, ignitionOf } from '../../explain';
 import { CONTROL_KEYS, differing, type SettingKey, type Settings } from '../../share/experiment';
 import type { Player } from './player';
@@ -123,9 +123,9 @@ export function createComparer(player: Player, settings: Settings): Comparer {
 
 /** 前と後の、値の違い。組み替えの値、操作の初めの値、終わりの操作の値の順。 */
 export function differencesBetween(before: Outcome, after: Outcome): readonly Difference[] {
-  const isControl = (key: SettingKey): key is keyof Controls => CONTROL_KEYS.some((each) => each === key);
+  const isControl = (key: SettingKey): key is keyof GasolineControls => CONTROL_KEYS.some((each) => each === key);
   return [
     ...differing(before.settings, after.settings).map((key) => ({ kind: isControl(key) ? 'start' : 'setting', key }) as const),
-    ...CONTROL_KEYS.filter((key) => before.controls[key] !== after.controls[key]).map((key) => ({ kind: 'end', key }) as const),
+    ...CONTROL_KEYS.filter((key) => controlOf(before.controls, key) !== controlOf(after.controls, key)).map((key) => ({ kind: 'end', key }) as const),
   ];
 }

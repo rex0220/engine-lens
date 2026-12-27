@@ -4,6 +4,8 @@ export const CYCLE = 720;
 export const RADIANS_PER_DEGREE = Math.PI / 180;
 /** 1 rpm は何 rad/s か */
 export const RADIANS_PER_SECOND_PER_RPM = Math.PI / 30;
+/** 0 ℃ は何 K か */
+export const ZERO_CELSIUS = 273.15;
 
 /** 0 以上 720 未満に直す。初めから範囲の中にある角度は、最後の桁まで変えない（設計書 付録 B.2）。 */
 export function foldAngle(angle: number): number {

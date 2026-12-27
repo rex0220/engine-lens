@@ -1,14 +1,32 @@
 import { cylinderAngle, type PerCylinder } from './cylinders';
 import type { Chamber, Engine } from './definition/compile';
-import { CONTROL_RANGES } from './definition/ranges';
-import type { Controls } from './definition/types';
+import { areDiesel, type ControlRules, DIESEL_CONTROLS, GASOLINE_CONTROLS } from './definition/ranges';
+import type { Controls, DieselControls, GasolineControls } from './definition/types';
 import { AMBIENT, type Gas, pressureOf } from './gas';
 
+/** 噴いた軽油が、火を待っている間のこと（AD-37）。 */
+export interface Injected {
+  /** 噴いた気筒の角度（度） */
+  readonly angle: number;
+  /** 噴いてからの時間（秒） */
+  readonly age: number;
+}
+/** 自然着火の途中のようす（設計書 7.3）。 */
+export interface Autoignition {
+  /** 着火の進み。0〜1 で、1 に届くと火が付く。気筒の角度で 180° を通ると 0 に戻る */
+  readonly progress: number;
+  /** ガソリンの炎が広がっている間だけ、まだ燃えていない混合気を、断熱で大気圧に戻したときの温度（K） */
+  readonly reference: number | null;
+  /** 軽油が火を待っている間だけ */
+  readonly injected: Injected | null;
+}
 export interface ChamberState extends Gas {
-  /** この圧縮で、点火を済ませたか。気筒の角度で 180° を通ると偽に戻る（AD-15） */
+  /** この圧縮で、点火か噴射を済ませたか。自然に火が付いたときも真。気筒の角度で 180° を通ると偽に戻る（AD-15） */
   readonly fired: boolean;
-  /** 燃えている途中なら、点火からの時間と、燃える時間（秒） */
+  /** 燃えている途中なら、燃え始めからの時間と、燃える時間（秒） */
   readonly burn: { readonly age: number; readonly duration: number } | null;
+  /** 自然着火を計算しない定義なら null（SHR-05） */
+  readonly autoignition: Autoignition | null;
 }
 
 /** エンジンの状態。圧力・温度・トルク・行程・止まっているかどうかは、ここから求める（設計書 3.4）。 */
@@ -31,6 +49,10 @@ export interface State {
 export function freezeState(state: State): State {
   for (const chamber of state.chambers) {
     if (chamber.burn !== null) Object.freeze(chamber.burn);
+    if (chamber.autoignition !== null) {
+      if (chamber.autoignition.injected !== null) Object.freeze(chamber.autoignition.injected);
+      Object.freeze(chamber.autoignition);
+    }
     Object.freeze(chamber);
   }
   Object.freeze(state.chambers);
@@ -66,28 +88,46 @@ export const gasTorque = (engine: Engine, state: State): number =>
 export const isStopped = (engine: Engine, state: State): boolean =>
   state.omega === 0 && Math.abs(gasTorque(engine, state)) <= engine.friction + state.controls.load;
 
+/** 操作の値の変更。燃料の違うものを混ぜない（AD-35） */
+export type ControlChanges = Partial<GasolineControls> | Partial<DieselControls>;
+export type ControlKey = keyof GasolineControls | keyof DieselControls;
+/** 操作の値を、名前から読む。その燃料に無い名前なら undefined */
+export const controlOf = (controls: ControlChanges, key: ControlKey): number | boolean | undefined => (controls as Partial<GasolineControls & DieselControls>)[key];
+/** 点火か噴射が、入っているか */
+export const isIgnitionOn = (controls: Controls): boolean => (areDiesel(controls) ? controls.injection : controls.spark);
+const rulesOf = (controls: Controls): ControlRules => (areDiesel(controls) ? DIESEL_CONTROLS : GASOLINE_CONTROLS);
+
 /** 2 つの操作の値で、違うもの。値は `to` のほう。 */
-export function changesBetween(from: Controls, to: Controls): Partial<Controls> {
-  return Object.freeze(Object.fromEntries(Object.entries(to).filter(([key, value]) => value !== from[key as keyof Controls])));
+export function changesBetween(from: Controls, to: Controls): ControlChanges {
+  return Object.freeze(Object.fromEntries(Object.entries(to).filter(([key, value]) => value !== controlOf(from, key as ControlKey))));
 }
 
-/** 操作の値を変えた状態（STP-07）。どの値も変わらなければ、同じ状態をそのまま返す。型か範囲の違う値は例外にする。 */
-export function withControls(state: State, changes: Partial<Controls>): State {
-  const { throttle, load, advance, spark } = state.controls;
+/** 操作の値を変えた状態（STP-07・STP-12）。どの値も変わらなければ、同じ状態をそのまま返す。型か範囲の違う値と、ほかの燃料の操作は例外にする。 */
+export function withControls(state: State, changes: ControlChanges): State {
+  const { ranges, toggle } = rulesOf(state.controls);
+  const next: Record<string, number | boolean> = { ...state.controls };
   // 型の検査を通らない所から呼ばれても、状態を壊さない
-  const { throttle: newThrottle = throttle, load: newLoad = load, advance: newAdvance = advance, spark: newSpark = spark } = changes;
-  const numberOf = (key: keyof typeof CONTROL_RANGES, value: unknown): number => {
-    const { accepts, expected } = CONTROL_RANGES[key];
-    if (typeof value !== 'number' || !accepts(value)) throw new RangeError(`${key} は、${expected}の数にしてください`);
-    return value + 0; // -0 を 0 にそろえる
-  };
-  if (typeof newSpark !== 'boolean') throw new RangeError('spark は、true か false にしてください');
-  const next: Controls = {
-    throttle: numberOf('throttle', newThrottle),
-    load: numberOf('load', newLoad),
-    advance: numberOf('advance', newAdvance),
-    spark: newSpark,
-  };
-  if (next.throttle === throttle && next.load === load && next.advance === advance && next.spark === spark) return state;
-  return freezeState({ ...state, controls: next });
+  for (const [key, value] of Object.entries(changes) as [string, unknown][]) {
+    if (value === undefined) continue;
+    if (key === toggle) {
+      if (typeof value !== 'boolean') throw new RangeError(`${key} は、true か false にしてください`);
+      next[key] = value;
+      continue;
+    }
+    const range = Object.hasOwn(ranges, key) ? ranges[key] : undefined;
+    if (range === undefined) throw new RangeError(`${key} は、このエンジンの操作ではありません`);
+    if (typeof value !== 'number' || !range.accepts(value)) throw new RangeError(`${key} は、${range.expected}の数にしてください`);
+    next[key] = value + 0; // -0 を 0 にそろえる
+  }
+  const controls = next as unknown as Controls;
+  return Object.keys(changesBetween(state.controls, controls)).length === 0 ? state : freezeState({ ...state, controls });
+}
+/** 外から来た操作の値が、その燃料のもので、範囲に入っているか。 */
+export function areAllowed(controls: Controls, isDiesel: boolean): boolean {
+  const { ranges, toggle } = isDiesel ? DIESEL_CONTROLS : GASOLINE_CONTROLS;
+  const values = Object.entries(controls) as [string, unknown][];
+  return (
+    values.length === Object.keys(ranges).length + 1 &&
+    values.every(([key, value]) => (key === toggle ? typeof value === 'boolean' : Object.hasOwn(ranges, key) && Number.isFinite(value) && (ranges as ControlRules['ranges'])[key]?.accepts(value as number) === true))
+  );
 }

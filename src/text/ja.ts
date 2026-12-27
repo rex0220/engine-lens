@@ -1,4 +1,4 @@
-import type { Controls, EventKind, FailureReason, Stroke } from '../engine';
+import type { EventKind, FailureReason, GasolineControls, Stroke } from '../engine';
 import type { Cost, Gain, Milestone, Passing } from '../explain';
 import type { Model, SampleId } from '../samples';
 import type { ShareProblem } from '../share';
@@ -178,7 +178,7 @@ export const ja = {
     worst: (words: StrokeWords, ago: string, among: string, before: string, lost: string | null) =>
       `直近の ${among} つの行程で、いちばん勢いを失ったのは、${ago} つ前の${strokeName(words)}です。${lost === null ? joined(before, 'を、すべて') : `${joined(before, 'のうち')}、${joined(lost, 'を')}`}失いました。`,
     changed: {
-      names: { throttle: '絞り', load: '負荷', advance: '進角', spark: '点火' } satisfies Record<keyof Controls, string>,
+      names: { throttle: '絞り', load: '負荷', advance: '進角', spark: '点火' } satisfies Record<keyof GasolineControls, string>,
       spark: { on: 'オン', off: 'オフ' },
       one: (name: string, from: string | null, to: string) => `${name}を${from === null ? '' : `${spaced(from)}から`}${spaced(to)}に`,
       all: (changes: readonly string[]) => `${changes.join('、')}変えました。時間は進んでいません。`,
@@ -251,6 +251,9 @@ export const ja = {
       'exhaust-close': '排気弁が閉じる',
       spark: '点火',
       'burn-end': '燃え終わり',
+      injection: '軽油の噴射',
+      ignition: '自然着火',
+      knock: 'ノッキング',
       reversed: '逆転',
       stopped: '停止',
     } satisfies Record<EventKind, string>,

@@ -1,6 +1,7 @@
 import { cylinderAngle } from './cylinders';
 import type { Engine } from './definition/compile';
 import { isBurning, pressureOf, temperatureOf } from './gas';
+import { endGasTemperature, gatheringOf } from './ignition';
 import { cylinderOf, cylinderTorque, gasTorque, isStopped, kineticEnergy, type State } from './state';
 import { RADIANS_PER_SECOND_PER_RPM } from './units';
 
@@ -15,7 +16,7 @@ export const strokeAt = (angle: number): Stroke => STROKES[Math.floor(angle / 18
  */
 export const strokeBetween = (start: number, end: number): Stroke => strokeAt(Math.min(start, end));
 
-/** 状態から読み取った値。SI 単位で、回転数だけ rpm。行程・圧力・温度・容積・燃えているかは、選んだ気筒のもの。 */
+/** 状態から読み取った値。SI 単位で、回転数だけ rpm。行程・圧力・温度・容積・燃えているか・自然着火は、選んだ気筒のもの。 */
 export interface Reading {
   readonly stroke: Stroke;
   readonly pressure: number;
@@ -38,6 +39,15 @@ export interface Reading {
   readonly stopped: boolean;
   /** 燃えているか。点火しても、燃える燃料がほとんど無ければ偽 */
   readonly burning: boolean;
+  /** 自然着火の途中のようす（PHY-11）。計算しない定義なら null */
+  readonly autoignition: {
+    /** 着火の進み。0〜1 */
+    readonly progress: number;
+    /** いまの圧力と温度が続くとしたときの、着火の遅れ（秒）。進みを足し上げている間だけ */
+    readonly delay: number | null;
+    /** 炎がまだ届いていない混合気の温度（K）。炎が広がっている間だけ */
+    readonly endGas: number | null;
+  } | null;
 }
 
 /** いまの状態を読む。状態は変えない。`cylinder` は、読む気筒の番号（0 から数える）。無い番号なら例外 */
@@ -52,10 +62,19 @@ export function inspect(engine: Engine, state: State, cylinder = 0): Reading {
   // 止まっている間は、抵抗がガスのトルクをちょうど打ち消す
   const direction = Math.sign(omega !== 0 ? omega : gas);
   const resistance = stopped ? -gas : -direction * (engine.friction + controls.load + engine.frictionPerSpeed * Math.abs(omega));
+  const [pressure, temperature] = [pressureOf(engine.gas, content.energy, volume), temperatureOf(engine.gas, content)];
+  const { ignitionDelay } = engine;
+  const autoignitionNow = (): Reading['autoignition'] => {
+    if (content.autoignition === null || ignitionDelay === null) return null;
+    const { progress, reference } = content.autoignition;
+    const endGas = reference === null ? null : endGasTemperature(engine.gas, reference, pressure);
+    const isGathering = gatheringOf(engine, chamber, local, direction < 0 ? -1 : 1, content) !== null;
+    return Object.freeze({ progress, delay: isGathering ? ignitionDelay(pressure, endGas ?? temperature) : null, endGas });
+  };
   return Object.freeze({
     stroke: strokeAt(local),
-    pressure: pressureOf(engine.gas, content.energy, volume),
-    temperature: temperatureOf(engine.gas, content),
+    pressure,
+    temperature,
     volume,
     rpm: omega / RADIANS_PER_SECOND_PER_RPM,
     torque: Object.freeze({
@@ -68,5 +87,6 @@ export function inspect(engine: Engine, state: State, cylinder = 0): Reading {
     kineticEnergy: kineticEnergy(engine, angle, omega),
     stopped,
     burning: isBurning(engine.fuel, content, content.burn),
+    autoignition: autoignitionNow(),
   });
 }

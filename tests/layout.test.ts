@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { EngineDefinition } from '../src/engine';
+import type { GasolineDefinition } from '../src/engine';
 import { MODELS, SAMPLE_IDS, type SampleId, SAMPLES } from '../src/samples';
 import { build, BUILD_RANGES, buildEngine, canDivide, isSingleOnly, sampleEngine, SETTING_KEYS, type Settings, settingsOf, SINGLE_ONLY, STANDARD } from '../src/share/experiment';
 import { divide, isLayoutId, LAYOUT_IDS, LAYOUTS } from '../src/share/layout';
@@ -9,7 +9,7 @@ import { MULTI } from './helpers';
 
 // 気筒の並びと、多気筒の実験（DEF-09〜11、UI-14、設計書 6.4・6.5）。
 
-const definitionOf = (settings: Partial<Settings>): EngineDefinition => build('idle-1', { ...STANDARD, ...settings }).engine.definition;
+const definitionOf = (settings: Partial<Settings>): GasolineDefinition => build('idle-1', { ...STANDARD, ...settings }).engine.definition as GasolineDefinition;
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
 /** 割合の差が、2 進の丸めの程度か */
 const isSame = (a: number, b: number): boolean => Math.abs(a / b - 1) < 1e-14;
@@ -32,8 +32,8 @@ describe('気筒の並び（DEF-09、AD-28）', () => {
   it.each(LAYOUT_IDS)('並び %s: 総排気量・往復する部品の質量・絞りの面積の合計と、圧縮比・摩擦・はずみ車は変わらない。弁の面積は、寸法の 2 乗（DEF-10）', (layout) => {
     const [one, other] = [definitionOf({}), definitionOf({ layout })];
     const { delays, scale } = LAYOUTS[layout];
-    const [[cylinder], { cylinders }] = [one.cylinders as [EngineDefinition['cylinders'][number]], other];
-    const displacement = ({ cylinders: all }: EngineDefinition) => sum(all.map(({ bore, stroke }) => bore * bore * stroke));
+    const [[cylinder], { cylinders }] = [one.cylinders as [GasolineDefinition['cylinders'][number]], other];
+    const displacement = ({ cylinders: all }: GasolineDefinition) => sum(all.map(({ bore, stroke }) => bore * bore * stroke));
     expect(isSame(displacement(other), displacement(one))).toBe(true);
     expect(isSame(sum(cylinders.map(({ reciprocatingMass }) => reciprocatingMass)), cylinder.reciprocatingMass)).toBe(true);
     expect(isSame(other.intake.throttleArea * delays.length, one.intake.throttleArea)).toBe(true);
@@ -43,14 +43,14 @@ describe('気筒の並び（DEF-09、AD-28）', () => {
       expect([isSame(bore, cylinder.bore * scale), isSame(stroke / bore, cylinder.stroke / cylinder.bore), isSame(rod / bore, cylinder.rod / cylinder.bore)]).toEqual([true, true, true]);
     }
     // 分けて変わるところのほかは、すべて同じ
-    const rest = ({ cylinders: _c, intake: { area: _a, throttleArea: _t, ...intake }, exhaust: { area: _e, ...exhaust }, ...others }: EngineDefinition) => ({ ...others, intake, exhaust });
+    const rest = ({ cylinders: _c, intake: { area: _a, throttleArea: _t, ...intake }, exhaust: { area: _e, ...exhaust }, ...others }: GasolineDefinition) => ({ ...others, intake, exhaust });
     expect(rest(other)).toEqual(rest(one));
   });
 
   it('1 気筒に分けても、見本の定義のまま。見本の JSON は変わらない（SHR-05）', () => {
     const before = JSON.stringify(SAMPLES);
-    for (const id of MODELS.single) expect(divide(SAMPLES[id].definition as unknown as EngineDefinition, '1')).toEqual(SAMPLES[id].definition);
-    for (const layout of LAYOUT_IDS) divide(SAMPLES['idle-1'].definition as unknown as EngineDefinition, layout);
+    for (const id of MODELS.single) expect(divide(SAMPLES[id].definition as unknown as GasolineDefinition, '1')).toEqual(SAMPLES[id].definition);
+    for (const layout of LAYOUT_IDS) divide(SAMPLES['idle-1'].definition as unknown as GasolineDefinition, layout);
     expect(JSON.stringify(SAMPLES)).toBe(before);
   });
 });

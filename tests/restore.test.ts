@@ -2,31 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createSession, type Engine, initialState, inspect, type Opening, restoreState, type State, withControls } from '../src/engine';
 import { advance, MAX_OMEGA } from '../src/engine/section';
 import { kineticEnergy } from '../src/engine/state';
-import { changed, engineOf, isDeepFrozen, type Json, move, picker, randomDefinition, randomNumbers, sample, SAMPLE_IDS, untilZero, withState } from './helpers';
+import { changed, checkRoundTrip, copied, engineOf, isDeepFrozen, type Json, links, move, open, picker, randomDefinition, randomNumbers, sample, SAMPLE_IDS, untilZero, withState } from './helpers';
 
 const idle = engineOf(sample('idle-1'));
 const light = engineOf(sample('light-flywheel-1'));
 const start = initialState(idle);
-/** 履歴を、渡された状態から始める。 */
-const open = (engine: Engine, state: State, before?: State) => createSession(engine, { opening: { state, before } });
-/** `before` を使えたか */
-const links = (engine: Engine, before: State, state: State): boolean => !open(engine, state, before).droppedBefore;
-/** 文字にして読み戻したもの。凍結していない、別の値になる */
-const copied = (state: State): State => JSON.parse(JSON.stringify(state)) as State;
-
-/** 履歴の記録を 1 件ずつ、外へ出して読み戻し、同じ記録になるかを見る。 */
-function checkRoundTrip(engine: Engine, states: readonly State[]): number {
-  let count = 0;
-  for (const [index, state] of states.entries()) {
-    const restored = restoreState(engine, copied(state));
-    if (restored === null) throw new Error(`断られた: ${JSON.stringify([engine.definition, state])}`);
-    if (JSON.stringify(restored) !== JSON.stringify(state)) throw new Error(`違う: ${JSON.stringify([restored, state])}`);
-    const before = states[index - 1];
-    if (before !== undefined && !links(engine, before, restored)) throw new Error(`つながらない: ${JSON.stringify([engine.definition, before, state])}`);
-    count += 1;
-  }
-  return count;
-}
 
 describe('渡された状態の検査（SHR-02、設計書 5.3）', () => {
   it.each(SAMPLE_IDS)('%s で作られる状態は、すべて通り、ビットまで同じで、前の記録とつながる', (id) => {
@@ -223,7 +203,7 @@ describe('検査を通る状態からは、壊れずに計算を続けられる�
           omega: isStill ? 0 : (random() < 0.5 ? -1 : 1) * pick(1e-12, MAX_OMEGA),
           time: pick(1e-9, 1e6),
           cycleEnergy: pick(1e-12, kineticEnergy(engine, 0, MAX_OMEGA)),
-          chambers: [{ mass, energy: mass * engine.gas.heatAtVolume * temperature, fuel: mass * engine.fuel.share * [0, 1, random()][Math.floor(random() * 3)]!, fired: random() < 0.5, burn: random() < 0.5 ? null : { age: duration * random() * 0.999, duration } }],
+          chambers: [{ mass, energy: mass * engine.gas.heatAtVolume * temperature, fuel: mass * engine.fuel.share * [0, 1, random()][Math.floor(random() * 3)]!, fired: random() < 0.5, burn: random() < 0.5 ? null : { age: duration * random() * 0.999, duration }, autoignition: null }],
           controls: { throttle: pick(0, 1), load: random() < 0.4 ? 0 : pick(0.1, 1000), advance: pick(-20, 60), spark: random() < 0.9 },
         });
         if (state === null) continue; // 圧力と温度が、丸めで境目を外れたもの

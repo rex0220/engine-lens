@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { advance, initialState, parseEngine } from '../src/engine';
 import { LAYOUT_IDS, LAYOUTS } from '../src/share/layout';
-import { arranged, changed, engineOf, isDeepFrozen, type Json, MULTI, problems, sample, SAMPLE_IDS } from './helpers';
+import { arranged, changed, coldDiesel, diesel, engineOf, isDeepFrozen, type Json, knocking, MULTI, problems, repeated, sample, SAMPLE_IDS } from './helpers';
 
 const broken = (change: (json: Json) => void): string[] => problems(changed('idle-1', change));
 /** "a.b[0].c" の場所の値を書き換える。 */
@@ -9,6 +9,13 @@ const put = (path: string, value: unknown) => (json: Json): void => {
   const keys = path.split(/[.[\]]+/).filter((key) => key !== '');
   const last = keys.pop() as string;
   keys.reduce((at, key) => at[key], json)[last] = value;
+};
+
+/** 検査の後に残る項目だけにした JSON。形式と版は、定義には入らない */
+const definitionOf = (json: Json): Json => {
+  const definition = structuredClone(json);
+  for (const key of ['format', 'version']) delete definition[key];
+  return definition;
 };
 
 describe('定義 JSON の検査（DEF-01〜DEF-03・DEF-07）', () => {
@@ -161,10 +168,9 @@ describe('気筒の一覧と「未対応」（DEF-04・DEF-08）', () => {
     json.cylinders.push({ ...json.cylinders[0], id: '2', delay: 360, ...changes });
   };
 
-  it('軽油と水素は「未対応」。ほかの「未対応」と、まとめて知らせる', () => {
-    expect(broken(put('fuel', 'diesel'))).toEqual(['unsupported fuel']);
+  it('水素は「未対応」。ほかの「未対応」と、まとめて知らせる', () => {
     expect(broken(put('fuel', 'hydrogen'))).toEqual(['unsupported fuel']);
-    expect(broken((json) => (second({ delay: 90 })(json), (json.fuel = 'diesel')))).toEqual(['unsupported cylinders', 'unsupported fuel']);
+    expect(broken((json) => (second({ delay: 90 })(json), (json.fuel = 'hydrogen')))).toEqual(['unsupported cylinders', 'unsupported fuel']);
   });
 
   it('書き誤りがあれば、「未対応」は知らせない', () => {
@@ -244,6 +250,70 @@ describe('気筒の一覧と「未対応」（DEF-04・DEF-08）', () => {
   });
 });
 
+describe('オクタン価と軽油（DEF-12・DEF-13、設計書 7.3）', () => {
+  /** ガソリンだけの項目と、軽油だけの項目 */
+  const onlyGasoline = { octane: 90, 'intake.throttleArea': 100, 'start.throttle': 0.5, 'start.spark': true };
+  const onlyDiesel = { wallTemperature: 27, 'start.amount': 0.3, 'start.injection': true };
+  const reasons = (json: Json): Record<string, string> => {
+    const result = parseEngine(json);
+    return result.ok ? {} : Object.fromEntries(result.diagnostics.map(({ where, message }) => [where, message]));
+  };
+
+  it('3 つの実験の値を読める。書いた項目だけが、定義に入る', () => {
+    for (const json of [knocking(), diesel(), coldDiesel()]) expect(engineOf(json).definition).toEqual(definitionOf(json));
+    expect(engineOf(sample('idle-1')).definition).not.toHaveProperty('octane');
+    expect(engineOf(sample('idle-1')).ignitionDelay).toBeNull();
+  });
+
+  it('オクタン価は、書かなくてよい。80〜100 の数に限る', () => {
+    for (const octane of [80, 87.5, 100]) expect(broken(put('octane', octane)), String(octane)).toEqual([]);
+    for (const octane of [79.999, 100.001, 0, -90, '90', null, true]) expect(broken(put('octane', octane)), String(octane)).toEqual(['error octane']);
+  });
+
+  it('軽油の壁の温度は、必ず書く。0〜250 ℃ の数に限り、計算では K にする', () => {
+    for (const wallTemperature of [0, 27, 250]) {
+      const engine = engineOf(diesel(put('wallTemperature', wallTemperature)));
+      expect(engine.gas.wallTemperature).toBe(wallTemperature + 273.15);
+    }
+    for (const wrong of [-0.001, 250.001, '27', null]) expect(problems(diesel(put('wallTemperature', wrong))), String(wrong)).toEqual(['error wallTemperature']);
+    expect(problems(diesel((json) => delete json.wallTemperature))).toEqual(['error wallTemperature']);
+    expect(engineOf(knocking()).gas.wallTemperature).toBe(420); // ガソリンは、いままでの仮の値のまま
+  });
+
+  it('軽油の項目は、どれも必須で、範囲を外れたら 1 つずつ知らせる', () => {
+    for (const key of ['from', 'rpm', 'amount', 'load', 'advance', 'injection']) expect(problems(diesel((json) => delete json.start[key])), key).toEqual([`error start.${key}`]);
+    for (const [key, low, high] of [['amount', 0, 1], ['load', 0, 1000], ['advance', -20, 60]] as const) {
+      for (const value of [low, high]) expect(problems(diesel(put(`start.${key}`, value))), `${key} ${value}`).toEqual([]);
+      for (const value of [low - 0.001, high + 0.001, '1']) expect(problems(diesel(put(`start.${key}`, value))), `${key} ${value}`).toEqual([`error start.${key}`]);
+    }
+    expect(problems(diesel(put('start.injection', 1)))).toEqual(['error start.injection']);
+  });
+
+  it('ほかの燃料の項目は書き誤りで、どの燃料のものかを知らせる', () => {
+    for (const [path, value] of Object.entries(onlyDiesel)) {
+      for (const json of [changed('idle-1', put(path, value)), knocking(put(path, value))]) {
+        expect(problems(json)).toEqual([`error ${path}`]);
+        expect(reasons(json)[path]).toBe('軽油の定義だけに書ける項目です。');
+      }
+    }
+    for (const [path, value] of Object.entries(onlyGasoline)) {
+      const json = diesel(put(path, value));
+      expect(problems(json)).toEqual([`error ${path}`]);
+      expect(reasons(json)[path]).toBe('ガソリンの定義だけに書ける項目です。');
+    }
+    expect(reasons(knocking(put('start.color', 1)))['start.color']).toBe('知らない項目です。');
+    // 燃料の名前だけを替えたときは、替えた後の燃料にそろえて知らせる
+    expect(broken(put('fuel', 'diesel')).sort()).toEqual(['intake.throttleArea', 'start.amount', 'start.injection', 'start.spark', 'start.throttle', 'wallTemperature'].map((where) => `error ${where}`));
+  });
+
+  it('気筒が 2 つ以上なら、オクタン価も軽油も「未対応」', () => {
+    for (const name of MULTI) {
+      expect(problems(arranged(name, put('octane', 90)))).toEqual(['unsupported octane']);
+      expect(problems(repeated(diesel(), name))).toEqual(['unsupported fuel']);
+    }
+  });
+});
+
 describe('検査を通った定義（DEF-05・DEF-06・ENG-06）', () => {
   it('中まで凍結してあり、元の JSON を書き換えても変わらない', () => {
     const json = sample('idle-1');
@@ -263,7 +333,7 @@ describe('検査を通った定義（DEF-05・DEF-06・ENG-06）', () => {
     // 内径 70 mm・行程 65 mm の行程容積は 250.1493 cc。圧縮比 10 なので、すき間はその 1/9
     expect(chamber.shapeAt(180).volume - chamber.shapeAt(0).volume).toBeCloseTo(250.1493e-6, 10);
     expect(chamber.shapeAt(180).volume / chamber.shapeAt(0).volume).toBeCloseTo(10, 10);
-    expect([chamber.intake.area, chamber.throttleArea, chamber.exhaust.area].map((v) => +v.toPrecision(12))).toEqual([4e-4, 5e-5, 4e-4]);
+    expect([chamber.intake.area, chamber.throttleArea ?? 0, chamber.exhaust.area].map((v) => +v.toPrecision(12))).toEqual([4e-4, 5e-5, 4e-4]);
   });
 
   it('弁の角度を 1e-6° の格子にそろえる（AD-14）', () => {

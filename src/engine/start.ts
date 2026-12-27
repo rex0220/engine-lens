@@ -9,9 +9,10 @@ import { CYCLE, RADIANS_PER_SECOND_PER_RPM } from './units';
 const HEAVY = 1e9;
 
 /** 大気圧のガスで満たした作動室。`fuelShare` は、燃料の質量の割合 */
-function filled({ gas }: Engine, { shapeAt }: Chamber, angle: number, temperature: number, fuelShare: number): ChamberState {
+function filled({ gas, ignitionDelay }: Engine, { shapeAt }: Chamber, angle: number, temperature: number, fuelShare: number): ChamberState {
   const mass = (AMBIENT.pressure * shapeAt(angle).volume) / (gas.constant * temperature);
-  return { mass, energy: mass * gas.heatAtVolume * temperature, fuel: mass * fuelShare, fired: false, burn: null };
+  const autoignition = ignitionDelay === null ? null : { progress: 0, reference: null, injected: null };
+  return { mass, energy: mass * gas.heatAtVolume * temperature, fuel: mass * fuelShare, fired: false, burn: null, autoignition };
 }
 
 /**
@@ -30,7 +31,7 @@ function turned(engine: Engine, chamber: Chamber, from: State): ChamberState | n
 }
 
 function start(engine: Engine): State | null {
-  const { from, rpm, throttle, load, advance: advanced, spark } = engine.definition.start;
+  const { from, rpm, ...controls } = engine.definition.start;
   const isRunning = from === 'running';
   const angle = isRunning ? 0 : 180;
   const omega = rpm * RADIANS_PER_SECOND_PER_RPM;
@@ -44,7 +45,7 @@ function start(engine: Engine): State | null {
     time: 0,
     cycleEnergy: kineticEnergy(engine, angle, omega),
     chambers: [first],
-    controls: { throttle, load, advance: advanced, spark },
+    controls,
   };
   const chambers = mapCylinders(engine.chambers, (chamber, i) => (i === 0 ? first : turned(engine, chamber, state)));
   return chambers.includes(null) ? null : freezeState({ ...state, chambers: chambers as PerCylinder<ChamberState> });

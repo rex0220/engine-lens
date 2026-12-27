@@ -3,7 +3,7 @@ import { initialState, inspect, type Point, type State, trace } from '../src/eng
 import { advance } from '../src/engine/section';
 import { sampleEngine } from '../src/share/experiment';
 import { elapsedOf, type Leg, shownIn, stateAt, totalAngle, travelled } from '../src/ui/model/reel';
-import { engineOf, move, run, sample, SAMPLE_IDS } from './helpers';
+import { coldDiesel, diesel, engineOf, type Json, knocking, move, run, sample, SAMPLE_IDS } from './helpers';
 
 const idle = sampleEngine('idle-1');
 const early = sampleEngine('early-spark-1');
@@ -51,6 +51,29 @@ describe('区間の途中の瞬間（UI-05、5.5）', () => {
       });
     }
     expect(compared).toBeGreaterThan(5_000);
+  });
+
+  it.each<[string, Json]>([['ノッキング', knocking()], ['ディーゼルのアイドル', diesel()], ['冷えた始動', coldDiesel()]])('%s: 着火の進みと、噴いてからの時間も、細かい刻みの答えと合う（7.3）', (_, json) => {
+    const engine = engineOf(json);
+    let waited = 0;
+    for (const from of starts(engine, 60)) {
+      const points = pointsOf(engine, from);
+      advance(engine, from, { angle: 0.02, time: 5e-6 }, ({ elapsed, state }) => {
+        const [shown, exact] = [stateAt(points, elapsed).chambers[0].autoignition!, state.chambers[0].autoignition!];
+        // 点火や着火のごく近くでは、刻みの違いで、前と後のどちらに入るかが変わる
+        if (exact.progress === 1 || shown.progress === 1 || (shown.injected === null) !== (exact.injected === null) || (exact.progress === 0) !== (shown.progress === 0)) return;
+        expect(Math.abs(shown.progress - exact.progress)).toBeLessThan(0.03);
+        if (exact.injected === null || shown.injected === null) return;
+        expect(shown.injected.angle).toBe(350);
+        expect(shown.injected.age).toBeCloseTo(exact.injected.age, 9);
+        waited += 1;
+      });
+      for (const elapsed of timesIn(points, 5)) {
+        const { progress, delay, endGas } = inspect(engine, stateAt(points, elapsed)).autoignition!;
+        expect([progress, delay ?? 0, endGas ?? 0].every((value) => Number.isFinite(value) && value >= 0) && progress <= 1).toBe(true);
+      }
+    }
+    expect(waited > 0).toBe(json.fuel === 'diesel');
   });
 
   it.each(SAMPLE_IDS)('%s: 途中の角度は 0 以上 720 未満で、進む向きに並び、出す値はすべて有限', (id) => {

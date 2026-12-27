@@ -1,7 +1,8 @@
 import { type Piston, pistonAt } from '../crank';
 import { crankAngle, mapCylinders, type PerCylinder } from '../cylinders';
-import { type FuelProperties, GASOLINE, type GasProperties, type Valve, WORKING_GAS } from '../gas';
-import { foldAngle, snapAngle } from '../units';
+import { DIESEL_OIL, type FuelProperties, GASOLINE, type GasProperties, type Valve, WORKING_GAS } from '../gas';
+import { dieselDelay, gasolineDelay, type IgnitionDelay } from '../ignition';
+import { foldAngle, snapAngle, ZERO_CELSIUS } from '../units';
 import type { CylinderDefinition, EngineDefinition, ValveDefinition } from './types';
 
 /** ある角度での、作動室の形。角度はラジアンで微分する。 */
@@ -22,8 +23,8 @@ export interface Chamber {
   readonly delay: number;
   readonly shapeAt: (angle: number) => Shape;
   readonly intake: Valve;
-  /** 絞りを全開にしたときの、有効な面積（m²） */
-  readonly throttleArea: number;
+  /** 絞りを全開にしたときの、有効な面積（m²）。軽油には絞りが無いので null */
+  readonly throttleArea: number | null;
   readonly exhaust: Valve;
 }
 
@@ -61,6 +62,8 @@ export interface Engine {
   readonly frictionPerSpeed: number;
   readonly gas: GasProperties;
   readonly fuel: FuelProperties;
+  /** 着火の遅れの式。自然着火を計算しない定義なら null（SHR-05） */
+  readonly ignitionDelay: IgnitionDelay | null;
   readonly chambers: PerCylinder<Chamber>;
   /** すべての気筒の、弁の開閉 */
   readonly valveStops: readonly ValveStop[];
@@ -105,16 +108,23 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** 検査を通った、ガソリンの定義から、エンジンを作る。気筒は、遅れのほかは同じもの（6.3）。 */
+/** 軽油を噴くエンジンか。違えば、ガソリンの混合気を吸う */
+export const isDiesel = ({ definition }: Engine): boolean => definition.fuel === 'diesel';
+
+function ignitionDelayOf(definition: EngineDefinition): IgnitionDelay | null {
+  if (definition.fuel === 'diesel') return dieselDelay;
+  return definition.octane === undefined ? null : gasolineDelay(definition.octane);
+}
+
+/** 検査を通った定義から、エンジンを作る。気筒は、遅れのほかは同じもの（6.3）。 */
 export function compileEngine(definition: EngineDefinition): Engine {
   const [cylinder, ...others] = definition.cylinders;
   if (cylinder === undefined) throw new Error('気筒がありません');
   const intake = compileValve(definition.intake);
   const exhaust = compileValve(definition.exhaust);
   const radius = radiusOf(cylinder);
-  const chambers = mapCylinders([cylinder, ...others], (each): Chamber => ({
-    delay: each.delay, shapeAt: cylinderShape(each), intake, throttleArea: definition.intake.throttleArea * MM2, exhaust,
-  }));
+  const throttleArea = definition.fuel === 'diesel' ? null : definition.intake.throttleArea * MM2;
+  const chambers = mapCylinders([cylinder, ...others], (each): Chamber => ({ delay: each.delay, shapeAt: cylinderShape(each), intake, throttleArea, exhaust }));
   const valveStops = [
     { angle: foldAngle(intake.open), forward: 'intake-open', backward: 'intake-close' },
     { angle: foldAngle(intake.close), forward: 'intake-close', backward: 'intake-open' },
@@ -124,8 +134,9 @@ export function compileEngine(definition: EngineDefinition): Engine {
   return deepFreeze({
     definition,
     ...definition.crankshaft,
-    gas: WORKING_GAS,
-    fuel: GASOLINE,
+    gas: definition.fuel === 'diesel' ? { ...WORKING_GAS, wallTemperature: definition.wallTemperature + ZERO_CELSIUS } : WORKING_GAS,
+    fuel: definition.fuel === 'diesel' ? DIESEL_OIL : GASOLINE,
+    ignitionDelay: ignitionDelayOf(definition),
     chambers,
     valveStops: chambers.flatMap(({ delay }, index) => valveStops.map((stop) => ({ cylinder: index, crank: crankAngle(stop.angle, delay), ...stop }))),
     reciprocating: {
