@@ -148,7 +148,10 @@ function injectionInto(engine, content) {
   const injected = Math.max(0, airOf(engine, content) / AIR_PER_HYDROGEN - content.fuel);
   return { injected, enthalpy: (injected * (AIR + engine.constants.fuel) * GAMMA * AMBIENT.temperature) / (GAMMA - 1) };
 }
-/** 次の 15° の目盛りか、速さが 0 になる瞬間まで進める。`seen` には、途中の値を渡す。 */
+/**
+ * 次の 15° の目盛りか、速さが 0 になる瞬間まで進める。`seen` には、途中の値を渡す。着火の進みが 0 に戻る所では、直前と直後の 2 つを渡す（2cR-03）。
+ * `lit` は、この回の吸気で火が付いたかの印（AD-45）。none = 付いていない。returning = 付いて、そのための逆流が続いているかもしれない。settled = 付いたが、燃え終わって、流れが吸い込みに戻った。
+ */
 export function advance(engine, state, seen) {
   if (isStopped(engine, state)) return { type: 'stopped' };
   const { controls } = state;
@@ -161,30 +164,34 @@ export function advance(engine, state, seen) {
   const start = now;
   const events = [];
   let [steps, longest, open, returned] = [0, Infinity, valveAreaAt(engine.chamber.intake, start[ANGLE]) > 0, 0];
+  const beganShut = !open;
   const contentOf = (m) => ({ mass: m[MASS], energy: m[ENERGY], fuel: m[FUEL], burned: m[BURNED] });
   const readings = () => ({ angle: now[ANGLE], pressure: pressureOf(now[ENERGY], volumeOf(engine, now[ANGLE])), temperature: temperatureOf(engine, contentOf(now)), ...contentOf(now), burn, back: now[BACK], ready: now[READY], time });
   for (const [target, kinds] of stopsFrom(engine, controls, start[ANGLE], direction)) {
     open = valveAreaAt(engine.chamber.intake, (now[ANGLE] + target) / 2) > 0;
+    if (now === start && beganShut && open) lit = 'none'; // 弁の角度ちょうどから、開く側へ動き出した（2cR-01）
     while (now[ANGLE] !== target) {
       steps += 2;
       if (steps > 50_000 / tolerance.length) return { type: 'failed', reason: 'step-limit' };
       let length = 2 * tolerance.length * Math.min(5e-5, (0.25 * RADIANS_PER_DEGREE) / Math.max(Math.abs(now[OMEGA]), 1e-9));
       if (burn !== null) length = Math.min(length, burn.duration - burn.age);
-      const mayLight = engine.spot !== null && open && burn === null && (engine.repeat || !lit);
+      const mayLight = engine.spot !== null && open && burn === null && (engine.repeat || lit === 'none');
       const atSpot = mayLight && (check.by === 'stage' || (now[READY] > 0 ? !isLean(engine, contentOf(now)) : isRich(engine, contentOf(now))));
-      if (mayLight && !atSpot) now[READY] = 0; // 薄くなってやめたら、初めから
+      if (mayLight && !atSpot && now[READY] > 0) { now[READY] = 0; seen?.(readings()); } // 薄くなってやめたら、初めから
       const watched = check.by === 'found' && mayLight ? (atSpot ? (m) => isLean(engine, contentOf(m)) : (m) => isRich(engine, contentOf(m))) : () => false;
       const reached = stepToward(rateOf(engine, controls, direction, burn, atSpot), now, target, direction, Math.min(longest, length), watched);
       const before = now;
       now = reached.moment; time += reached.time; longest = reached.longest;
       if (!now.every(Number.isFinite) || Math.abs(now[OMEGA]) > 2100 || now[MASS] <= 0 || now[ENERGY] <= 0) return { type: 'failed', reason: 'out-of-range' };
       if (burn !== null) burn = { ...burn, age: burn.age + reached.time };
-      if (lit) returned += now[BACK] - before[BACK];
+      if (lit === 'returning') returned += now[BACK] - before[BACK];
       if (now[READY] >= 1) {
+        seen?.(readings());
         now[READY] = 0;
         events.push({ kind: 'backfire', ...readings(), share: now[FUEL] / now[MASS] / engine.fuel.share });
-        burn = { age: 0, duration: burnDuration(engine.fuel, Math.abs(now[OMEGA])) }; lit = true; longest = Infinity;
+        burn = { age: 0, duration: burnDuration(engine.fuel, Math.abs(now[OMEGA])) }; lit = 'returning'; longest = Infinity;
       } else if (burn !== null && burn.age >= burn.duration) { burn = null; events.push({ kind: 'burn-end', angle: now[ANGLE] }); }
+      if (lit === 'returning' && burn === null && open && pressureOf(now[ENERGY], volumeOf(engine, now[ANGLE])) <= AMBIENT.pressure) lit = 'settled';
       seen?.(readings());
       if (now[OMEGA] === 0) break;
     }
@@ -196,9 +203,9 @@ export function advance(engine, state, seen) {
         events.push({ kind: 'spark', ...readings(), share: now[FUEL] / now[MASS] / engine.fuel.share });
       }
       if (kind === 'bottom' && target === 180) fired = false;
-      if (kind === 'intake-open') { now[READY] = 0; lit = false; }
+      if (kind === 'intake-open') { now[READY] = 0; lit = 'none'; }
       if (kind === 'intake-close') {
-        now[READY] = 0;
+        if (now[READY] > 0) { now[READY] = 0; seen?.(readings()); }
         if (engine.supply === 'direct' && direction > 0) {
           const content = contentOf(now);
           const { injected, enthalpy } = injectionInto(engine, content);
@@ -234,7 +241,7 @@ export function initialState(engine, { from = 'running', rpm = 1000, throttle = 
   }
   return {
     cycle: 0, angle, omega: rpm * RADIANS_PER_SECOND_PER_RPM, time: 0, ...content,
-    fired: false, burn: null, lit: false, ready: 0, controls: { throttle, load, advance: ahead, spark },
+    fired: false, burn: null, lit: 'none', ready: 0, controls: { throttle, load, advance: ahead, spark },
   };
 }
 export const rpmOf = (state) => (state.omega * 30) / Math.PI;
