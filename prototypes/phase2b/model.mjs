@@ -34,7 +34,7 @@ export function engineOf(json, { octane, diesel = false, law = DELAYS.wolfer, sc
   const rule = diesel ? law : octane === undefined ? null : DELAYS.gasoline(octane);
   const [chamber] = single.chambers;
   return {
-    ...single, diesel, fuel, gas: { ...WORKING_GAS, wallTemperature: wall, gamma, heatAtVolume: WORKING_GAS.constant / (gamma - 1) },
+    ...single, diesel, exhaustOpen: json.exhaust.open, fuel, gas: { ...WORKING_GAS, wallTemperature: wall, gamma, heatAtVolume: WORKING_GAS.constant / (gamma - 1) },
     delayOf: rule === null ? null : (p, T) => scale * rule(p, T),
     inertia: hold ? 1e9 : (inertia ?? single.inertia), friction: single.friction * friction, frictionPerSpeed: (drag ?? single.frictionPerSpeed) * friction,
     chamber: { ...chamber, throttleArea: diesel ? null : chamber.throttleArea },
@@ -54,7 +54,13 @@ export const isStopped = (engine, state) => state.omega === 0 && Math.abs(gasTor
 /** 炎がまだ届いていないガスの温度。点火したときの温度から、断熱で圧縮されたもの。`cold` は、大気圧に戻したときの温度 */
 export const endGasOf = (gas, cold, pressure) => cold * (pressure / ATM) ** ((gas.gamma - 1) / gas.gamma);
 
-function rateOf({ inertia, friction, frictionPerSpeed, gas, fuel, chamber, delayOf, diesel }, controls, direction, { burn, fired, cold }) {
+/** 足し上げるか。組の初めに決め、途中では替えない（圧縮の始まりから、排気弁が開くまで） */
+export function isGathering({ delayOf, diesel, exhaustOpen }, angle, direction, { burn, fired, waiting }) {
+  if (delayOf === null) return false;
+  if (!(direction > 0 ? angle >= 180 && angle < exhaustOpen : angle > 180 && angle <= exhaustOpen)) return false;
+  return diesel ? waiting !== null : fired === (burn !== null);
+}
+function rateOf({ inertia, friction, frictionPerSpeed, gas, fuel, chamber, delayOf }, controls, direction, { burn, cold, gathers }) {
   return (m, after) => {
     const [angle, omega] = [m[ANGLE], m[OMEGA]];
     const shape = chamber.shapeAt(angle);
@@ -71,7 +77,7 @@ function rateOf({ inertia, friction, frictionPerSpeed, gas, fuel, chamber, delay
     const resistance = friction + controls.load + frictionPerSpeed * direction * omega;
     const out = new Float64Array(SIZE);
     // 積み上げるのは、まだ自然着火していない間だけ。ガソリンは点火の前と炎の広がる間、軽油は噴いてから燃え始めるまで
-    if (delayOf !== null && m[READY] < 1 && (diesel ? fired && burn === null : burn !== null || !fired)) {
+    if (gathers && m[READY] < 1) {
       out[READY] = 1 / delayOf(pressure, burn === null ? temperatureOf(gas, content) : endGasOf(gas, cold, pressure));
     }
     out[ANGLE] = omega / RADIANS_PER_DEGREE;
@@ -148,7 +154,7 @@ export function advance(engine, state, seen) {
   if (isStopped(engine, state)) return { type: 'stopped' };
   const { controls } = state;
   const direction = (state.omega !== 0 ? state.omega : gasTorque(engine, state)) > 0 ? 1 : -1;
-  let { cycle, time, fired, burn, cold } = state;
+  let { cycle, time, fired, burn, cold, waiting } = state;
   const crossesBack = direction < 0 && state.angle === 0;
   if (crossesBack) cycle -= 1;
   let now = new Float64Array(SIZE);
@@ -163,22 +169,20 @@ export function advance(engine, state, seen) {
       let length = 2 * Math.min(5e-5, (0.25 * RADIANS_PER_DEGREE) / Math.max(Math.abs(now[OMEGA]), 1e-9));
       if (burn !== null) length = Math.min(length, burn.duration - burn.age);
       const before = now[READY];
-      const reached = stepToward(rateOf(engine, controls, direction, { burn, fired, cold }), now, target, direction, Math.min(longest, length));
+      const reached = stepToward(rateOf(engine, controls, direction, { burn, cold, gathers: isGathering(engine, now[ANGLE], direction, { burn, fired, waiting }) }), now, target, direction, Math.min(longest, length));
       now = reached.moment; time += reached.time; longest = reached.longest;
       if (!now.every(Number.isFinite) || Math.abs(now[OMEGA]) > 2100 || now[MASS] <= 0 || now[ENERGY] <= 0) return { type: 'failed', reason: 'out-of-range' };
-      if (burn !== null) {
-        burn = { age: burn.age + reached.time, duration: burn.duration };
-        if (burn.age >= burn.duration) { burn = null; events.push({ kind: 'burn-end', angle: now[ANGLE] }); }
-      }
+      if (burn !== null) burn = { age: burn.age + reached.time, duration: burn.duration };
       const pressure = pressureOf(engine.gas, now[ENERGY], volumeOf(engine, now[ANGLE]));
       if (before < 1 && now[READY] >= 1) {
         const left = engine.diesel || burn === null ? 1 : Math.exp(-5 * (burn.age / burn.duration) ** 3);
         const temperature = burn === null ? temperatureOf(engine.gas, { mass: now[MASS], energy: now[ENERGY] }) : endGasOf(engine.gas, cold, pressure);
-        events.push({ kind: engine.diesel ? 'ignition' : 'knock', angle: now[ANGLE], left, pressure, temperature });
+        events.push({ kind: engine.diesel || burn === null ? 'ignition' : 'knock', angle: now[ANGLE], left, pressure, temperature, delay: waiting === null ? null : time - waiting.time });
+        waiting = null;
         burn = { age: 0, duration: engine.diesel ? burnDuration(engine.fuel, Math.abs(now[OMEGA])) : knocking.duration };
         fired = true;
         longest = Infinity;
-      }
+      } else if (burn !== null && burn.age >= burn.duration) { burn = null; events.push({ kind: 'burn-end', angle: now[ANGLE] }); }
       seen?.({ angle: now[ANGLE], pressure, temperature: temperatureOf(engine.gas, { mass: now[MASS], energy: now[ENERGY] }), endGas: burn === null ? null : endGasOf(engine.gas, cold, pressure), ready: now[READY], fuel: now[FUEL], omega: now[OMEGA], time, burning: burn !== null });
       if (now[OMEGA] === 0) break;
     }
@@ -186,21 +190,25 @@ export function advance(engine, state, seen) {
     for (const kind of kinds) {
       if (kind !== 'start-angle') events.push({ kind, angle: target });
       else if (controls.spark && !fired && burn === null) {
+        const room = Math.max(0, now[MASS] * FUEL_LIMIT - now[FUEL]);
+        const injected = engine.diesel ? Math.min(controls.amount * now[MASS] * FUEL_LIMIT, room) : null;
+        if (injected === 0) continue; // 噴く量が 0 か、上限まで空きが無ければ、噴いたことにしない
         fired = true;
         const pressure = pressureOf(engine.gas, now[ENERGY], volumeOf(engine, target));
-        if (engine.diesel) now[FUEL] = Math.min(now[FUEL] + controls.amount * now[MASS] * FUEL_LIMIT, now[MASS] * FUEL_LIMIT);
+        if (engine.diesel) { now[FUEL] += injected; waiting = { angle: target, time }; }
         else {
           burn = { age: 0, duration: burnDuration(engine.fuel, now[OMEGA]) };
           cold = temperatureOf(engine.gas, { mass: now[MASS], energy: now[ENERGY] }) * (ATM / pressure) ** ((engine.gas.gamma - 1) / engine.gas.gamma);
         }
-        events.push({ kind: engine.diesel ? 'injection' : 'spark', angle: target, pressure, temperature: temperatureOf(engine.gas, { mass: now[MASS], energy: now[ENERGY] }) });
+        events.push({ kind: engine.diesel ? 'injection' : 'spark', injected, angle: target, pressure, temperature: temperatureOf(engine.gas, { mass: now[MASS], energy: now[ENERGY] }) });
       }
-      if (kind === 'bottom' && target === 180) { fired = false; now[READY] = 0; }
+      if (kind === 'bottom' && target === 180) { fired = false; waiting = null; now[READY] = 0; }
+      if (direction > 0 && kind === 'exhaust-open') waiting = null; // 付かなかった
     }
     if (now[OMEGA] === 0) break;
   }
   const wraps = now[ANGLE] === CYCLE;
-  const next = { cycle: wraps ? cycle + 1 : cycle, angle: wraps ? 0 : now[ANGLE], omega: now[OMEGA], time, mass: now[MASS], energy: now[ENERGY], fuel: now[FUEL], fired, burn, ready: now[READY], cold, controls };
+  const next = { cycle: wraps ? cycle + 1 : cycle, angle: wraps ? 0 : now[ANGLE], omega: now[OMEGA], time, mass: now[MASS], energy: now[ENERGY], fuel: now[FUEL], fired, burn, ready: now[READY], cold, waiting, controls };
   if (next.omega === 0) events.push({ kind: !isStopped(engine, next) && direction * gasTorque(engine, next) < 0 ? 'reversed' : 'stopped', angle: next.angle });
   const change = volumeOf(engine, now[ANGLE]) - volumeOf(engine, start[ANGLE]);
   const residual = {
@@ -218,7 +226,7 @@ export function initialState(engine, { from = 'running', rpm = 1000, throttle = 
   const mass = (AMBIENT.pressure * volumeOf(engine, angle)) / (engine.gas.constant * T);
   return {
     cycle: 0, angle, omega: rpm * RADIANS_PER_SECOND_PER_RPM, time: 0, mass, energy: mass * engine.gas.heatAtVolume * T, fuel: isRunning ? 0 : mass * engine.fuel.share,
-    fired: false, burn: null, ready: 0, cold: 0, controls: { throttle, load, advance: ahead, spark, amount },
+    fired: false, burn: null, ready: 0, cold: 0, waiting: null, controls: { throttle, load, advance: ahead, spark, amount },
   };
 }
 /** 決めたサイクルの数だけ回し（キックなら、次の 0° まで）、最後の 1 サイクルのできごとと、最高圧力を返す。 */
