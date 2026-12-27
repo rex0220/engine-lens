@@ -1,12 +1,15 @@
-import type { ChamberState, Engine, EngineEvent, State } from '../engine';
+import { type ChamberState, type Engine, type EngineEvent, isHydrogen, type State } from '../engine';
 import { angleIn } from './cylinder';
 import { endsOf } from './strokes';
 
 // 噴射・自然着火・ノッキングを、状態とできごとから読む（docs/architecture.md 7.5、UI-17）。
 
-type EventOf<K extends EngineEvent['kind']> = Extract<EngineEvent, { readonly kind: K }>;
+export type EventOf<K extends EngineEvent['kind']> = Extract<EngineEvent, { readonly kind: K }>;
 export const eventOf = <K extends EngineEvent['kind']>(events: readonly EngineEvent[], kind: K, cylinder: number): EventOf<K> | null =>
   events.find((event): event is EventOf<K> => event.kind === kind && event.cylinder === cylinder) ?? null;
+
+/** 自然着火（軽油の着火と、ガソリンのノッキング）を計算するか。水素の、熱い所での着火は、別のもの（hydrogen.ts） */
+export const canAutoignite = (engine: Engine): boolean => engine.ignitionDelay !== null && !isHydrogen(engine);
 
 /** 自然着火の、いまのようす。waiting は、噴いた軽油が火を待っている。lit は、自然に火が付いた後（次に 180° を通るまで）。どちらでもないか、計算しない実験なら null */
 export type IgnitionPhase = 'waiting' | 'lit' | null;
@@ -110,13 +113,13 @@ export function lagIn(engine: Engine, state: State, sections: readonly Between[]
   return ends.at(-1) ?? (waiting ? { kind: 'waiting', injected: waiting.angle } : { kind: isWhole ? 'none' : 'unknown' });
 }
 
-/** 波形の上に印を付ける、自然着火とノッキング。early は、ガソリンの、火花より前の自然着火 */
+/** 波形の上に印を付けるもの。early は、ガソリンの、火花より前の自然着火。intake は、水素の、吸気中の着火。injection は、水素の直噴 */
 export interface IgnitionMark {
-  readonly kind: 'ignition' | 'early' | 'knock';
+  readonly kind: 'ignition' | 'early' | 'knock' | 'intake' | 'injection';
   /** 選んだ気筒の角度（度） */
   readonly angle: number;
 }
-/** できごとのうち、印を付けるもの。 */
+/** 軽油とガソリンのできごとのうち、印を付けるもの。軽油の噴射は、入れない（図の左に、名前のある行がある）。 */
 export const marksIn = (events: readonly EngineEvent[], cylinder: number): readonly IgnitionMark[] =>
   events.flatMap((event): readonly IgnitionMark[] => {
     if (event.cylinder !== cylinder) return [];

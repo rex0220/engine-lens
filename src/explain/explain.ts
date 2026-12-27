@@ -1,6 +1,6 @@
-import { type ChamberState, type ControlKey, controlOf, type Controls, CYCLE, type Engine, type EngineEvent, type EventKind, type Halt, type HistoryRecord, inspect, isDiesel, isIgnitionOn, sparkAngle, type State, strokeAt, strokeBetween, type Surge } from '../engine';
+import { type ChamberState, type ControlKey, controlOf, type Controls, CYCLE, type Engine, type EngineEvent, type EventKind, type Halt, type HistoryRecord, inspect, isDiesel, isHydrogen, isIgnitionOn, sparkAngle, type State, strokeAt, strokeBetween, type Surge } from '../engine';
 import { angleIn, gasWorkOf, othersWorkOf } from './cylinder';
-import { delayOf, eventOf, phaseOf, unlitIn } from './ignition';
+import { canAutoignite, delayOf, eventOf, phaseOf, unlitIn } from './ignition';
 import { accountsOf, cycleOf, endsOf, isWhole, type Passed, type StrokeAccount } from './strokes';
 import type { Change, Headline, JustLit, Milestone, Passing, Relation, Remaining, Seat, Story, Topic, Works } from './topics';
 import { wayOf } from './way';
@@ -42,7 +42,7 @@ const FAINT_TORQUE = 0.05;
 /** 逆向きのとき、境目の角度を、進む側の行程に入れるためにずらす量（度） */
 const A_LITTLE = 1e-9;
 
-const PASSINGS: ReadonlySet<EventKind> = new Set<Passing>(['top-dead-center', 'bottom-dead-center', 'intake-open', 'intake-close', 'exhaust-open', 'exhaust-close']);
+const PASSINGS: ReadonlySet<Remaining['kind']> = new Set<Passing>(['top-dead-center', 'bottom-dead-center', 'intake-open', 'intake-close', 'exhaust-open', 'exhaust-close']);
 const isPassing = (event: Remaining): event is Remaining & { readonly kind: Passing } => PASSINGS.has(event.kind);
 const isCenter = ({ kind }: Remaining): boolean => kind === 'top-dead-center' || kind === 'bottom-dead-center';
 
@@ -175,10 +175,11 @@ function burnTopics(engine: Engine, { from, next, burn, surge, air }: Passage, e
     const { kind, angle } = event;
     switch (kind) {
       case 'spark':
-        return [{ kind, angle, duration: hasFuel ? burn.duration : null, mayKnock: engine.ignitionDelay !== null }];
+        return [{ kind, angle, duration: hasFuel ? burn.duration : null, mayKnock: canAutoignite(engine) }];
       case 'knock':
         return [{ kind, angle, left: event.left, ...(surge as Surge), isOver: next.chambers[cylinder]?.burn === null }];
       case 'injection': {
+        if (isHydrogen(engine)) return []; // 直噴の文は、まだ無い。できごとの行にだけ書く（8.10 の 3）
         const lit = eventOf(events, 'ignition', cylinder);
         const delay = lit && delayOf(engine, next, lit, cylinder);
         return [{ kind: 'injected', angle, mass: event.injected, air: air as number, lit: lit && delay && { angle: lit.angle, delay }, hasFuel: lit === null || hasFuel }];
@@ -194,6 +195,8 @@ function burnTopics(engine: Engine, { from, next, burn, surge, air }: Passage, e
         if (isDiesel(engine)) return burn === null ? [] : [{ kind: 'burnt', angle, duration: burn.duration, isDiesel: true }];
         // 一気に燃え切ったことは、ノッキングの話題に書く。前の区間から続いていれば、角度だけを書く（2bR-05）
         if (fast || burn === null) return [];
+        // 吸気中に付いた火かもしれないので、「点火から」とは書かない（8.10 の 3）
+        if (isHydrogen(engine)) return [{ kind: 'burnt', angle, duration: null, isDiesel: false }];
         const isRapid = phaseOf(from.chambers[cylinder] as ChamberState) === 'lit';
         return [{ kind: 'burnt', angle, duration: isRapid ? null : burn.duration, isDiesel: false }];
       }
@@ -211,7 +214,7 @@ function tellSection(engine: Engine, sections: readonly Passage[], urgent: reado
   const all = ownEvents(engine, section, cylinder);
   // 燃える燃料が無ければ、燃え終わりも無い
   const own = section.burn?.isReal === false ? all.filter(({ kind }) => kind !== 'burn-end') : all;
-  const events: readonly Remaining[] = own.map(({ kind, angle }) => ({ kind, angle, cylinder: null }));
+  const events: readonly Remaining[] = own.map(({ kind, angle }) => ({ kind: kind === 'injection' && isHydrogen(engine) ? 'hydrogen-injection' : kind, angle, cylinder: null }));
   const accounts = accountsOf(engine, sections, cylinder);
   const account = accounts.at(-1) as StrokeAccount;
   const ending = next.omega === 0 ? (events.some(({ kind }) => kind === 'reversed') ? 'reversed' : 'stopped') : null;
@@ -291,7 +294,7 @@ export function explain(engine: Engine, { record: { cause, state }, before, sect
   const kind = ({ initial: 'start', opened: 'opened', section: 'oldest' } as const)[cause.type];
   const about = (): readonly Topic[] => {
     if (seat !== null) return [{ kind: 'provisional' }];
-    if (engine.ignitionDelay === null) return [];
+    if (!canAutoignite(engine)) return [];
     return [{ kind: isDiesel(engine) ? 'governor' : 'knocking' }];
   };
   const guide: readonly Topic[] = kind === 'start' ? [...about(), { kind: 'guide' }] : [];

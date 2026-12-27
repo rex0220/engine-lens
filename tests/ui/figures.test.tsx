@@ -308,7 +308,7 @@ describe('図の文字は、どの言語でも図の中に入る（UI-04・UI-10
     for (let count = 0; count < 48; count += 1) {
       player.step();
       player.seek(player.shown.position);
-      const { container, unmount } = render(<Cutaway engine={player.engine} shown={player.shown} cylinder={0} size={{ width, height }} isSmall={false} strongest={0} text={TEXTS.en} />);
+      const { container, unmount } = render(<Cutaway engine={player.engine} shown={player.shown} cylinder={0} size={{ width, height }} isSmall={false} strongest={0} returned={null} text={TEXTS.en} />);
       const [left, , across] = container.querySelector('svg')!.getAttribute('viewBox')!.split(' ').map(Number) as [number, number, number];
       const name = container.querySelector('[data-part="gas-name"]')!;
       const font = Number(name.parentElement!.getAttribute('font-size'));

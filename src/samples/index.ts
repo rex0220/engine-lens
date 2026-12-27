@@ -1,14 +1,16 @@
+import backfire1 from './backfire-1.json';
 import balancer1 from './balancer-1.json';
 import dieselCold1 from './diesel-cold-1.json';
 import dieselIdle1 from './diesel-idle-1.json';
 import earlySpark1 from './early-spark-1.json';
+import hydrogenIdle1 from './hydrogen-idle-1.json';
 import idle1 from './idle-1.json';
 import kickStart1 from './kick-start-1.json';
 import knock1 from './knock-1.json';
 import lightFlywheel1 from './light-flywheel-1.json';
 
 /**
- * 見本の ID と、定義と、気筒の並び（画面では「実験」と呼ぶ。設計書 5.4・6.4・7.4）。定義は、どれも 1 気筒で書く（AD-28）。
+ * 見本の ID と、定義と、気筒の並び（画面では「実験」と呼ぶ。設計書 5.4・6.4・7.4・8.4）。定義は、どれも 1 気筒で書く（AD-28）。
  * 共有 URL に ID が入るので、公開した後は、ファイルの中身も並びも変えない。直すときは `idle-2` のように足す（SHR-01）。
  */
 export const SAMPLES = Object.freeze({
@@ -23,16 +25,19 @@ export const SAMPLES = Object.freeze({
   'knock-1': { definition: knock1, layout: '1' },
   'diesel-idle-1': { definition: dieselIdle1, layout: '1' },
   'diesel-cold-1': { definition: dieselCold1, layout: '1' },
+  'hydrogen-idle-1': { definition: hydrogenIdle1, layout: '1' },
+  'backfire-1': { definition: backfire1, layout: '1' },
 } as const);
 export type SampleId = keyof typeof SAMPLES;
 export const SAMPLE_IDS = Object.freeze(Object.keys(SAMPLES) as SampleId[]);
 export const isSampleId = (value: string): value is SampleId => Object.hasOwn(SAMPLES, value);
 
-const isDieselSample = (id: SampleId): boolean => SAMPLES[id].definition.fuel === 'diesel';
+const burning = (fuel: string) => (id: SampleId): boolean => SAMPLES[id].definition.fuel === fuel;
 /** 選ぶ欄での分け方（UI-14） */
 export const MODELS = Object.freeze({
-  single: SAMPLE_IDS.filter((id) => SAMPLES[id].layout === '1' && !isDieselSample(id)),
+  single: SAMPLE_IDS.filter((id) => SAMPLES[id].layout === '1' && burning('gasoline')(id)),
   multi: SAMPLE_IDS.filter((id) => SAMPLES[id].layout !== '1'),
-  diesel: SAMPLE_IDS.filter(isDieselSample),
+  diesel: SAMPLE_IDS.filter(burning('diesel')),
+  hydrogen: SAMPLE_IDS.filter(burning('hydrogen')),
 });
 export type Model = keyof typeof MODELS;

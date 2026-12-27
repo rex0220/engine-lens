@@ -233,7 +233,7 @@ describe('断面図（UI-17）', () => {
     const state = withState(initialState(engine), { angle: 375 }, { fired: true, autoignition: { progress: 1, reference: null, injected: null } });
     const events = [{ kind: 'ignition', angle: 361.3, cylinder: 0, waited: null }] as const;
     for (const [text, name] of [[TEXTS.ja, '断面図: 膨張、自然着火'], [TEXTS.en, 'Auto-ignition']] as const) {
-      const { container, unmount } = render(<Cutaway engine={engine} shown={{ position: 1, state, events, elapsed: null }} cylinder={0} size={{ width: 460, height: 420 }} isSmall={false} strongest={0} text={text} />);
+      const { container, unmount } = render(<Cutaway engine={engine} shown={{ position: 1, state, events, elapsed: null }} cylinder={0} size={{ width: 460, height: 420 }} isSmall={false} strongest={0} returned={null} text={text} />);
       expect([container.querySelectorAll('[data-part="ignition"]').length, container.querySelectorAll('[data-part="news"]').length]).toEqual([4, 0]);
       expect(container.querySelector('svg')!.getAttribute('aria-label')).toContain(name);
       unmount();
@@ -245,7 +245,7 @@ describe('断面図（UI-17）', () => {
     const state = withState(initialState(engine), { angle: 345, omega: -50 }, { fired: true, burn: { age: 0.0001, duration: 0.005 }, autoignition: { progress: 1, reference: null, injected: null } });
     const events = [{ kind: 'ignition', angle: 348, cylinder: 0, waited: { angle: 350, age: 0.0123 } }] as const;
     for (const [text, name] of [[TEXTS.ja, '断面図: 圧縮、着火まで、12.3 ms'], [TEXTS.en, null]] as const) {
-      const { container, unmount } = render(<Cutaway engine={engine} shown={{ position: 1, state, events, elapsed: null }} cylinder={0} size={{ width: 460, height: 420 }} isSmall={false} strongest={0} text={text} />);
+      const { container, unmount } = render(<Cutaway engine={engine} shown={{ position: 1, state, events, elapsed: null }} cylinder={0} size={{ width: 460, height: 420 }} isSmall={false} strongest={0} returned={null} text={text} />);
       const [title, time] = [...container.querySelectorAll('[data-part="news"]')].map(({ textContent }) => textContent);
       expect([title, time]).toEqual([text.cutaway.delay.title, '12.3 ms']);
       if (name !== null) expect(container.querySelector('svg')!.getAttribute('aria-label')).toBe(name);
@@ -257,7 +257,7 @@ describe('断面図（UI-17）', () => {
     const engine = sampleEngine('diesel-idle-1');
     const state = withState(initialState(engine), { angle: 345, omega: 50 }, { fired: true, burn: { age: 0.0001, duration: 0.005 }, autoignition: { progress: 1, reference: null, injected: null } });
     const events = [{ kind: 'ignition', angle: 339.8, cylinder: 0, waited: { angle: 350, age: 0.042 } }] as const;
-    const { container } = render(<Cutaway engine={engine} shown={{ position: 1, state, events, elapsed: null }} cylinder={0} size={{ width: 460, height: 420 }} isSmall={false} strongest={0} text={TEXTS.ja} />);
+    const { container } = render(<Cutaway engine={engine} shown={{ position: 1, state, events, elapsed: null }} cylinder={0} size={{ width: 460, height: 420 }} isSmall={false} strongest={0} returned={null} text={TEXTS.ja} />);
     expect([...container.querySelectorAll('[data-part="news"]')].map(({ textContent }) => textContent)).toEqual(['着火まで', '42.0 ms']);
   });
 });
@@ -269,7 +269,7 @@ describe('狭い欄の断面図（UI-01・UI-17）', () => {
     const events = [{ kind: 'ignition', angle: 362.9, cylinder: 0, waited: { angle: 350, age: 0.00342 } }] as const;
     // 幅 768・高さ 1,024 の窓の欄と、幅 1,440・高さ 900 の窓の欄
     for (const [size, lines] of [[{ width: 344, height: 640 }, ['着火まで', '12.9°', '3.42 ms']], [{ width: 696, height: 560 }, ['着火まで', '12.9°・3.42 ms']]] as const) {
-      const { container, unmount } = render(<Cutaway engine={engine} shown={{ position: 1, state, events, elapsed: null }} cylinder={0} size={size} isSmall={false} strongest={null} text={TEXTS.ja} />);
+      const { container, unmount } = render(<Cutaway engine={engine} shown={{ position: 1, state, events, elapsed: null }} cylinder={0} size={size} isSmall={false} strongest={null} returned={null} text={TEXTS.ja} />);
       expect([...container.querySelectorAll('[data-part="news"]')].map(({ textContent }) => textContent)).toEqual(lines);
       expect(container.querySelector('svg')!.getAttribute('aria-label')).toContain('着火まで、12.9°・3.42 ms');
       unmount();

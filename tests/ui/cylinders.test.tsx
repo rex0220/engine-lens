@@ -168,10 +168,10 @@ describe('並びの図（UI-12）', () => {
 });
 
 describe('気筒の並びを組み替える（UI-14）', () => {
-  it('実験の欄は「単気筒」「多気筒」「ディーゼル」に分かれる。並びの欄が出るのは、組み替えられる 4 つの実験だけ', () => {
+  it('実験の欄は「単気筒」「多気筒」「ディーゼル」「水素」に分かれる。並びの欄が出るのは、組み替えられる 4 つの実験だけ', () => {
     show();
     const groups = [...screen.getByRole('combobox', { name: /^実験/ }).querySelectorAll('optgroup')];
-    expect(groups.map(({ label, children }) => [label, ...[...children].map((each) => (each as HTMLOptionElement).value)])).toEqual([['単気筒', ...MODELS.single], ['多気筒', ...MODELS.multi], ['ディーゼル', ...MODELS.diesel]]);
+    expect(groups.map(({ label, children }) => [label, ...[...children].map((each) => (each as HTMLOptionElement).value)])).toEqual([['単気筒', ...MODELS.single], ['多気筒', ...MODELS.multi], ['ディーゼル', ...MODELS.diesel], ['水素', ...MODELS.hydrogen]]);
     press('組み替え');
     const seen = SAMPLE_IDS.filter((id) => {
       choose(id);

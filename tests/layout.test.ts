@@ -63,11 +63,12 @@ describe('多気筒の実験と、組み替え（UI-14、AD-29）', () => {
     }
   });
 
-  it('選ぶ欄は「単気筒」「多気筒」「ディーゼル」に分け、すべての実験が 1 回ずつ出る。並びを組み替えられるのは、標準のアイドルと、多気筒の 3 つだけ', () => {
+  it('選ぶ欄は「単気筒」「多気筒」「ディーゼル」「水素」に分け、すべての実験が 1 回ずつ出る。並びを組み替えられるのは、標準のアイドルと、多気筒の 3 つだけ', () => {
     expect(MODELS).toEqual({
       single: ['idle-1', 'light-flywheel-1', 'kick-start-1', 'early-spark-1', 'balancer-1', 'knock-1'],
       multi: ['twin-1', 'four-1', 'six-1'],
       diesel: ['diesel-idle-1', 'diesel-cold-1'],
+      hydrogen: ['hydrogen-idle-1', 'backfire-1'],
     });
     expect(Object.values(MODELS).flat().sort()).toEqual([...SAMPLE_IDS].sort());
     expect(SAMPLE_IDS.filter(canDivide)).toEqual(['idle-1', 'twin-1', 'four-1', 'six-1']);

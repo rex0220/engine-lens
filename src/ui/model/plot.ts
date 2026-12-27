@@ -1,3 +1,4 @@
+import type { IgnitionMark } from '../../explain';
 import type { Sample, Section } from './recent';
 
 // 波形と PV 線図の、目盛りと線（docs/architecture.md 5.8）。
@@ -60,4 +61,28 @@ export function areaOf(samples: readonly Sample[], x: Place, y: Place, base: num
   const [first, last] = [samples[0], samples.at(-1)];
   if (first === undefined || last === undefined) return '';
   return `M${spot(x(first), base)}${samples.map((sample) => `L${spot(x(sample), y(sample))}`).join('')}L${spot(x(last), base)}z`;
+}
+
+/** 印 1 つの、横の場所（ピクセル）と種類 */
+export interface MarkAt extends Pick<IgnitionMark, 'kind'> {
+  readonly x: number;
+}
+/** 印の真ん中から、名前の端までのすき間 */
+const BESIDE = 9;
+/** 印の、広がりの半分 */
+const HALF = 7;
+/**
+ * 離れて並ぶ印の、いちばん新しいもの（`marks` の終わり）の名前を書く場所（8.5）。
+ * 同じ種類の印の右か左で、ほかの印に重ならず、`right` と `left` の間に入るところのうち、いちばん新しい印に近いほう。無ければ null。
+ */
+export function besideOf(marks: readonly MarkAt[], width: number, left: number, right: number): { readonly x: number; readonly isAfter: boolean } | null {
+  const latest = marks.at(-1);
+  if (latest === undefined) return null;
+  const places = marks
+    .filter(({ kind }) => kind === latest.kind)
+    .flatMap(({ x }) => [{ x: x + BESIDE, isAfter: true, from: x + BESIDE, to: x + BESIDE + width }, { x: x - BESIDE, isAfter: false, from: x - BESIDE - width, to: x - BESIDE }])
+    .filter(({ from, to }) => from >= left && to <= right && marks.every(({ x }) => x + HALF <= from || x - HALF >= to));
+  const farFrom = ({ from, to }: { readonly from: number; readonly to: number }): number => Math.max(from - latest.x, latest.x - to);
+  const [nearest] = places.sort((a, b) => farFrom(a) - farFrom(b));
+  return nearest === undefined ? null : { x: nearest.x, isAfter: nearest.isAfter };
 }

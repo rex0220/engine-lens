@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { initialState, inspect, type State } from '../src/engine';
 import type { Engine } from '../src/engine/definition/compile';
 import { pistonAt } from '../src/engine/crank';
-import { AMBIENT, burnDuration, DIESEL_OIL, GASOLINE, GASOLINE_WITH_OCTANE, gasRates, inSeries, isBurning, massFlow, pressureOf, type Surroundings, temperatureOf, valveAreaAt, WORKING_GAS } from '../src/engine/gas';
+import { AMBIENT, burnDuration, DIESEL_OIL, GASOLINE, GASOLINE_WITH_OCTANE, gasRates, HYDROGEN_PORT, inSeries, isBurning, massFlow, pressureOf, type Surroundings, temperatureOf, valveAreaAt, WORKING_GAS } from '../src/engine/gas';
 import { advance } from '../src/engine/section';
 import { gasTorque, kineticEnergy } from '../src/engine/state';
-import { changed, engineOf, integrate, type Moment, move, PLAIN, rateOf, run, sample, SAMPLE_IDS, totalAngle, withState, ZERO } from './helpers';
+import type { SampleId } from '../src/samples';
+import { changed, engineOf, HYDROGEN, integrate, type Moment, move, PLAIN, rateOf, run, sample, SAMPLE_IDS, totalAngle, withState, ZERO } from './helpers';
 
 const RAD = Math.PI / 180;
 const { heatAtVolume: cv, constant: R, gamma, wallTransfer, wallTemperature } = WORKING_GAS;
@@ -234,7 +235,8 @@ describe('燃焼（PHY-03）', () => {
       expect([burning(1 + 1e-12), burning(1), burning(1 - 5e-10), burning(1 - 2e-9)]).toEqual([true, true, isReal, false]);
     }
     expect({ ...GASOLINE_WITH_OCTANE, thinnest: GASOLINE.thinnest }).toEqual(GASOLINE); // ほかの値は同じ
-    for (const id of SAMPLE_IDS) expect([id, engineOf(sample(id)).fuel]).toEqual([id, PLAIN.includes(id) ? GASOLINE : id === 'knock-1' ? GASOLINE_WITH_OCTANE : DIESEL_OIL]);
+    const fuelOf = (id: SampleId) => (PLAIN.includes(id) ? GASOLINE : id === 'knock-1' ? GASOLINE_WITH_OCTANE : HYDROGEN.includes(id) ? HYDROGEN_PORT : DIESEL_OIL);
+    for (const id of SAMPLE_IDS) expect([id, engineOf(sample(id)).fuel]).toEqual([id, fuelOf(id)]);
   });
 
   it('閉じた作動室では、逆転しても燃えた燃料は元に戻らない', () => {

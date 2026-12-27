@@ -114,7 +114,8 @@ export interface Seat {
 }
 /** 話題に書かなかったできごと。`cylinder` は、ほかの気筒の点火のときだけ、その番号（1 から数える） */
 export interface Remaining {
-  readonly kind: EventKind;
+  /** 噴射は、軽油と水素で名前が違うので、分ける */
+  readonly kind: EventKind | 'hydrogen-injection';
   readonly angle: number;
   readonly cylinder: number | null;
 }

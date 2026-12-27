@@ -1,8 +1,8 @@
 import { memo } from 'react';
-import { type ChamberState, type Engine, inspect, isDiesel, shake, type State, type Stroke } from '../../engine';
-import { delayOf, happenedIn, phaseOf } from '../../explain';
+import { type ChamberState, type Engine, inspect, isDiesel, isHydrogen, shake, type State, type Stroke } from '../../engine';
+import { canAutoignite, delayOf, eventOf, happenedIn, isBackfire, passedIn, phaseOf } from '../../explain';
 import { delayWords, type Text } from '../../text';
-import { degrees, force, ignitionDelay } from '../../text/format';
+import { degrees, force, ignitionDelay, mass } from '../../text/format';
 import type { Size } from '../hooks/use-size';
 import { type Body, bodyOf, type Pose, poseOf, polar, type Vector } from '../model/cutaway';
 import type { Shown } from '../model/reel';
@@ -22,6 +22,8 @@ const SHAFT: Vector = [-92, 0];
 const SHAKE = { longest: 74, head: 15 } as const;
 /** 燃焼室の横に書く、ガスの名前の左の端（mm） */
 const NAME = 68;
+/** 吸気管の側に書く文字の、右の端（mm） */
+const PORT_NAME = -70;
 /** 太字の幅の、ふつうの字に対する割合の見積もり */
 const BOLD = 1.08;
 
@@ -66,6 +68,34 @@ const Tip = ({ head, isNozzle }: { readonly head: number; readonly isNozzle: boo
 const Mist = ({ head }: { readonly head: number }) => (
   <path data-part="mist" transform={`translate(0 ${head + 3})`} d="M4 0.5L30 1.5M3.5 2L27 9M-4 0.5L-30 1.5M-3.5 2L-27 9" className="fill-none stroke-ink" strokeWidth={2.4} strokeLinecap="round" strokeDasharray="0.1 4.2" />
 );
+
+/** 水素のノズルの長さと、先の高さ。吸気管では天井から上へ、作動室の横では天井から下へ（mm） */
+const [NOZZLE, PORT, DIRECT] = [22, 20, 6];
+/** 水素の噴射ノズル（8.5）。吸気管の上から中へ向くか、シリンダーの壁から作動室へ向く */
+const HydrogenNozzle = ({ head, isDirect }: { readonly head: number; readonly isDirect: boolean }) => (
+  <path
+    data-part={isDirect ? 'direct-nozzle' : 'port-nozzle'}
+    transform={isDirect ? `translate(-35 ${head + DIRECT}) rotate(-90)` : `translate(-52 ${head - PORT})`}
+    d={`M-4 -${NOZZLE}h8v${NOZZLE - 12}l-2 5v5l-2 2l-2 -2v-5l-2 -5z`}
+    className="fill-ink"
+  />
+);
+/** 直噴した水素。ノズルの先から、作動室の中へ */
+const Plume = ({ head }: { readonly head: number }) => (
+  <path data-part="plume" transform={`translate(-34 ${head + DIRECT})`} d="M3 0L44 -1M3 0.8L40 11M2 1.6L31 21" className="fill-none stroke-ink" strokeWidth={2.4} strokeLinecap="round" strokeDasharray="0.1 4.2" />
+);
+/** 熱い所。排気弁の傘に付いて、弁と一緒に動く。色は温度によらない */
+const HotSpot = ({ x, y }: { readonly x: number; readonly y: number }) => <circle data-part="hot-spot" cx={x} cy={y} r={3.2} className="fill-hot stroke-ink" strokeWidth={1.2} />;
+/** 吸気側へ戻るガス。吸気管の中を、外へ */
+const Backflow = ({ head }: { readonly head: number }) => {
+  const line = `M-36 ${head - 8}Q-41 ${head - 14.5} -50 ${head - 14.5}H-64M-58 ${head - 20}L-64 ${head - 14.5}L-58 ${head - 9}`;
+  return (
+    <g data-part="backflow" className="fill-none" strokeLinecap="round" strokeLinejoin="round">
+      <path d={line} className="stroke-panel" strokeWidth={6} />
+      <path d={line} className="stroke-burning" strokeWidth={3} />
+    </g>
+  );
+};
 
 /** 往復する部品と、回る部品。 */
 function Moving({ body, pose: { angle, pin, wrist, crown } }: { readonly body: Body; readonly pose: Pose }) {
@@ -138,6 +168,8 @@ interface CutawayProps {
   readonly isSmall: boolean;
   /** 台を揺らす力の矢印の基準（N）。矢印を出さないなら null */
   readonly strongest: number | null;
+  /** 見せ終えた区間で、吸気中に付いた火のために、吸気側へ戻ったガス（kg）。見せている途中か、水素でなければ null */
+  readonly returned: number | null;
   readonly text: Text;
 }
 
@@ -150,8 +182,8 @@ export function gasName(engine: Engine, state: State, text: Text, cylinder = 0):
 /** 気筒の番号を添えた文字。1 気筒なら、そのまま */
 export const withCylinder = ({ chambers }: Engine, cylinder: number, detail: string, text: Text): string => (chambers.length > 1 ? text.cylinder.detail(cylinder + 1, detail) : detail);
 
-/** 断面図（UI-03・UI-11・UI-17）。 */
-export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, text }: CutawayProps) {
+/** 断面図（UI-03・UI-11・UI-17・UI-18）。 */
+export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, returned, text }: CutawayProps) {
   const t = text.cutaway;
   const { state } = shown;
   const body = bodyOf(engine);
@@ -160,12 +192,21 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, tex
   const isWaiting = phaseOf(state.chambers[cylinder] as ChamberState) === 'waiting';
   const color = isWaiting ? 'var(--color-waiting)' : burning ? 'var(--color-burning)' : GAS[stroke];
   const { spark, injection, ignition, knock } = happenedIn(shown, cylinder);
+  const { definition } = engine;
+  const isDirect = definition.fuel === 'hydrogen' && definition.supply === 'direct';
+  const passed = isHydrogen(engine) ? passedIn(engine, shown, cylinder) : [];
+  const injected = eventOf(passed, 'injection', cylinder);
+  const isLitInIntake = eventOf(passed, 'intake-ignition', cylinder) !== null;
+  // 量は、その区間を見せ終えてから書く（2cB-07）
+  const backfire = isBackfire(returned) ? { name: t.backfire, amount: mass(returned) } : null;
+  const supplied = injected !== null && shown.elapsed === null ? { name: t.hydrogen, amount: mass(injected.injected) } : null;
   const delay = ignition === null ? null : delayOf(engine, state, ignition, cylinder);
   const { angle: turned, time } = delay === null ? { angle: null, time: '' } : delayWords(delay);
   const waited = t.delay.text(turned, time);
   const newsWith = (waitedLines: readonly string[]): readonly string[] => [...(delay === null ? [] : [t.delay.title, ...waitedLines]), ...(knock === null ? [] : [t.knock])];
   // 火花より前の自然着火は、図には炎の印だけなので、読み上げに名前を足す（2bD-06）
   const early = ignition !== null && delay === null ? [text.wave.ignitions.early] : [];
+  const byHotSpot = [...(isLitInIntake ? [text.wave.ignitions.intake] : []), ...[backfire, supplied].flatMap((each) => (each === null ? [] : [t.amount(each.name, each.amount)]))];
   const gas = gasName(engine, state, text, cylinder);
   const { head } = body;
 
@@ -174,14 +215,17 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, tex
   /** 図の 1 mm が、画面の何ピクセルか */
   const scale = Math.min(size.width / width, size.height / height);
   // どの行程の名前も入る大きさにする。行程が替わっても、大きさは変わらない
-  const written = [...Object.values(text.strokes), text.burning, ...(isDiesel(engine) ? [text.waiting, t.delay.title, t.delay.text(degrees(10.5), ignitionDelay(0.00999))] : engine.ignitionDelay === null ? [] : [t.knock])];
+  const written = [...Object.values(text.strokes), text.burning, ...(isDiesel(engine) ? [text.waiting, t.delay.title, t.delay.text(degrees(10.5), ignitionDelay(0.00999))] : canAutoignite(engine) ? [t.knock] : isHydrogen(engine) ? [t.backfire] : [])];
   const longest = Math.max(...written.map(widthOf)) * BOLD;
   /** 名前を書ける幅（ピクセル） */
   const room = (width / 2 - NAME) * scale;
   const fitting = (room * FONT) / longest;
   const font = Math.max(Math.min(11 * scale, 16, fitting), 12) / scale;
+  const fits = (line: string, space: number): boolean => (widthOf(line) * BOLD * font * scale) / FONT <= space;
   /** ガスの名前の下に書く、この区間で起きたこと。動きを追わなくても、着いた図で読める（2bB-04）。1 行に入らなければ、角度と時間を分ける */
-  const news = newsWith(turned === null || (widthOf(waited) * BOLD * font * scale) / FONT <= room ? [waited] : [turned, time]);
+  const news = newsWith(turned === null || fits(waited, room) ? [waited] : [turned, time]);
+  /** 吸気管の側に書く、名前と量。1 行に入らなければ、分ける */
+  const linesOf = ({ name, amount }: { readonly name: string; readonly amount: string }): readonly string[] => (fits(t.amount(name, amount), (width / 2 + PORT_NAME) * scale) ? [t.amount(name, amount)] : [name, amount]);
   const { vertical, horizontal } = shake(engine, state);
   const shaking = Math.hypot(vertical, horizontal);
   /** 揺らす力の、名前と大きさの 2 行の、1 行目の高さ。文字が大きくなる低い図でも、2 行目が下に切れないところまで上げる */
@@ -189,14 +233,16 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, tex
   const turning = stopped ? t.stopped : state.omega === 0 ? t.still : state.omega < 0 ? t.reversed : null;
 
   return (
-    <svg viewBox={`${-width / 2} ${body.top} ${width} ${height}`} role="img" aria-label={t.describe(withCylinder(engine, cylinder, gas, text), [...newsWith([waited]), ...early])} className="block size-full">
+    <svg viewBox={`${-width / 2} ${body.top} ${width} ${height}`} role="img" aria-label={t.describe(withCylinder(engine, cylinder, gas, text), [...newsWith([waited]), ...early, ...byHotSpot])} className="block size-full">
       <circle data-part="flywheel" r={body.flywheel} className="fill-flywheel stroke-line" strokeWidth={2} />
       <circle data-part="mark" cx={polar(pose.angle + 90, body.flywheel - 8)[0]} cy={polar(pose.angle + 90, body.flywheel - 8)[1]} r={3.5} className="fill-muted" />
       <rect data-part="gas" x={-body.halfBore} y={head} width={2 * body.halfBore} height={pose.crown - head} fill={color} opacity={0.78} />
       <Block {...body} />
       <Valve side={-1} head={head} lift={pose.intake} color="var(--color-intake)" />
       <Valve side={1} head={head} lift={pose.exhaust} color="var(--color-exhaust)" />
+      {isHydrogen(engine) ? <HotSpot x={18} y={head + pose.exhaust - 1.5} /> : null}
       <Tip head={head} isNozzle={isDiesel(engine)} />
+      {isHydrogen(engine) ? <HydrogenNozzle head={head} isDirect={isDirect} /> : null}
       <Moving body={body} pose={pose} />
       {body.shaftWeight > 0 ? <Shaft weight={body.shaftWeight} angle={pose.angle} /> : null}
       <TurnArrow omega={state.omega} />
@@ -206,9 +252,12 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, tex
       {spark ? (
         <path data-part="spark" transform={`translate(0 ${head + 2})`} d="M0 -11L2.6 -3.6L10.5 -3.4L4.2 1.4L6.5 9L0 4.4L-6.5 9L-4.2 1.4L-10.5 -3.4L-2.6 -3.6z" className="fill-spark stroke-burning" strokeWidth={1.5} />
       ) : null}
-      {injection ? <Mist head={head} /> : null}
+      {injection && isDiesel(engine) ? <Mist head={head} /> : null}
       {ignition === null ? null : [-25, -11, 11, 25].map((x, i) => <EdgedFlame key={x} x={x} y={head + (i % 3 === 0 ? 5 : 8)} scale={0.85} part="ignition" />)}
       {knock === null ? null : [-23, 23].map((x) => <Jolt key={x} x={x} y={head + 6} scale={1.3} part="knock" />)}
+      {injected === null ? null : <Plume head={head} />}
+      {isLitInIntake ? <EdgedFlame x={18} y={head + pose.exhaust + 8} part="intake-ignition" /> : null}
+      {backfire === null ? null : <Backflow head={head} />}
       {isSmall ? null : (
         <g fontSize={font} className="fill-ink">
           <path d={`M30 ${head + Math.min((pose.crown - head) / 2, 20)}L58 ${head + 24}h6`} className="fill-none stroke-ink" strokeWidth={1} />
@@ -220,8 +269,14 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, tex
               {line}
             </text>
           ))}
+          {/* 「吸気」の下の、作動室の横のノズルの高さから書く。上に書くと、低い図で切れる */}
+          {[supplied, backfire].flatMap((each) => (each === null ? [] : linesOf(each))).map((line, i) => (
+            <text key={i} data-part="port-news" x={PORT_NAME} y={head + Math.max(DIRECT + font * 0.35, font * 1.25 - 13) + font * 1.25 * i} textAnchor="end" fontWeight={700}>
+              {line}
+            </text>
+          ))}
           <g className="fill-muted">
-            <text x={-70} y={head - 13} textAnchor="end">
+            <text x={PORT_NAME} y={head - 13} textAnchor="end">
               {t.intake}
             </text>
             <text x={70} y={head - 13}>

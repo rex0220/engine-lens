@@ -40,6 +40,7 @@
   --color-shaft: #5fd9cb; /* バランサー軸 */
   --color-spark: #f8f8f2;
   --color-shake: #ff79c6; /* 台を揺らす力 */
+  --color-hot: #d9002f; /* 熱い所 */
 
   /* 波形に重ねる、選んだ気筒の線 */
   --color-own: #7aa2ff;

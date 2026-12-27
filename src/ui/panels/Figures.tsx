@@ -1,4 +1,5 @@
-import { AMBIENT } from '../../engine';
+import { AMBIENT, type Engine, isHydrogen } from '../../engine';
+import { canAutoignite } from '../../explain';
 import type { Text } from '../../text';
 import { pressure, UNITS } from '../../text/format';
 import { type PlayerHandle, useShown } from '../hooks/use-player';
@@ -33,7 +34,10 @@ function Drawing({ figure, handle, look: { wave, tab, cylinder }, onLook, isSmal
     const span = handle.recent.at(shown.position, cylinder);
     if (figure === 'section') {
       const strongest = tab === 'vibration' ? Math.max(0, ...[...span.far, ...span.near].map(({ strongestShake }) => strongestShake)) : null;
-      return <Cutaway {...common} strongest={strongest} />;
+      const latest = span.near.at(-1);
+      // 操作の記録で止まっているときは、その前の区間のことを出さない（ほかの印と同じ）
+      const returned = shown.elapsed === null && latest?.position === shown.position ? latest.returned : null;
+      return <Cutaway {...common} strongest={strongest} returned={returned} />;
     }
     return figure === 'wave' ? <WaveChart {...common} span={span} wave={wave} /> : <PvChart {...common} span={span} />;
   };
@@ -45,9 +49,13 @@ function Drawing({ figure, handle, look: { wave, tab, cylinder }, onLook, isSmal
 }
 
 /** 図の下の説明。線の濃さと、色の読み方。 */
-function Caption({ look: { figure, wave, cylinder }, isMulti, ignites, text }: { readonly look: Look; readonly isMulti: boolean; readonly ignites: boolean; readonly text: Text }) {
+function Caption({ look: { figure, wave, cylinder }, engine, text }: { readonly look: Look; readonly engine: Engine; readonly text: Text }) {
+  const isMulti = engine.chambers.length > 1;
   const extra = (note: string): string => (isMulti ? `${text.gap}${note}` : '');
-  if (figure === 'section') return `${text.cutaway.note}${extra(text.cutaway.enlarged)}${ignites ? `${text.gap}${text.cutaway.marks}` : ''}`;
+  if (figure === 'section') {
+    const marks = canAutoignite(engine) ? text.cutaway.marks : isHydrogen(engine) ? text.cutaway.hydrogenMarks : null;
+    return `${text.cutaway.note}${extra(text.cutaway.enlarged)}${marks === null ? '' : `${text.gap}${marks}`}`;
+  }
   if (figure === 'wave') return `${text.wave.note}${wave === 'torque' ? `${text.wave.torqueNote}${extra(text.wave.cylinderNote(cylinder + 1))}` : ''}`;
   if (figure === 'row') return text.row.note;
   return (
@@ -71,7 +79,8 @@ function Caption({ look: { figure, wave, cylinder }, isMulti, ignites, text }: {
 export function FigurePanel({ handle, look, onLook, text }: FiguresProps) {
   const { figure, wave, cylinder } = look;
   const { figures: t, wave: w, cylinder: c } = text;
-  const { chambers, ignitionDelay } = handle.player.engine;
+  const { engine } = handle.player;
+  const { chambers } = engine;
   const isMulti = chambers.length > 1;
   return (
     <Panel
@@ -106,7 +115,7 @@ export function FigurePanel({ handle, look, onLook, text }: FiguresProps) {
       <div className="flex h-full flex-col">
         <Drawing key={figure} figure={figure} handle={handle} look={look} onLook={onLook} isSmall={false} text={text} />
         <p className="text-xs text-muted">
-          <Caption look={look} isMulti={isMulti} ignites={ignitionDelay !== null} text={text} />
+          <Caption look={look} engine={engine} text={text} />
         </p>
       </div>
     </Panel>

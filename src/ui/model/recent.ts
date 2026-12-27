@@ -34,6 +34,8 @@ export interface Section extends Passage {
   readonly samples: readonly Sample[];
   /** かかった時間（秒） */
   readonly elapsed: number;
+  /** 吸気中に付いた火のために、吸気側へ戻ったガス（kg）。水素でなければ null */
+  readonly returned: number | null;
   /** 全気筒の中の、最高圧力（Pa） */
   readonly highestOfAll: number;
   /** 台を揺らす力の、上下と横を合わせた大きさの最大（N） */
@@ -113,6 +115,7 @@ function readSection(engine: Engine, { position, from, result }: Traced, cylinde
     stroke: strokeBetween(first?.angle ?? 0, last?.angle ?? 0),
     samples,
     elapsed,
+    returned: result.returned[cylinder] ?? null,
     highestOfAll: highestPressure,
     strongestShake,
     fastest,

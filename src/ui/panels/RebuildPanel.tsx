@@ -7,6 +7,9 @@ import type { PlayerHandle } from '../hooks/use-player';
 import { Button } from './Button';
 
 const STARTS = ['running', 'kick'] as const satisfies readonly BuildSettings['from'][];
+const SUPPLIES = ['port', 'direct'] as const satisfies readonly BuildSettings['supply'][];
+/** 選ぶ欄で決める値か。ほかは、数で書く */
+const isChoice = (key: BuildKey): key is Exclude<BuildKey, NumberKey> => key === 'layout' || key === 'supply' || key === 'from';
 const FIELD = 'rounded border border-line bg-raised px-1 leading-5 text-ink disabled:cursor-not-allowed disabled:text-faint';
 
 interface NumberFieldProps {
@@ -96,7 +99,7 @@ function ChoiceField<K extends string>({ label, value, choices, names, note = nu
 
 type RebuildPanelProps = Pick<PlayerHandle, 'player' | 'settings'> & Pick<ExperimentHandle, 'sample' | 'drafts' | 'write' | 'rebuild'> & { readonly text: Text };
 
-/** 組み替え（UI-08・UI-14、5.11・6.4）。押すまでは、何も変わらない。 */
+/** 組み替え（UI-08・UI-14・UI-18、5.11・6.4・8.4）。押すまでは、何も変わらない。 */
 export function RebuildPanel({ player: { motion }, settings: now, sample, drafts, write, rebuild, text }: RebuildPanelProps) {
   const { rebuild: t, settings: s } = text;
   const layout = (drafts.layout ?? now.layout) as BuildSettings['layout'];
@@ -108,7 +111,7 @@ export function RebuildPanel({ player: { motion }, settings: now, sample, drafts
     return drafts[key] ?? (typeof value === 'number' ? writeNumber(key as NumberKey, value) : (value ?? ''));
   };
   /** 書いてある値。読めなければ null */
-  const readOf = (key: BuildKey): string | number | null => (key === 'layout' || key === 'from' ? writtenOf(key) : readNumber(key, writtenOf(key)));
+  const readOf = (key: BuildKey): string | number | null => (isChoice(key) ? writtenOf(key) : readNumber(key, writtenOf(key)));
   /** この実験にある値 */
   const keys = BUILD_KEYS.filter((key) => now[key] !== undefined);
   const values = keys.map((key) => [key, readOf(key)] as const);
@@ -131,6 +134,7 @@ export function RebuildPanel({ player: { motion }, settings: now, sample, drafts
         {keys.map((key) => {
           const common = { label: nameSetting(text, key, { ...now, layout }), onWrite: (written: string) => write(key, written) };
           if (key === 'layout') return canDivide(sample) ? <ChoiceField key={key} {...common} value={layout} choices={LAYOUT_IDS} names={s.layouts} /> : null;
+          if (key === 'supply') return <ChoiceField key={key} {...common} value={writtenOf(key) as (typeof SUPPLIES)[number]} choices={SUPPLIES} names={s.supplies} />;
           if (key === 'from') {
             return <ChoiceField key={key} {...common} value={writtenOf(key) as BuildSettings['from']} choices={STARTS} names={s.fromChoices} note={isFixed(key) ? t.singleOnly : null} />;
           }

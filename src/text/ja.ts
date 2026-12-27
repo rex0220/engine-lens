@@ -1,5 +1,5 @@
-import type { ControlKey, EventKind, FailureReason, Stroke } from '../engine';
-import type { Cost, Gain, Ignition, IgnitionMark, Milestone, Passing, Wait } from '../explain';
+import type { ControlKey, FailureReason, Stroke } from '../engine';
+import type { Cost, Gain, Ignition, IgnitionMark, Milestone, Passing, Remaining, Wait } from '../explain';
 import type { Model, SampleId } from '../samples';
 import type { ShareProblem } from '../share';
 import type { SettingKey, Settings } from '../share/experiment';
@@ -96,9 +96,11 @@ export const ja = {
     'knock-1': 'ノッキング',
     'diesel-idle-1': 'ディーゼルのアイドル',
     'diesel-cold-1': '圧縮比の足りない始動',
+    'hydrogen-idle-1': '水素のアイドル',
+    'backfire-1': 'バックファイア',
   } satisfies Record<SampleId, string>,
   /** 実験を選ぶ欄の分け方 */
-  models: { single: '単気筒', multi: '多気筒', diesel: 'ディーゼル' } satisfies Record<Model, string>,
+  models: { single: '単気筒', multi: '多気筒', diesel: 'ディーゼル', hydrogen: '水素' } satisfies Record<Model, string>,
   share: {
     copy: 'URL をコピー',
     copyNote: 'いまの状態を、図の見え方ごと開ける URL をコピーします。',
@@ -315,12 +317,13 @@ export const ja = {
       spark: '点火',
       'burn-end': '燃え終わり',
       injection: '軽油の噴射',
+      'hydrogen-injection': '水素の噴射',
       ignition: '自然着火',
       knock: 'ノッキング',
       'intake-ignition': '吸気中の着火',
       reversed: '逆転',
       stopped: '停止',
-    } satisfies Record<EventKind, string>,
+    } satisfies Record<Remaining['kind'], string>,
   },
   figures: {
     title: '大きく見る図',
@@ -333,8 +336,10 @@ export const ja = {
     quantities: { torque: '正味トルク', pressure: '圧力', temperature: '温度', speed: '回転数' } satisfies Partial<Record<Quantity, string>>,
     withUnit: (name: string, unit: string) => `${name}（${unit}）`,
     marks: { intake: '吸気弁', exhaust: '排気弁', spark: '点火', injection: '噴射' },
-    /** 実際に火が付いた角度の印。`early` は、火花より前の自然着火 */
-    ignitions: { ignition: '着火', early: '自然着火', knock: 'ノッキング' } satisfies Record<IgnitionMark['kind'], string>,
+    /** 実際に火が付いた角度と、水素を噴いた角度の印。`early` は、火花より前の自然着火。`intake` は、吸気中の着火 */
+    ignitions: { ignition: '着火', early: '自然着火', knock: 'ノッキング', intake: '吸気中の着火', injection: '水素の噴射' } satisfies Record<IgnitionMark['kind'], string>,
+    /** 上の名前が、印のあいだに入らないとき（8.5） */
+    shortIgnitions: { intake: '着火', injection: '噴射' },
     /** 噴いた軽油が、火を待っていた間。`unlit` は、付かずに終わった */
     waits: { lit: '着火の遅れ', waiting: '着火待ち', unlit: '着火せず' } satisfies Record<Wait['result'], string>,
     /** 読み上げの名前に足す。`isPast` は、前の 720° の印 */
@@ -374,6 +379,12 @@ export const ja = {
     enlarged: '小さい気筒を、1 気筒のときと同じ大きさに拡大しています。',
     /** 自然着火を計算する実験のときに足す */
     marks: '霧・炎・ノッキングの印も模式で、どこから火が付くかは計算していません。',
+    /** 水素の実験のときに足す */
+    hydrogenMarks: '排気弁の赤い点が、熱い所。ノズル・炎・噴射・逆流の印も模式です。',
+    /** 吸気中に付いた火のために、吸気側へ戻ったガス（8.5）。1 行に入らなければ、名前と量に分ける */
+    backfire: 'バックファイア',
+    hydrogen: '水素',
+    amount: (name: string, mass: string) => `${name} ${mass}`,
   },
   /** 画面で変えられる値（5.11） */
   settings: {
@@ -383,6 +394,8 @@ export const ja = {
       ratio: '圧縮比',
       octane: 'オクタン価',
       wall: '壁の温度',
+      supply: '燃料の入れ方',
+      spot: '熱い所の温度',
       mass: '往復する部品の質量',
       weight: '釣り合いおもり',
       shaft: 'バランサー軸',
@@ -401,6 +414,7 @@ export const ja = {
     total: (name: string) => `${name}（合計）`,
     layouts: { '1': '1 気筒', '2-360': '直列 2 気筒（360°）', '2-180': '直列 2 気筒（180°）', '4': '直列 4 気筒', '6': '直列 6 気筒' } satisfies Record<LayoutId, string>,
     from: { running: '回転中から', kick: 'キックから' } satisfies Record<Settings['from'], string>,
+    supplies: { port: '吸気管への噴射', direct: '直噴' } satisfies Record<NonNullable<Settings['supply']>, string>,
     /** 選ぶ欄に出す、くわしい書き方 */
     fromChoices: { running: '回転中から（吸気の上死点）', kick: 'キックから（圧縮の初め）' } satisfies Record<Settings['from'], string>,
     spark: { on: 'オン', off: 'オフ' },

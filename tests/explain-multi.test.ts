@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cylinderAngle, type Engine, inspect, type State, strokeAt } from '../src/engine';
+import { cylinderAngle, type Engine, inspect, isHydrogen, type State, strokeAt } from '../src/engine';
 import { accountsOf, explain, explainRun, type Passage, type Story, type Topic } from '../src/explain';
 import { MODELS, SAMPLE_IDS, type SampleId } from '../src/samples';
 import { build, sampleEngine, type Settings, settingsOf } from '../src/share/experiment';
@@ -230,7 +230,10 @@ describe('できごと（UI-11、6.6）', () => {
         expect(story.topics.length).toBeGreaterThan(0);
         expect(story.topics.length).toBeLessThanOrEqual(3);
         const own = story.events.filter((event) => event.cylinder === null).map(({ kind }) => kind);
-        expect([...toldEvents(story), ...own].sort()).toEqual(events.filter((event) => event.cylinder === null || event.cylinder === cylinder).map(({ kind }) => kind).sort());
+        // 燃える燃料が無ければ、燃え終わりは書かない（5.9）。バックファイアの後の火花が、そうなる
+        const isEmpty = isHydrogen(engine) && sectionsOf(player, cylinder).at(-1)!.burn?.isReal === false;
+        const happened = events.filter((event) => event.cylinder === null || event.cylinder === cylinder).map(({ kind }) => kind);
+        expect([...toldEvents(story), ...own].sort()).toEqual(happened.filter((kind) => !(isEmpty && kind === 'burn-end')).sort());
         const others = story.events.filter((event) => event.cylinder !== null);
         expect(others.map(({ kind, cylinder: number }) => [kind, number])).toEqual(events.filter((event) => event.kind === 'spark' && event.cylinder !== cylinder).map((event) => ['spark', event.cylinder! + 1]));
         sparks += others.length;

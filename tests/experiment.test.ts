@@ -6,8 +6,8 @@ import { LAYOUT_IDS, LAYOUTS } from '../src/share/layout';
 import { longestOf, readNumber, rangeOf, TEXTS, unitOf, writeNumber, writeSetting } from '../src/text';
 import { randomNumbers, sample, SAMPLE_IDS } from './helpers';
 
-const NUMBERS = BUILD_KEYS.filter((key): key is NumberKey => key !== 'layout' && key !== 'from');
-/** その値のある実験。オクタン価は `knock-1`、壁の温度は軽油だけ */
+const NUMBERS = BUILD_KEYS.filter((key): key is NumberKey => key !== 'layout' && key !== 'supply' && key !== 'from');
+/** その値のある実験。オクタン価は `knock-1`、壁の温度は軽油、燃料の入れ方と熱い所の温度は水素だけ */
 const holderOf = (key: SettingKey): SampleId => SAMPLE_IDS.find((id) => key in settingsOf(id))!;
 const built = (id: (typeof SAMPLE_IDS)[number], changes: Partial<Settings>): Engine => {
   const result = buildEngine(id, { ...settingsOf(id), ...changes });
@@ -18,6 +18,7 @@ const built = (id: (typeof SAMPLE_IDS)[number], changes: Partial<Settings>): Eng
 const valuesOf = ({ crankshaft, balancer, cylinders: [cylinder], start, ...rest }: EngineDefinition) => ({
   inertia: crankshaft.inertia, ratio: cylinder!.compressionRatio, mass: cylinder!.reciprocatingMass, weight: balancer.counterweight, shaft: balancer.shaft, ...start,
   ...('octane' in rest ? { octane: rest.octane } : {}), ...('wallTemperature' in rest ? { wall: rest.wallTemperature } : {}),
+  ...('hotSpot' in rest ? { supply: rest.supply, spot: rest.hotSpot } : {}),
 });
 const nameless = (definition: EngineDefinition): EngineDefinition => ({ ...definition, name: '' });
 
@@ -26,8 +27,8 @@ describe('画面で変えられる値（UI-08、AD-24）', () => {
     for (const id of SAMPLE_IDS) {
       const { definition: json, layout } = SAMPLES[id];
       const [{ compressionRatio: ratio, reciprocatingMass: mass }] = json.cylinders as [(typeof json.cylinders)[number]];
-      const [octane, wall] = [(json as { octane?: number }).octane, (json as { wallTemperature?: number }).wallTemperature];
-      expect(settingsOf(id), id).toEqual({ layout, inertia: json.crankshaft.inertia, weight: json.balancer.counterweight, shaft: json.balancer.shaft, ratio, mass, octane, wall, ...json.start });
+      const { octane, wallTemperature: wall, supply, hotSpot: spot } = json as { octane?: number; wallTemperature?: number; supply?: string; hotSpot?: number };
+      expect(settingsOf(id), id).toEqual({ layout, inertia: json.crankshaft.inertia, weight: json.balancer.counterweight, shaft: json.balancer.shaft, ratio, mass, octane, wall, supply, spot, ...json.start });
       // 無い値は、`undefined` でなく、項目も無い
       expect(Object.values(settingsOf(id))).not.toContain(undefined);
     }
@@ -38,7 +39,7 @@ describe('画面で変えられる値（UI-08、AD-24）', () => {
   it.each(SAMPLE_IDS)('%s: 標準と違うところは、すべて組み替えの一覧にある。標準に値を当てはめると、同じ定義になる', (id) => {
     const engine = sampleEngine(id);
     const settings = settingsOf(id);
-    const usual = isDieselSettings(settings) ? 'diesel-idle-1' : 'idle-1';
+    const usual = isDieselSettings(settings) ? 'diesel-idle-1' : MODELS.hydrogen.includes(id) ? 'hydrogen-idle-1' : 'idle-1';
     // その実験にある値だけを、標準に戻す。オクタン価の標準は 100（AD-36）
     const standard = Object.fromEntries(Object.entries(standardFor(settings)).filter(([key]) => key in settings));
     expect(nameless(built(usual, settings).definition)).toEqual(nameless(engine.definition));
@@ -49,7 +50,7 @@ describe('画面で変えられる値（UI-08、AD-24）', () => {
   it('1 つの値を変えると、定義のその値だけが変わる。見本の JSON は変わらない', () => {
     const before = JSON.stringify(SAMPLES);
     const other: Required<Settings> = {
-      layout: '1', inertia: 0.21, ratio: 12, octane: 95, wall: 90, mass: 0.3, weight: 0.6, shaft: 0.7, from: 'kick', rpm: 1234,
+      layout: '1', inertia: 0.21, ratio: 12, octane: 95, wall: 90, supply: 'direct', spot: 555, mass: 0.3, weight: 0.6, shaft: 0.7, from: 'kick', rpm: 1234,
       throttle: 0.9, amount: 0.7, load: 3, advance: -5, spark: false, injection: false,
     };
     for (const key of SETTING_KEYS) {
@@ -88,6 +89,10 @@ describe('画面で変えられる値（UI-08、AD-24）', () => {
     expect(list('knock-1')).toEqual(['setting inertia', 'setting ratio', 'setting octane', 'setting rpm', 'control throttle', 'control load', 'control advance']);
     expect(list('diesel-idle-1')).toEqual([]);
     expect(list('diesel-cold-1')).toEqual(['setting ratio', 'setting wall', 'setting from', 'setting rpm']);
+    // 水素は、水素のアイドルと比べる（AD-44）
+    expect(list('hydrogen-idle-1')).toEqual([]);
+    expect(list('backfire-1')).toEqual(['setting inertia', 'setting spot', 'setting rpm', 'control throttle', 'control load']);
+    expect(list('hydrogen-idle-1', { advance: 10 })).toEqual(['control advance']);
     expect(list('diesel-idle-1', { amount: 0.5, advance: 15, injection: false })).toEqual(['control amount', 'control advance', 'control injection']);
     // 進角だけを標準に戻しても、初めの値は違ったまま。Reset すると 40° に戻る
     expect(list('early-spark-1', { advance: 10 })).toEqual(['setting from', 'setting rpm', 'control throttle', 'start advance']);
@@ -120,10 +125,12 @@ describe('組み替える値の書き方と読み方（5.11）', () => {
       '0.005 kg·m²', '10', '0.25 kg', '50%', '0%', 'キックから', '1,000 rpm', '12.4%', '2.5 N·m', '-5°', 'オフ',
     ]);
     expect(write({ octane: 90, wall: 147, amount: 0.3, injection: true })).toEqual(['90', '147 ℃', '30%', 'オン']);
+    expect(write({ supply: 'port', spot: 600 })).toEqual(['吸気管への噴射', '600 ℃']);
+    expect([write({ supply: 'direct' }), writeSetting(TEXTS.en, 'supply', 'direct'), writeSetting(TEXTS.en, 'supply', 'port')]).toEqual([['直噴'], 'Direct injection', 'Port injection']);
     expect(write({ inertia: 0.05, ratio: 10, rpm: 1000, throttle: 1, load: 0, advance: 10, spark: true, from: 'running' }, true)).toEqual(['0.05', '10', '1,000', '100%', '0', '10°', 'オン', '回転中から']);
     expect(writeSetting(TEXTS.en, 'from', 'kick')).toBe('Kick');
-    expect(NUMBERS.map(unitOf)).toEqual(['kg·m²', '', '', '℃', 'kg', '%', '%', 'rpm']);
-    expect(NUMBERS.map((key) => rangeOf(key).join('〜'))).toEqual(['0.001〜10', '4〜25', '80〜100', '0〜250', '0.01〜5', '0〜100', '0〜100', '100〜6,000']);
+    expect(NUMBERS.map(unitOf)).toEqual(['kg·m²', '', '', '℃', '℃', 'kg', '%', '%', 'rpm']);
+    expect(NUMBERS.map((key) => rangeOf(key).join('〜'))).toEqual(['0.001〜10', '4〜25', '80〜100', '0〜250', '200〜900', '0.01〜5', '0〜100', '0〜100', '100〜6,000']);
   });
 
   it('欄に書いた数を読む。全角と 3 桁ごとの区切りも読み、数でないものと範囲の外は断る', () => {

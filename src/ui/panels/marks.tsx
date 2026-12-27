@@ -1,4 +1,4 @@
-// 図に置く、火の印（docs/architecture.md 7.5）。どれも、真ん中を原点に描く。
+// 図に置く、火の印（docs/architecture.md 7.5・8.5）。どれも、真ん中を原点に描く。
 
 interface MarkProps {
   readonly x: number;
@@ -24,5 +24,12 @@ export const Jolt = (props: MarkProps) => (
   <g data-part={props.part ?? 'jolt'} transform={placeOf(props)} className="fill-none" strokeLinecap="round" strokeLinejoin="round">
     <path d="M-6 3L-3 -4L0 3L3 -4L6 3" className="stroke-panel" strokeWidth={4.5} />
     <path d="M-6 3L-3 -4L0 3L3 -4L6 3" className="stroke-spark" strokeWidth={2} />
+  </g>
+);
+/** 噴射。左の 1 点から、右へ広がる */
+export const Jet = (props: MarkProps) => (
+  <g data-part={props.part ?? 'jet'} transform={placeOf(props)} className="fill-none" strokeLinecap="round">
+    <path d="M-5 0L5 -4M-5 0H6M-5 0L5 4" className="stroke-panel" strokeWidth={4} />
+    <path d="M-5 0L5 -4M-5 0H6M-5 0L5 4" className="stroke-ink" strokeWidth={1.6} />
   </g>
 );

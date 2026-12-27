@@ -1,5 +1,5 @@
 import { type ChamberState, CYCLE, inspect, isDiesel } from '../../engine';
-import { accountsOf, eventOf, knockingIn } from '../../explain';
+import { accountsOf, canAutoignite, eventOf, knockingIn } from '../../explain';
 import type { Text } from '../../text';
 import { degrees, fixed, ignitionDelay, mass, percent, progress, signed, temperature, time, torque, volume } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
@@ -149,7 +149,7 @@ interface ValuesPanelProps {
 export function ValuesPanel({ handle, experiment, tab, cylinder, onTab, text }: ValuesPanelProps) {
   const { title, names } = text.tabs;
   /** 自然着火を計算する実験か。計算しないガソリンの実験では、そのことを終わりに 1 行で書く（SHR-05） */
-  const hasIgnition = handle.player.engine.ignitionDelay !== null;
+  const hasIgnition = canAutoignite(handle.player.engine);
   const draw = () => {
     if (tab === 'rebuild') return <RebuildPanel {...handle} {...experiment} text={text} />;
     if (tab === 'compare') return <ComparePanel {...handle} {...experiment} text={text} />;

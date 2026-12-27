@@ -1,5 +1,5 @@
 import { type ControlKey, controlOf, type Controls, CYCLE, isDiesel, RADIANS_PER_SECOND_PER_RPM, type Shake, shakeOrders, type State, type Stroke, strokeBetween } from '../../engine';
-import { cycleOf, endsOf, type Ignition, ignitionOf, type Knocking, knockingIn, type Lag, lagIn } from '../../explain';
+import { canAutoignite, cycleOf, endsOf, type Ignition, ignitionOf, type Knocking, knockingIn, type Lag, lagIn } from '../../explain';
 import { CONTROL_KEYS, differing, type SettingKey, type Settings } from '../../share/experiment';
 import type { Player } from './player';
 import { type Average, averageOf, createRecent, type Section } from './recent';
@@ -93,7 +93,7 @@ function couplesOf({ engine }: Player, rpm: number | null): Outcome['couples'] {
 /** 自然着火の結果。ノッキングはガソリン、着火の遅れは軽油だけ */
 function ignitionsIn({ engine }: Player, state: State, sections: readonly Section[], isWhole: boolean): Pick<Outcome, 'knock' | 'delay'> {
   if (isDiesel(engine)) return { knock: null, delay: lagIn(engine, state, sections, isWhole, FIRST) };
-  return { knock: engine.ignitionDelay === null ? null : knockingIn(sections, isWhole, FIRST), delay: null };
+  return { knock: canAutoignite(engine) ? knockingIn(sections, isWhole, FIRST) : null, delay: null };
 }
 
 export interface Comparer {

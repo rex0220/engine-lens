@@ -11,6 +11,7 @@ const UNITS: Readonly<Record<NumericKey, { readonly unit: string; readonly shift
   ratio: { unit: '', shift: 0 },
   octane: { unit: '', shift: 0 },
   wall: { unit: ' ℃', shift: 0 },
+  spot: { unit: ' ℃', shift: 0 },
   mass: { unit: ' kg', shift: 0 },
   weight: { unit: '%', shift: 2 },
   shaft: { unit: '%', shift: 2 },
@@ -75,5 +76,6 @@ export function writeSetting({ settings: t }: Text, key: SettingKey, value: Sett
   }
   if (key === 'layout') return t.layouts[value as Settings['layout']];
   if (key === 'from') return t.from[value as Settings['from']];
+  if (key === 'supply') return t.supplies[value as NonNullable<Settings['supply']>];
   return value === true ? t.spark.on : t.spark.off;
 }

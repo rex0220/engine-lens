@@ -47,6 +47,8 @@ describe('標準と違う値（UI-08）', () => {
       'knock-1': '標準と違う値: はずみ車の慣性 0.2 kg·m²（標準 0.05） 戻して始めから圧縮比 13（標準 10） 戻して始めからオクタン価 90（標準 100） 戻して始めから初めの回転数 1,700 rpm（標準 1,000） 戻して始めから絞り 100%（標準 12.4%） 戻す負荷 16 N·m（標準 0） 戻す進角 14°（標準 10°） 戻す',
       'diesel-idle-1': '標準と違う値: なし',
       'diesel-cold-1': '標準と違う値: 圧縮比 10（標準 18） 戻して始めから壁の温度 27 ℃（標準 147） 戻して始めから始め方 キックから（標準 回転中から） 戻して始めから初めの回転数 700 rpm（標準 1,000） 戻して始めから',
+      'hydrogen-idle-1': '標準と違う値: なし',
+      'backfire-1': '標準と違う値: はずみ車の慣性 0.2 kg·m²（標準 0.05） 戻して始めから熱い所の温度 600 ℃（標準 400） 戻して始めから初めの回転数 1,500 rpm（標準 1,000） 戻して始めから絞り 100%（標準 12.4%） 戻す負荷 12 N·m（標準 0） 戻す',
     });
   });
 
@@ -341,7 +343,7 @@ describe('振動（UI-09・PHY-08、5.7・5.10）', () => {
     const lengths: number[] = [];
     for (let position = player.latest - 48; position <= player.latest; position += 1) {
       const { state } = player.recordAt(position);
-      const { container, unmount } = render(<Cutaway engine={player.engine} shown={{ state, events: [], position, elapsed: null }} cylinder={0} size={{ width: 600, height: 600 }} isSmall={false} strongest={strongest} text={TEXTS.ja} />);
+      const { container, unmount } = render(<Cutaway engine={player.engine} shown={{ state, events: [], position, elapsed: null }} cylinder={0} size={{ width: 600, height: 600 }} isSmall={false} strongest={strongest} returned={null} text={TEXTS.ja} />);
       const { vertical, horizontal } = shake(player.engine, state);
       const [x, y] = tipOf(container)!;
       // 図では、下が正
@@ -377,7 +379,7 @@ describe('振動（UI-09・PHY-08、5.7・5.10）', () => {
     for (const language of Object.keys(LANGUAGES) as Language[]) {
       for (const [width, height] of [[288, 193], [282, 135], [342, 711], [840, 423]] as const) {
         const player = createPlayer(engine);
-        const { container, unmount } = render(<Cutaway engine={engine} shown={player.shown} cylinder={0} size={{ width, height }} isSmall={false} strongest={0} text={TEXTS[language]} />);
+        const { container, unmount } = render(<Cutaway engine={engine} shown={player.shown} cylinder={0} size={{ width, height }} isSmall={false} strongest={0} returned={null} text={TEXTS[language]} />);
         const [left, top, , tall] = container.querySelector('svg')!.getAttribute('viewBox')!.split(' ').map(Number) as [number, number, number, number];
         const size = container.querySelector('[data-part="shake-size"]')!;
         const font = Number(size.closest('[font-size]')!.getAttribute('font-size'));

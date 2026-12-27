@@ -71,6 +71,7 @@ export const RANGES = Object.freeze({
   rpm: START_RPM,
   octane: OCTANE,
   wallTemperature: WALL,
+  hotSpot: HOT_SPOT,
 });
 
 const ROD_PER_STROKE = { min: 1, max: 5 };

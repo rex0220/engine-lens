@@ -1,11 +1,12 @@
 import { type Engine, type EventKind, isDiesel, type Session } from '../../engine';
+import { canAutoignite } from '../../explain';
 
 /** 「できごとの直前へ」で選ぶできごと（UI-06・STP-13）。`knock` は、火花より前の自然着火も探す（2bB-09） */
 export type Landmark = Extract<EventKind, 'stopped' | 'reversed' | 'spark' | 'knock' | 'ignition'>;
 /** その実験で選べるもの（7.5） */
 export function landmarksOf(engine: Engine): readonly Landmark[] {
   if (isDiesel(engine)) return ['stopped', 'reversed', 'ignition'];
-  return ['stopped', 'reversed', 'spark', ...(engine.ignitionDelay === null ? [] : (['knock'] as const))];
+  return ['stopped', 'reversed', 'spark', ...(canAutoignite(engine) ? (['knock'] as const) : [])];
 }
 type Zero = 'stopped' | 'reversed';
 
