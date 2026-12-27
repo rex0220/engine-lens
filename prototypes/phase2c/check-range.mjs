@@ -22,7 +22,7 @@ for (let n = 0; n < 60; n += 1) {
     sum.火 += fires; if (supply === 'direct') sum.直噴の火 += fires;
     sum.区間の火の最大 = Math.max(sum.区間の火の最大, fires);
     if (Math.abs(state.omega) > 1) sum.収支の最大 = Math.max(sum.収支の最大, Math.abs(result.residual.gas), Math.abs(result.residual.mechanical));
-    if (result.next.fuel < 0 || result.next.burned < 0 || result.next.fuel + result.next.burned > result.next.mass * (1 + 1e-9)) { sum.失敗.push(['成分が合わない', result.next]); break; }
+    if (result.next.fuel < 0 || result.next.burned < 0 || 35.3 * result.next.fuel + result.next.burned > result.next.mass * (1 + 1e-9)) { sum.失敗.push(['成分が合わない', result.next]); break; }
     state = result.next;
   }
 }

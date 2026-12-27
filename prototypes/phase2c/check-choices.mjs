@@ -10,4 +10,4 @@ if (leanest !== undefined) check.leanest = leanest;
 const { rows, halt } = runWith(BACKFIRE, changes, 40);
 const calm = runWith(BACKFIRE, { ...changes, spot: null }, 5).rows;
 const idle = runWith(IDLE, changes, 60).rows.at(-1).rpm;
-console.log(name.padEnd(12), rows.length, 'サイクル', halt ?? '回り続ける', '1 サイクル目の仕事', rows[0].work.toFixed(1), '（熱い所が無ければ', calm[0].work.toFixed(1), '）火', rows.slice(0, 3).map((row) => firesOf(row).length).join(','), '初め', firesOf(rows[0])[0]?.angle.toFixed(0), '° 最高', (rows[0].spanPeak / 1e6).toFixed(3), 'MPa 戻る', (rows[0].back * 1e6).toFixed(0), 'mg | アイドル', idle.toFixed(0), 'rpm');
+console.log(name.padEnd(12), rows.length, 'サイクル', halt ?? '回り続ける', '1 サイクル目の仕事', rows[0].work.toFixed(1), '（熱い所が無ければ', calm[0].work.toFixed(1), '）火', rows.slice(0, 3).map((row) => firesOf(row).length).join(','), '初め', firesOf(rows[0])[0]?.angle.toFixed(0), '° 最高', (rows[0].spanPeak / 1e6).toFixed(3), 'MPa 戻る', (rows[0].returned * 1e6).toFixed(0), 'mg | アイドル', idle.toFixed(0), 'rpm');

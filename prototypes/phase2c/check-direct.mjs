@@ -3,7 +3,7 @@ import { check, tolerance } from './model.mjs';
 import { BACKFIRE, firesOf, KELVIN, runWith } from './engines.mjs';
 for (const spot of [600, 700, 900]) for (const spark of [true, false]) {
   const { rows, halt } = runWith(BACKFIRE, { supply: 'direct', spot: spot + KELVIN }, 6, { spark });
-  console.log(`直噴 ${spot} ℃ 火花 ${spark ? '入' : '切'}: 火`, rows.map((row) => firesOf(row).map(({ angle }) => angle.toFixed(0)).join('/') || '-').join(' '), '戻る mg', rows.map(({ back }) => (back * 1e6).toFixed(1)).join(' '), halt ?? '');
+  console.log(`直噴 ${spot} ℃ 火花 ${spark ? '入' : '切'}: 火`, rows.map((row) => firesOf(row).map(({ angle }) => angle.toFixed(0)).join('/') || '-').join(' '), '戻る mg', rows.map(({ returned }) => (returned * 1e6).toFixed(1)).join(' '), halt ?? '');
 }
 const fires = () => runWith(BACKFIRE, { spot: 900 + KELVIN }, 5).rows.flatMap((row, i) => firesOf(row).map(({ angle, share }) => [i + 1, angle, share]));
 const usual = fires(); [tolerance.value, tolerance.length] = [1e-13, 0.25]; const fine = fires();

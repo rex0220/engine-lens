@@ -12,7 +12,7 @@ export const AIR_PER_HYDROGEN = 34.3;
 /** 理論混合気が燃えた後のガス（水蒸気と窒素）の気体定数。H2 + 0.5 O2 + 1.88 N2（3.38 mol）が、H2O + 1.88 N2（2.88 mol）になるので、395.7 × 2.88 / 3.38 */
 export const BURNED_CONSTANT = 337;
 export const HYDROGEN = { heat: 120e6 * 0.8, share: 1 / (1 + AIR_PER_HYDROGEN), limit: 1 / (1 + AIR_PER_HYDROGEN), thinnest: 0.01, burn: { angle: 20, rpm: 3000, power: 0.26, minRpm: 50 } };
-/** 着火の遅れ（秒）。FM99-5 の表の、理論混合気 105 点（0.43〜2.5 気圧、808〜1,323 K）への当てはめ */
+/** 着火の遅れ（秒）。FM99-5 の表の、理論混合気 105 点（0.43〜2.5 気圧、857〜1,323 K）への当てはめ */
 export const delayAt = (temperature) => 1.5e-10 * Math.exp(14500 / temperature);
 
 /**
@@ -49,7 +49,9 @@ export const volumeShareOf = (engine, gas) => (HYDROGEN_CONSTANT * gas.fuel) / (
 export const LEANEST = 0.04;
 /** 薄さの境目を越える瞬間の扱い。'found' は、瞬間を探して刻みを終える。'pair' は、刻みの組の初めだけ見る。'stage' は、刻みの途中の値でも見る（後の 2 つは、比べるため） */
 export const check = { leanest: LEANEST, by: 'found' };
+/** 足し始めるのは、4% 以上になったとき。やめるのは、割合で 10^-9 だけ低い境目を下回ったとき。成分の変わらない流出で、丸めのために行き来しないように（2cA-01） */
 const isRich = (engine, gas) => volumeShareOf(engine, gas) >= check.leanest;
+const isLean = (engine, gas) => volumeShareOf(engine, gas) < check.leanest * (1 - 1e-9);
 
 function rateOf(engine, controls, direction, burn, atSpot) {
   const { inertia, friction, frictionPerSpeed, fuel, chamber } = engine;
@@ -141,6 +143,11 @@ function stepToward(rate, from, target, direction, h, isCrossed) {
   }
   return { moment: end, time, longest };
 }
+/** 直噴で噴く水素の質量と、一緒に入るエネルギー */
+function injectionInto(engine, content) {
+  const injected = Math.max(0, airOf(engine, content) / AIR_PER_HYDROGEN - content.fuel);
+  return { injected, enthalpy: (injected * (AIR + engine.constants.fuel) * GAMMA * AMBIENT.temperature) / (GAMMA - 1) };
+}
 /** 次の 15° の目盛りか、速さが 0 になる瞬間まで進める。`seen` には、途中の値を渡す。 */
 export function advance(engine, state, seen) {
   if (isStopped(engine, state)) return { type: 'stopped' };
@@ -153,27 +160,31 @@ export function advance(engine, state, seen) {
   now.set([crossesBack ? CYCLE : state.angle, state.omega, 0, state.mass, state.energy, state.fuel, state.burned, 0, 0, 0, 0, state.ready, 0]);
   const start = now;
   const events = [];
-  let [steps, longest, open] = [0, Infinity, valveAreaAt(engine.chamber.intake, start[ANGLE]) > 0];
+  let [steps, longest, open, returned] = [0, Infinity, valveAreaAt(engine.chamber.intake, start[ANGLE]) > 0, 0];
   const contentOf = (m) => ({ mass: m[MASS], energy: m[ENERGY], fuel: m[FUEL], burned: m[BURNED] });
   const readings = () => ({ angle: now[ANGLE], pressure: pressureOf(now[ENERGY], volumeOf(engine, now[ANGLE])), temperature: temperatureOf(engine, contentOf(now)), ...contentOf(now), burn, back: now[BACK], ready: now[READY], time });
   for (const [target, kinds] of stopsFrom(engine, controls, start[ANGLE], direction)) {
     open = valveAreaAt(engine.chamber.intake, (now[ANGLE] + target) / 2) > 0;
     while (now[ANGLE] !== target) {
       steps += 2;
-      if (steps > 50_000) return { type: 'failed', reason: 'step-limit' };
+      if (steps > 50_000 / tolerance.length) return { type: 'failed', reason: 'step-limit' };
       let length = 2 * tolerance.length * Math.min(5e-5, (0.25 * RADIANS_PER_DEGREE) / Math.max(Math.abs(now[OMEGA]), 1e-9));
       if (burn !== null) length = Math.min(length, burn.duration - burn.age);
-      const atSpot = engine.spot !== null && open && burn === null && (engine.repeat || !lit) && now[READY] < 1 && (check.by === 'stage' || isRich(engine, contentOf(now)));
-      const watched = check.by === 'found' && engine.spot !== null && open && burn === null && (engine.repeat || !lit) ? (m) => isRich(engine, contentOf(m)) !== atSpot : () => false;
+      const mayLight = engine.spot !== null && open && burn === null && (engine.repeat || !lit);
+      const atSpot = mayLight && (check.by === 'stage' || (now[READY] > 0 ? !isLean(engine, contentOf(now)) : isRich(engine, contentOf(now))));
+      if (mayLight && !atSpot) now[READY] = 0; // 薄くなってやめたら、初めから
+      const watched = check.by === 'found' && mayLight ? (atSpot ? (m) => isLean(engine, contentOf(m)) : (m) => isRich(engine, contentOf(m))) : () => false;
       const reached = stepToward(rateOf(engine, controls, direction, burn, atSpot), now, target, direction, Math.min(longest, length), watched);
-      const before = now[READY];
+      const before = now;
       now = reached.moment; time += reached.time; longest = reached.longest;
       if (!now.every(Number.isFinite) || Math.abs(now[OMEGA]) > 2100 || now[MASS] <= 0 || now[ENERGY] <= 0) return { type: 'failed', reason: 'out-of-range' };
       if (burn !== null) burn = { ...burn, age: burn.age + reached.time };
-      if (before < 1 && now[READY] >= 1) {
+      if (lit) returned += now[BACK] - before[BACK];
+      if (now[READY] >= 1) {
+        now[READY] = 0;
         events.push({ kind: 'backfire', ...readings(), share: now[FUEL] / now[MASS] / engine.fuel.share });
         burn = { age: 0, duration: burnDuration(engine.fuel, Math.abs(now[OMEGA])) }; lit = true; longest = Infinity;
-      } else if (burn !== null && burn.age >= burn.duration) { burn = null; now[READY] = 0; events.push({ kind: 'burn-end', angle: now[ANGLE] }); }
+      } else if (burn !== null && burn.age >= burn.duration) { burn = null; events.push({ kind: 'burn-end', angle: now[ANGLE] }); }
       seen?.(readings());
       if (now[OMEGA] === 0) break;
     }
@@ -190,8 +201,7 @@ export function advance(engine, state, seen) {
         now[READY] = 0;
         if (engine.supply === 'direct' && direction > 0) {
           const content = contentOf(now);
-          const injected = Math.max(0, airOf(engine, content) / AIR_PER_HYDROGEN - content.fuel);
-          const enthalpy = (injected * (AIR + engine.constants.fuel) * GAMMA * AMBIENT.temperature) / (GAMMA - 1);
+          const { injected, enthalpy } = injectionInto(engine, content);
           now[MASS] += injected; now[FUEL] += injected; now[ENERGY] += enthalpy; now[ENTHALPY] += enthalpy;
           events.push({ kind: 'injection', injected, ...readings(), before: pressureOf(content.energy, volumeOf(engine, target)) });
           seen?.(readings());
@@ -208,7 +218,7 @@ export function advance(engine, state, seen) {
     mechanical: (now[WORK] - now[RESIST] - (kinetic(engine, now[ANGLE], now[OMEGA]) - kinetic(engine, start[ANGLE], start[OMEGA]))) / kinetic(engine, start[ANGLE], start[OMEGA] || 1),
     gas: (now[ENTHALPY] + now[HEAT] - now[WALL] - now[WORK] - AMBIENT.pressure * change - (now[ENERGY] - start[ENERGY])) / start[ENERGY],
   };
-  return { type: 'moved', next, events, gasWork: now[WORK], burnHeat: now[HEAT], wallHeat: now[WALL], back: now[BACK], residual };
+  return { type: 'moved', next, events, gasWork: now[WORK], burnHeat: now[HEAT], wallHeat: now[WALL], back: now[BACK], returned, residual };
 }
 export function initialState(engine, { from = 'running', rpm = 1000, throttle = 1, load = 0, advance: ahead = 10, spark = true } = {}) {
   const isRunning = from === 'running';
@@ -216,8 +226,14 @@ export function initialState(engine, { from = 'running', rpm = 1000, throttle = 
   const T = isRunning ? RESIDUAL_TEMPERATURE : AMBIENT.temperature;
   const constant = isRunning ? AIR + engine.constants.burned : engine.freshConstant;
   const mass = (AMBIENT.pressure * volumeOf(engine, angle)) / (constant * T);
+  let content = { mass, energy: (AMBIENT.pressure * volumeOf(engine, angle)) / (GAMMA - 1), fuel: isRunning ? 0 : mass * engine.fresh, burned: isRunning ? mass : 0 };
+  // 直噴のキックで、吸気弁がもう閉じていれば、噴いた後から始める（2cA-02）
+  if (!isRunning && engine.supply === 'direct' && valveAreaAt(engine.chamber.intake, angle) === 0) {
+    const { injected, enthalpy } = injectionInto(engine, content);
+    content = { ...content, mass: mass + injected, energy: content.energy + enthalpy, fuel: injected };
+  }
   return {
-    cycle: 0, angle, omega: rpm * RADIANS_PER_SECOND_PER_RPM, time: 0, mass, energy: (AMBIENT.pressure * volumeOf(engine, angle)) / (GAMMA - 1), fuel: isRunning ? 0 : mass * engine.fresh, burned: isRunning ? mass : 0,
+    cycle: 0, angle, omega: rpm * RADIANS_PER_SECOND_PER_RPM, time: 0, ...content,
     fired: false, burn: null, lit: false, ready: 0, controls: { throttle, load, advance: ahead, spark },
   };
 }
@@ -227,12 +243,12 @@ export function run(engine, start, cycles) {
   let state = initialState(engine, start);
   const rows = [];
   let worst = 0;
-  const blank = () => ({ events: [], peak: 0, hottest: 0, work: 0, heat: 0, wall: 0, back: 0, spanPeak: 0 });
+  const blank = () => ({ events: [], peak: 0, hottest: 0, work: 0, heat: 0, wall: 0, back: 0, returned: 0, spanPeak: 0 });
   let row = blank();
   for (let i = 0; i < cycles * 48; i += 1) {
     const result = advance(engine, state, ({ pressure, temperature, angle }) => { row.peak = Math.max(row.peak, pressure); row.hottest = Math.max(row.hottest, temperature); if (angle < 220) row.spanPeak = Math.max(row.spanPeak, pressure); });
     if (result.type !== 'moved') return { state, rows, worst, halt: result.reason ?? 'stopped' };
-    row.events.push(...result.events); row.work += result.gasWork; row.heat += result.burnHeat; row.wall += result.wallHeat; row.back += result.back;
+    row.events.push(...result.events); row.work += result.gasWork; row.heat += result.burnHeat; row.wall += result.wallHeat; row.back += result.back; row.returned += result.returned;
     worst = Math.max(worst, Math.abs(result.residual.gas), Math.abs(result.residual.mechanical));
     state = result.next;
     if (state.angle === 0) { rows.push({ ...row, rpm: rpmOf(state) }); row = blank(); }
