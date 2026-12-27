@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Controls, createSession, initialState, type State, withControls } from '../src/engine';
+import { MODELS } from '../src/samples';
 import { decodeShare, encodeShare, MAX_LENGTH } from '../src/share';
 import { sampleEngine, SETTING_KEYS, type Settings, settingsOf, STANDARD } from '../src/share/experiment';
 import { figuresFor, FIRST_LOOK, TABS, WAVES } from '../src/share/look';
@@ -9,13 +10,16 @@ import { openStart, textOf } from '../src/ui/model/opened';
 import { createPlayer } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { move, picker, randomNumbers, SHARED_SINGLES, withState } from './helpers';
+import { IGNITED, move, picker, randomNumbers, SINGLES, withState } from './helpers';
 import { bits, built, checkRecord, opened, problem, rangesFor, read, start, swapped, written } from './shared';
 
-// 共有 URL の書き方・検査・開いた画面（docs/architecture.md 5.12）。1 気筒の実験で確かめる。2 気筒以上は share-multi.test.ts。
+// 共有 URL の書き方・検査・開いた画面（docs/architecture.md 5.12）。1 気筒の実験で確かめる。2 気筒以上は share-multi.test.ts、自然着火の値は share-ignition.test.ts。
+
+/** 自然着火を計算しない、1 気筒の実験 */
+const USUAL = SINGLES.filter((id) => !IGNITED.includes(id));
 
 describe('共有 URL の往復（SHR-01・SHR-04）', () => {
-  it.each(SHARED_SINGLES)('%s のすべての記録が、直前の記録とできごとも含めて、ビットまで同じに戻る', (id) => {
+  it.each([...SINGLES, ...MODELS.diesel])('%s のすべての記録が、直前の記録とできごとも含めて、ビットまで同じに戻る', (id) => {
     const player = createPlayer(sampleEngine(id));
     checkRecord(player, id);
     let count = 0;
@@ -32,7 +36,7 @@ describe('共有 URL の往復（SHR-01・SHR-04）', () => {
     const pick = picker(random);
     let records = 0;
     for (let i = 0; i < 12; i += 1) {
-      const sample = SHARED_SINGLES[Math.floor(random() * SHARED_SINGLES.length)]!;
+      const sample = USUAL[Math.floor(random() * USUAL.length)]!;
       const changes = Object.fromEntries(rangesFor(sample).filter(() => random() < 0.5).map(([key, { min, max }]) => [key, pick(min, max)]));
       const { settings, engine } = built(sample, { ...changes, ...(random() < 0.5 ? { from: random() < 0.5 ? 'kick' : 'running', throttle: random(), advance: pick(-20, 60), spark: random() < 0.8 } : {}) });
       const player = createPlayer(engine);
@@ -272,7 +276,7 @@ describe('他人の作った URL の検査（SHR-02）', () => {
 
 describe('開いた画面（SHR-03・SHR-04、STP-10）', () => {
   it('短い URL は、その実験の初めを開く', () => {
-    for (const id of SHARED_SINGLES) {
+    for (const id of [...SINGLES, ...MODELS.diesel]) {
       const { sample, player, look, notice } = opened(start(id));
       expect([sample, player.record, player.latest, player.motion, look, notice]).toEqual([id, createSession(sampleEngine(id)).current, 0, 'still', FIRST_LOOK, null]);
     }
@@ -295,7 +299,7 @@ describe('開いた画面（SHR-03・SHR-04、STP-10）', () => {
     const pick = picker(random);
     let tried = 0;
     for (let i = 0; i < 150; i += 1) {
-      const sample = SHARED_SINGLES[Math.floor(random() * SHARED_SINGLES.length)]!;
+      const sample = USUAL[Math.floor(random() * USUAL.length)]!;
       const { settings, engine } = built(sample, { inertia: pick(0.001, 10), ratio: pick(4, 25) });
       const isStill = random() < 0.4;
       const angle = isStill ? random() * 719.99 : 15 * Math.floor(random() * 48);

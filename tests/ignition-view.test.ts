@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { type Engine, initialState, trace } from '../src/engine';
 import { delayOf, happenedIn, type IgnitionPhase, marksIn, phaseOf, waitsIn } from '../src/explain';
-import { decodeShare, encodeShare } from '../src/share';
-import { sampleEngine, settingsOf } from '../src/share/experiment';
-import { FIRST_LOOK } from '../src/share/look';
+import { sampleEngine } from '../src/share/experiment';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
-import { coldDiesel, diesel, engineOf, type Json, knocking, sample, SHARED_IDS, UNSHARED, withState } from './helpers';
-import { problem, start } from './shared';
+import { coldDiesel, diesel, engineOf, type Json, knocking, sample, withState } from './helpers';
 
 // 自然着火の実験（7.4）と、図に出すものの読み取り（7.5、UI-17）。画面は tests/ui/ignition.test.tsx。
 
@@ -23,18 +20,6 @@ describe('自然着火を見る 3 つの実験（DEF-12・DEF-13、設計書 7.4
   it('JSON の値は、結末を確かめた値と同じ（TST-07）', () => {
     const nameless = (json: Json): Json => ({ ...json, name: '' });
     for (const [id, json] of [['knock-1', knocking()], ['diesel-idle-1', diesel()], ['diesel-cold-1', coldDiesel()]] as const) expect(nameless(sample(id)), id).toEqual(nameless(json));
-  });
-
-  it('共有 URL は、まだ作らず、開きもしない。公開済みの実験は、これまでどおり（SHR-01、7.10）', () => {
-    for (const id of UNSHARED) {
-      const engine = sampleEngine(id);
-      expect([id, encodeShare({ sample: id, settings: settingsOf(id), engine, opening: { state: initialState(engine) }, look: FIRST_LOOK }), decodeShare(start(id))]).toEqual([id, null, { ok: false, problem: 'unknown-sample' }]);
-    }
-    for (const id of SHARED_IDS) {
-      expect([id, problem(start(id))]).toEqual([id, 'ok']);
-      // その実験に無い値は、書き方の違うものとして断る
-      for (const item of ['octane:90', 'octane:100', 'wall:27', 'amount:0.3', 'injection:0']) expect(problem(`${start(id)}&set=${item}`), `${id} ${item}`).toBe('unreadable');
-    }
   });
 });
 

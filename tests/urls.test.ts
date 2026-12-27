@@ -8,9 +8,9 @@ import { TEXTS, tellStory } from '../src/text';
 import { openText, textOf } from '../src/ui/model/opened';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { isBalanced, move } from './helpers';
+import { IGNITED, isBalanced, move } from './helpers';
 
-// 別の CPU で作った共有 URL を開く（TST-04、SHR-01・SHR-04、docs/architecture.md 5.15・6.9）。
+// 別の CPU で作った共有 URL を開く（TST-04、SHR-01・SHR-04、docs/architecture.md 5.15・6.9・7.9）。
 // 一覧は scripts/write-urls.mjs が作る。公開した後は書き直さない。ここが通らなくなったら、公開した URL も開けなくなっている。
 
 /** 1 行: `#` の後ろの文字、直前の記録からの進み方、その区間のできごと。気筒の番号（1 から数える）は、v1.1.0 から書いてある */
@@ -37,17 +37,24 @@ function listOf(cpu: string, version = ''): List {
   };
   return { cpu, head, lines: lines.map(lineOf) };
 }
-/** 1 気筒の状態の値は 15 個。気筒が 1 つ増えるごとに 6 個増える */
+const USUAL_KINDS = ['bottom-dead-center', 'burn-end', 'exhaust-close', 'exhaust-open', 'intake-close', 'intake-open', 'reversed', 'spark', 'stopped', 'top-dead-center'];
+/** 1 気筒の状態の値は 15 個。気筒が 1 つ増えるごとに 6 個増える。自然着火を計算する実験では、ガソリンが 17 個、軽油が 18 個 */
 const LISTS = [
-  { version: 'v1.0.0', arm64: listOf('arm64'), x64: listOf('x64'), least: 300, values: 9000 },
-  { version: 'v1.1.0', arm64: listOf('arm64', 'v1.1.0-'), x64: listOf('x64', 'v1.1.0-'), least: 200, values: 9000 },
+  { version: 'v1.0.0', arm64: listOf('arm64'), x64: listOf('x64'), least: 300, values: 9000, compared: 2500, controls: 50, kinds: USUAL_KINDS },
+  { version: 'v1.1.0', arm64: listOf('arm64', 'v1.1.0-'), x64: listOf('x64', 'v1.1.0-'), least: 200, values: 9000, compared: 2500, controls: 50, kinds: USUAL_KINDS },
+  { version: 'v1.2.0', arm64: listOf('arm64', 'v1.2.0-'), x64: listOf('x64', 'v1.2.0-'), least: 200, values: 8000, compared: 2500, controls: 40, kinds: [...USUAL_KINDS, 'ignition', 'injection', 'knock'].sort() },
 ] as const;
-const numbersOf = ({ cycle, angle, omega, time, cycleEnergy, chambers }: State): readonly number[] => [
-  cycle, angle, omega, time, cycleEnergy, ...chambers.flatMap(({ mass, energy, fuel, fired, burn }) => [mass, energy, fuel, Number(fired), burn?.age ?? -1, burn?.duration ?? -1]),
+/** URL に書く順の値。そのときに無いものは -1 */
+const numbersOf = ({ cycle, angle, omega, time, cycleEnergy, chambers, controls }: State): readonly number[] => [
+  cycle, angle, omega, time, cycleEnergy,
+  ...chambers.flatMap(({ mass, energy, fuel, fired, burn, autoignition }) => [
+    mass, energy, fuel, Number(fired), burn?.age ?? -1, burn?.duration ?? -1,
+    ...(autoignition === null ? [] : [autoignition.progress, ...('amount' in controls ? [autoignition.injected?.angle ?? -1, autoignition.injected?.age ?? -1] : [autoignition.reference ?? -1])]),
+  ]),
 ];
 const apartOf = (one: number, other: number): number => (one === other ? 0 : Math.abs(one - other) / Math.max(Math.abs(one), Math.abs(other)));
 
-describe.each(LISTS)('$version の、別の CPU で作った共有 URL（TST-04）', ({ version, arm64, x64, least, values }) => {
+describe.each(LISTS)('$version の、別の CPU で作った共有 URL（TST-04）', ({ version, arm64, x64, least, values, ...others }) => {
   it.each([arm64, x64])('$cpu で作ったものを、すべて開ける。直前の記録・できごと・収支も使える', ({ cpu, head, lines }) => {
     expect(head).toMatch(new RegExp(`^# ${cpu}（`));
     expect(lines.length).toBeGreaterThan(least);
@@ -69,7 +76,7 @@ describe.each(LISTS)('$version の、別の CPU で作った共有 URL（TST-04�
 
       player.stepBack();
       expect([text, player.record.position, player.latest]).toEqual([text, 0, 1]);
-      // 書いてある値を、ビットまで同じに読んでいる。燃えていない 2 つは空
+      // 書いてある値を、ビットまで同じに読んでいる。燃えていないときの 2 つのように、無い値は空
       const written = /&last=([^&]*)/.exec(text)![1]!.split(',').slice(0, -4);
       expect(numbersOf(player.record.state), text).toEqual(written.map((value) => (value === '' ? -1 : Number(value))));
     }
@@ -92,14 +99,13 @@ describe.each(LISTS)('$version の、別の CPU で作った共有 URL（TST-04�
         compared += 1;
       });
     }
-    expect(compared).toBeGreaterThan(2500);
+    expect(compared).toBeGreaterThan(others.compared);
   });
 
   it('できごとの種類と、操作の記録が、ひととおり入っている', () => {
-    const kinds = ['bottom-dead-center', 'burn-end', 'exhaust-close', 'exhaust-open', 'intake-close', 'intake-open', 'reversed', 'spark', 'stopped', 'top-dead-center'];
     for (const { lines } of [arm64, x64]) {
-      expect(new Set(lines.flatMap(({ events }) => events.map(({ kind }) => kind)))).toEqual(new Set(kinds));
-      expect(lines.filter(({ cause }) => cause === 'control').length).toBeGreaterThan(50);
+      expect(new Set(lines.flatMap(({ events }) => events.map(({ kind }) => kind)))).toEqual(new Set(others.kinds));
+      expect(lines.filter(({ cause }) => cause === 'control').length).toBeGreaterThan(others.controls);
     }
   });
 
@@ -122,4 +128,25 @@ it('v1.1.0 の一覧に、すべての並び、すべての気筒のできごと
   expect(new Set(looks.map((each) => each?.[1].cylinder))).toEqual(new Set([0, 1, 2, 3, 4, 5]));
   expect(looks.some((each) => each?.[1].figure === 'row')).toBe(true);
   expect(new Set(lines.flatMap(({ events }) => events.map(({ cylinder }) => cylinder)))).toEqual(new Set([null, 0, 1, 2, 3, 4, 5]));
+});
+
+it('v1.2.0 の一覧に、3 つの実験と、自然着火のすべてのようすがある（TST-04）', () => {
+  const { arm64: { lines } } = LISTS[2];
+  const seen = new Set<string>();
+  const cases = new Set<string>();
+  for (const { text, events } of lines) {
+    const result = decodeShare(text);
+    if (!result.ok) throw new Error(`${result.problem}: ${text}`);
+    const { sample, opening: { state: { omega, controls, chambers: [{ fired, burn, autoignition }] } } } = result.shared;
+    seen.add(sample);
+    const { progress, reference, injected } = autoignition!;
+    const fuel = 'amount' in controls ? '軽油' : 'ガソリン';
+    cases.add(`${fuel}: ${[fired ? '済み' : 'まだ', burn === null ? '炎なし' : '炎あり', progress === 0 ? '0' : progress === 1 ? '1' : '途中', ...(reference === null ? [] : ['混合気']), ...(injected === null ? [] : ['火を待つ', ...(omega < 0 ? ['逆向き'] : [])])].join('・')}`);
+    for (const { kind } of events) cases.add(`${fuel}: ${kind}`);
+  }
+  expect(seen).toEqual(new Set(IGNITED));
+  for (const each of [
+    'ガソリン: まだ・炎なし・途中', 'ガソリン: 済み・炎あり・途中・混合気', 'ガソリン: 済み・炎あり・1', 'ガソリン: 済み・炎なし・1', 'ガソリン: 済み・炎なし・途中', 'ガソリン: knock', 'ガソリン: ignition',
+    '軽油: まだ・炎なし・0', '軽油: 済み・炎なし・途中・火を待つ', '軽油: 済み・炎なし・途中・火を待つ・逆向き', '軽油: 済み・炎あり・1', '軽油: 済み・炎なし・1', '軽油: 済み・炎なし・途中', '軽油: ignition',
+  ]) expect(cases).toContain(each);
 });

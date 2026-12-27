@@ -8,7 +8,7 @@ import * as f from '../../src/text/format';
 import { createComparer, type Outcome } from '../../src/ui/model/compare';
 import { createPlayer } from '../../src/ui/model/player';
 import { ComparePanel } from '../../src/ui/panels/ComparePanel';
-import { SHARED_IDS } from '../helpers';
+import { PLAIN } from '../helpers';
 import { button, choose, history, meter, press, region, settle, show } from './page';
 import { frame } from './setup';
 
@@ -35,7 +35,7 @@ function rebuild(written: Readonly<Record<string, string>>): void {
 describe('値の欄の「自然着火」の組（UI-17、7.5）', () => {
   it('公開済みの 8 つの実験には出さず、計算していないことを、終わりに 1 行だけ書く（SHR-05）', () => {
     show();
-    for (const id of SHARED_IDS) {
+    for (const id of PLAIN) {
       choose(id);
       const notes = within(values()).getAllByText(ja.values.ignition.omitted);
       expect([id, group(), notes.length, values().textContent.endsWith(ja.values.ignition.omitted)]).toEqual([id, null, 1, true]);
@@ -164,7 +164,7 @@ describe('「直前へ」のボタン（STP-13、7.5）', () => {
 
   it('公開済みの実験は 3 つのまま。ノッキングの実験は 4 つ、軽油では、点火の代わりに自然着火', () => {
     show();
-    for (const id of SHARED_IDS) {
+    for (const id of PLAIN) {
       choose(id);
       expect([id, names()]).toEqual([id, ['止まった', '逆転', '点火']]);
     }
@@ -260,7 +260,7 @@ describe('「前と後」の、ノッキングと着火の遅れ（7.5、2bB-05�
 
   it('公開済みの実験には、行も文も足さない（SHR-05）', () => {
     show();
-    for (const id of SHARED_IDS) {
+    for (const id of PLAIN) {
       choose(id);
       step(3);
       rebuild({ 圧縮比: '9' });

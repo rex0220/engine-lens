@@ -125,6 +125,28 @@ describe('`?` のボタンと中身（HLP-01・02・05）', () => {
       press(name);
       look();
     }
+    // 自然着火を見る実験。軽油は、火を待っているところと、付いたところ
+    const visit = (steps: number): void => {
+      for (let count = 0; count < steps; count += 1) press(t.controls.step);
+      settle();
+      for (const name of [t.figures.names.section, t.figures.names.wave, ...Object.values(t.tabs.names)]) {
+        press(name);
+        look();
+      }
+    };
+    choose('knock-1', language);
+    press(t.changes.action(t.changes.restart, t.settings.names.octane));
+    visit(50);
+    choose('knock-1', language);
+    press(t.figures.names.wave);
+    select(t.wave.quantity, 'pressure');
+    visit(26);
+    press(t.changes.action(t.changes.restart, t.settings.names.octane));
+    visit(50);
+    choose('diesel-cold-1', language);
+    press(t.changes.action(t.changes.restart, t.settings.names.ratio));
+    visit(12);
+    visit(1);
     const names = new Set(JSON.stringify(HELP_TEXTS[language]).match(NAME)!.map((name) => name.slice(1, -1)));
     expect(names.size).toBeGreaterThan(50);
     expect([...names].filter((name) => !seen.has(name))).toEqual([]);

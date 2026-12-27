@@ -5,7 +5,7 @@ import { MODELS, type SampleId } from '../../src/samples';
 import { sampleEngine } from '../../src/share/experiment';
 import { TEXTS } from '../../src/text';
 import { Cutaway } from '../../src/ui/panels/Cutaway';
-import { SHARED_IDS, UNSHARED, withState } from '../helpers';
+import { IGNITED, PLAIN, withState } from '../helpers';
 import { button, choose, figure, history, meter, part, pass, press, region, select, settle, show, slide, slider } from './page';
 import { frame, setCalm } from './setup';
 
@@ -29,7 +29,7 @@ const DIESEL: readonly SampleId[] = MODELS.diesel;
 describe('燃料ごとの操作（UI-06・UI-17、AD-35）', () => {
   it('軽油では、噴く量・負荷・噴射の時期・噴射する。ガソリンでは、絞り・負荷・進角・点火する', () => {
     show();
-    for (const id of [...SHARED_IDS, 'knock-1'] as const) {
+    for (const id of [...PLAIN, 'knock-1'] as const) {
       choose(id);
       expect([id, controls().slice(-3), screen.queryByRole('checkbox', { name: '点火する' }) !== null, screen.queryByRole('checkbox', { name: '噴射する' })]).toEqual([id, ['絞り', '負荷', '進角'], true, null]);
     }
@@ -92,7 +92,7 @@ describe('燃料ごとの組み替え（UI-08・UI-14、AD-36）', () => {
     show();
     press('組み替え');
     const has = (name: RegExp): boolean => within(region('値の欄')).queryAllByRole('textbox', { name }).length > 0;
-    for (const id of [...SHARED_IDS, 'knock-1', ...DIESEL] as const) {
+    for (const id of [...PLAIN, 'knock-1', ...DIESEL] as const) {
       choose(id);
       expect([id, has(/^オクタン価/), has(/^壁の温度/)]).toEqual([id, id === 'knock-1', DIESEL.includes(id)]);
     }
@@ -140,7 +140,7 @@ describe('断面図（UI-17）', () => {
   it('点火プラグは、軽油では噴射ノズルになる。印も模式と書き足すのは、自然着火を計算する実験だけ', () => {
     show();
     const hasNote = (): boolean => region('断面図').textContent.includes(TEXTS.ja.cutaway.marks);
-    for (const id of [...SHARED_IDS, 'knock-1'] as const) {
+    for (const id of [...PLAIN, 'knock-1'] as const) {
       choose(id);
       expect([id, parts('plug').length, parts('nozzle').length, hasNote()]).toEqual([id, 1, 0, id === 'knock-1']);
     }
@@ -304,11 +304,11 @@ describe('波形（UI-17）', () => {
     press('波形');
     /** 目盛りの上の端 */
     const top = (): number => Number(/^M\S+ (\S+)V/.exec(figure(WAVE).querySelector('path.stroke-here')!.getAttribute('d')!)![1]);
-    for (const id of SHARED_IDS) {
+    for (const id of PLAIN) {
       choose(id);
       expect([id, top()]).toEqual([id, 56]);
     }
-    for (const id of UNSHARED) {
+    for (const id of IGNITED) {
       choose(id);
       expect([id, top()]).toEqual([id, 70]);
     }

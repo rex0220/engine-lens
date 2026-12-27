@@ -12,10 +12,10 @@ export type Json = any;
 export { SAMPLE_IDS };
 /** 1 気筒のガソリンの実験。多気筒の 3 つは、名前に `multi` の付いたテストで確かめる */
 export const SINGLES = MODELS.single;
-/** まだ共有 URL にできず、案内と README にも載せていない実験（設計書 7.10 の 4 で無くす） */
-export const UNSHARED: readonly SampleId[] = ['knock-1', 'diesel-idle-1', 'diesel-cold-1'];
-export const SHARED_IDS = SAMPLE_IDS.filter((id) => !UNSHARED.includes(id));
-export const SHARED_SINGLES = SINGLES.filter((id) => !UNSHARED.includes(id));
+/** 自然着火を計算する実験（7.4） */
+export const IGNITED: readonly SampleId[] = ['knock-1', ...MODELS.diesel];
+/** 自然着火を計算しない実験。v1.1.0 までに公開したもので、値も見え方も変えない（SHR-05） */
+export const PLAIN = SAMPLE_IDS.filter((id) => !IGNITED.includes(id));
 /** 見本の定義 JSON。2 気筒以上なら、分けた後のもの。呼ぶたびに新しい値なので、書き換えてよい。 */
 export function sample(id: SampleId): Json {
   const { definition, layout } = SAMPLES[id];

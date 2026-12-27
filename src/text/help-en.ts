@@ -24,20 +24,27 @@ export const helpEn: HelpTexts = {
       ['Press [Restore and restart] in [Changed from the standard], then [Run]', 'The flywheel inertia is back to the standard. This time the crank gets over compression and keeps turning. Choose [Before/after] to see the results next to those of the light flywheel.'],
       ['Choose [Standard idle] under [Experiment] and press [10 cycles]', 'The engine goes 10 cycles ahead, still with one cylinder. When you rebuild it next, these results become the [Before] column of [Before/after].'],
       ['Set [Cylinder layout] in [Rebuild] to [Inline four], press [Restart with these values], then press [10 cycles] again', 'The same displacement is now divided among four cylinders. Choose [Before/after]: the [Speed fluctuation (range ÷ average)] is about one third of that with one cylinder. While one cylinder compresses its gas, another is expanding and adds energy.'],
+      ['Choose [Knocking] under [Experiment] and press [10 cycles]', 'Every time the gas burns, the mixture that the flame has not reached ignites by itself. Choose [Values]: the [Knock strength] is the share that was still unburned at that moment.'],
+      ['Press [Restore and restart] for the [Octane number] in [Changed from the standard], then press [10 cycles] again', 'This gasoline does not ignite by itself so easily, and the engine no longer knocks. Choose [Before/after] and compare the [Knock] row. In the [After] column, it is [None].'],
+      ['Choose [Cold start, low compression] under [Experiment] and press [10 cycles]', 'This is a cold diesel engine. Even when it is compressed, the air does not get hot enough, and the injected fuel never ignites. That is why [Ignition] under [Just before] stays grayed out.'],
+      ['Press [Restore and restart] for the [Compression ratio] in [Changed from the standard], then press [10 cycles] again', 'The compression ratio goes up from 10 to 18. The fuel ignites in the very first compression, and the engine keeps running. The [Ignition delay] row in [Before/after] shows the angles of the injection and the ignition.'],
     ],
     experiments: {
-      heading: 'What to look for in the eight experiments',
+      heading: 'What to look for in the eleven experiments',
       rows: [
-        ['[Standard idle]', 'A single-cylinder engine turning slowly with the throttle almost closed. The other experiments change some of its values.', 'Look for: from the start to the end of a stroke, the energy rises only in the expansion stroke and falls in the other three. The table in [Values] shows it for each stroke.'],
+        ['[Standard idle]', 'A single-cylinder engine turning slowly with the throttle almost closed. The other gasoline experiments change some of its values.', 'Look for: from the start to the end of a stroke, the energy rises only in the expansion stroke and falls in the other three. The table in [Values] shows it for each stroke.'],
         ['[Light flywheel]', 'The flywheel has one tenth of the standard inertia.', 'Look for: in the first compression, the crank gets only as far as 327.8° before it is pushed back, and the spark has not fired yet.'],
         ['[Kick start]', 'A kick sets a stopped engine moving. It passes the start of compression at 700 rpm, with the throttle fully open.', 'Look for: whether it gets over the first compression. Set [Starting speed] to 500 in [Rebuild], and it does not: it reverses.'],
         ['[Spark too early]', 'The same as [Kick start], but with a spark advance of 40° instead of 10°.', 'Look for: the gas burns while the piston is still moving up, so the crank is pushed back hard and turns backward.'],
         ['[Balancer shaft]', 'An engine turning at 3,000 rpm, with a balancer shaft to reduce the shaking.', 'Look for: choose [Vibration], and you see that the first-order shaking is gone while the second order remains. Restore the balancer shaft in [Changed from the standard] and run again to see the shaking without it.'],
+        ['[Knocking]', 'An engine with the compression ratio raised to 13, the throttle fully open and a load on the crank. The octane number of the gasoline is 90.', 'Look for: at 379.8° in cycle 1, the 8.5% of the mixture that the flame has not reached ignites by itself. The pressure jumps from 5.80 MPa to 6.01 MPa. Set [Octane number] to 100 in [Rebuild], and this does not happen.'],
         ['[Inline twin]', 'The displacement of [Standard idle] divided equally between two small cylinders. The two pistons move up and down together, and the cylinders fire in turn, 360° apart.', 'Look for: the pistons move together, so some first-order shaking remains in [Vibration]. Set [Cylinder layout] in [Rebuild] to [Inline twin (180°)], and the first-order shaking is gone, but a [First-order couple] appears instead.'],
         ['[Inline four]', 'The same displacement divided among four cylinders. Every 180°, one of them starts its expansion stroke.', 'Look for: while the selected cylinder compresses its gas, another cylinder is expanding and adds energy. The table in [Values] shows them separately, as [This cyl.] and [Other cyl.].'],
         ['[Inline six]', 'The same displacement divided among six cylinders. They fire every 120°, so the next cylinder starts to expand before the one before it has finished.', 'Look for: choose [Vibration], and you see that the cylinders cancel each other’s shaking, both first and second order.'],
+        ['[Diesel idle]', 'An engine that draws in only air, compresses it hard and injects diesel fuel into the hot air. The compression ratio is 18, and there is no spark.', 'Look for: in cycle 1, the fuel injected at 350° ignites 4.8° later, at 354.8°. It takes 0.86 ms. This delay appears in the [Cutaway] and in the [Pressure] of the [Waveform].'],
+        ['[Cold start, low compression]', 'A kick sets a cold diesel engine moving. The compression ratio is only 10.', 'Look for: at the injection in cycle 1, the air is at 318 ℃. The injected fuel never ignites, and in time the engine stops. Set [Compression ratio] to 18 in [Rebuild], and the fuel ignites from the very first time.'],
       ],
-      note: 'The dimensions, the friction and other values, and the spacing of the cylinders, are placeholders of a realistic order of magnitude. They do not reproduce a real engine.',
+      note: 'The dimensions, the friction and other values, and the spacing of the cylinders, are placeholders of a realistic order of magnitude. How easily the engine knocks is set with a placeholder too. They do not reproduce a real engine.',
     },
     notes: [
       'The engine does not stop while this help is open. Close it to try a step, then open it again to go on from where you were.',
@@ -60,13 +67,23 @@ export const helpEn: HelpTexts = {
     {
       heading: 'Values',
       rows: [
-        ['[Changed from the standard]', 'Lists every value that differs from [Standard idle]. The buttons restore them one by one.'],
+        ['[Changed from the standard]', 'Lists every value that differs from [Standard idle]. A diesel engine is compared with [Diesel idle]. The buttons restore them one by one.'],
         ['[Meters]', '[Angle], [Speed], [Pressure], [Temperature], [Net torque] and [Energy left] at the same moment as the figures. The speed is negative while the crank turns backward. [Energy left] compares the energy now with the start of this cycle, in percent. With two or more cylinders, the values of the selected one have its number in their names.'],
         ['[Values]', 'For each stroke, how much energy the gas added and how much friction and load used. The gas torque, the volume, the masses of gas and fuel and more are shown too. With two or more cylinders, the rows follow the strokes of the selected one, and the energy from the gas is split into [This cyl.] and [Other cyl.].'],
         ['[Rebuild]', 'Change how the engine is built and how it starts.'],
         ['[Before/after]', 'Puts the results from before the last rebuild next to the current ones: the speed, the highest pressure, the speed fluctuation, where the speed reached zero and more. If you rebuild again without moving the engine, the [Before] column keeps the results from the last time you moved it.'],
         ['[Vibration]', 'The force that shakes the mount of the engine. While this is chosen, an arrow in the cutaway shows the force at that moment. With two or more cylinders, the size of the couple is shown too.'],
       ],
+    },
+    {
+      heading: 'In the three auto-ignition experiments',
+      rows: [
+        ['[Cutaway]', 'For a diesel engine, an injection nozzle is drawn in place of the spark plug. In the section where it injects, a spray mark appears, and you see [Not lit yet] until the fuel ignites. In the section where the fuel ignites, you see small flame marks, and [Lit after] with the angle and the time it took. In the section where the engine knocks, a jagged mark and [Knock] appear on the side away from the spark plug.'],
+        ['[Waveform]', 'Marks along the top show the angles where something really ignited. In [Pressure], the time from injection to ignition is shaded and labeled [Ignition delay].'],
+        ['[Values]', 'The [Ignition progress] and the [Ignition delay now] appear. In [Knocking], you also see the temperature of the [Unburned mixture] and the [Knock strength]. For a diesel engine, you see the amount of [Fuel injected].'],
+        ['[Before/after]', 'A row for [Knock] or [Ignition delay] appears. You can compare whether it happened, and at which angle.'],
+      ],
+      note: 'The places and the shapes of the marks are schematic. Where ignition starts is not calculated. The other gasoline experiments do not calculate knock.',
     },
   ],
   moving: [
@@ -85,7 +102,7 @@ export const helpEn: HelpTexts = {
       rows: [
         ['[Step Back]', 'Undoes the last move or the last change of a control.'],
         ['[History]', 'Move the slider to go to an earlier record.'],
-        ['[Just before]', 'Press [Stop], [Reversal] or [Spark] to go back to just before the section where it happened. Then press [Step] to see that moment again. With two or more cylinders, [Spark] means the spark of the selected one.'],
+        ['[Just before]', 'Press [Stop], [Reversal] or [Spark] to go back to just before the section where it happened. Then press [Step] to see that moment again. With two or more cylinders, [Spark] means the spark of the selected one. The knocking experiment also has [Knock], which finds auto-ignition before the spark too. Diesel engines have [Ignition] in place of [Spark].'],
         ['After going back', '[Step] and [Run] follow the records that are still there. At a record where you changed a control, the angle stays the same and only the control changes. If you change a control after going back, the later records are lost and the engine goes on from that point.'],
       ],
       note: 'The newest 100,000 records are kept. That is about 2,000 cycles.',
@@ -94,6 +111,7 @@ export const helpEn: HelpTexts = {
       heading: 'Controls and rebuilding',
       rows: [
         ['[Throttle], [Load], [Spark advance], [Spark on]', 'Controls you can change even while the engine is moving. A slider takes effect where you let it go. No time passes, and [Step Back] undoes it.'],
+        ['[Fuel], [Injection timing], [Injection]', 'The controls a diesel engine has in place of [Throttle], [Spark advance] and [Spark on]. The [Injection timing] is how many degrees before top dead center the fuel is injected.'],
         ['[Rebuild]', 'Things you cannot swap while the engine is moving, such as the flywheel inertia and the compression ratio. Enter the values and press [Restart with these values] to begin from the start with the new engine. The current throttle, load and other controls carry over.'],
         ['[Restore], [Restore and restart]', 'Buttons in [Changed from the standard]. [Restore] puts a control back on the spot. [Restore and restart] puts back a part of the build or a starting value, and begins from the start.'],
         ['[Reset]', 'Returns the same engine to its initial state. The history is lost. If you opened a shared URL, you also go to the initial state, not to the state in the URL.'],
@@ -129,8 +147,9 @@ export const helpEn: HelpTexts = {
       heading: 'Taking in the gas and burning it',
       rows: [
         ['Cylinder', 'The tube the piston moves in. The gas burns in the small space left above the piston.'],
-        ['[Intake] valve', 'Lets in the gas, a mixture of air and fuel. It is at the upper left of the cutaway.'],
+        ['[Intake] valve', 'Lets in the gas, a mixture of air and fuel. In a diesel engine, it lets in only air. It is at the upper left of the cutaway.'],
         ['Spark plug', 'Sets fire to the gas with a spark. It is between the two valves in the cutaway.'],
+        ['Injection nozzle', 'In a diesel engine, sprays the fuel into the cylinder as a fine mist. Like the spark plug, it is between the two valves in the cutaway.'],
         ['[Exhaust] valve', 'Lets out the burnt gas. It is at the upper right of the cutaway.'],
       ],
     },
@@ -171,6 +190,18 @@ export const helpEn: HelpTexts = {
         ['[Load]', 'The torque on the crank from whatever the engine drives. It works against the rotation.'],
         ['[Compression ratio]', 'The volume at bottom dead center divided by the volume at top dead center. At 10, the gas is squeezed into one tenth of the space.'],
       ],
+    },
+    {
+      heading: 'Auto-ignition',
+      rows: [
+        ['Auto-ignition', 'Hot gas at high pressure catches fire by itself, without a spark. A diesel engine lights its fuel this way. In a gasoline engine, it is what causes knock.'],
+        ['[Ignition delay]', 'The time from when the gas gets hot and its pressure rises until it ignites by itself. The hotter the gas and the higher the pressure, the shorter it is. Both keep changing, so the progress is added up bit by bit, and the gas ignites when the [Ignition progress] reaches 100%.'],
+        ['[Knock]', 'While the flame from the spark is still spreading, the mixture it has not reached ignites by itself. What is left burns all at once. The more is left, the more sharply the pressure jumps. In a real engine, continued knock can cause damage. This teaching tool does not calculate the pressure waves, the sound or the damage.'],
+        ['[Octane number]', 'How well the gasoline resists auto-ignition. The higher it is, the less easily the engine knocks. In the knocking experiment, you can set it from 80 to 100.'],
+        ['[Injection]', 'A diesel engine injects its fuel a little before top dead center. In a real engine, the injection nozzle turns the fuel into a fine mist that mixes easily with the air. This teaching tool does not calculate how long the injection takes, how fine the mist is or how it mixes.'],
+        ['Governor', 'A device in a real diesel engine that adjusts the amount of fuel to hold the speed. This teaching tool has none, so the speed drops under load.'],
+      ],
+      note: 'The ignition delay comes from formulas based on experiments. The one for gasoline is multiplied by 5, a placeholder that sets how easily the engine knocks.',
     },
     {
       heading: 'Torque and energy',

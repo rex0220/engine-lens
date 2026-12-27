@@ -2,7 +2,7 @@
 
 **See inside every stroke.** — [日本語](README.ja.md)
 
-Engine Lens is a gasoline engine that runs in your browser. Step the crank forward 15 degrees at a time, step it back, and see how the pressure of the gas pushes the piston and turns the crank. It is a sibling of [Z80 Lens](https://github.com/rex0220/z80-lens), which steps through a Z80 CPU one instruction at a time, and [Watch Lens](https://github.com/rex0220/watch-lens), which steps through a mechanical watch one beat at a time.
+Engine Lens is a set of gasoline and diesel engines that run in your browser. Step the crank forward 15 degrees at a time, step it back, and see how the pressure of the gas pushes the piston and turns the crank. It is a sibling of [Z80 Lens](https://github.com/rex0220/z80-lens), which steps through a Z80 CPU one instruction at a time, and [Watch Lens](https://github.com/rex0220/watch-lens), which steps through a mechanical watch one beat at a time.
 
 **Try it:** <https://rex0220.github.io/engine-lens/>
 
@@ -14,15 +14,16 @@ Engine Lens is a gasoline engine that runs in your browser. Step the crank forwa
 - **Read what happened.** With each move, a short text built from the calculated values tells you how the pressure changed, how much the gas pushed, and how much friction and load used up. When the crank reverses or stops, it also says which stroke lost the energy.
 - **Compare four figures.** The cutaway, the waveform (net torque, pressure, temperature or speed), the view of all cylinders and the PV diagram always show the same moment. `All cylinders` appears with two or more cylinders and shows which stroke each one is in.
 - **Divide it into cylinders.** Run the same displacement as one cylinder or as an inline two, four or six. Select a cylinder, and the explanation, the cutaway and the PV diagram follow it. Change the `Cylinder layout` to see what happens to the speed fluctuation and to the force that shakes the mount.
-- **Change things on the way.** Adjust the throttle, the load and the spark advance, or switch the spark off.
+- **See fuel ignite by itself.** In the `Knocking` experiment, the mixture that the flame has not reached ignites by itself. In the two diesel experiments, the cutaway and the waveform show the delay from the injection of the fuel to its ignition. Change the octane number or the compression ratio, and it may not happen at all.
+- **Change things on the way.** Adjust the throttle, the load and the spark advance, or switch the spark off. On a diesel engine, change how much fuel is injected and when.
 - **Rebuild and compare.** Change the flywheel inertia, the compression ratio, the counterweight and more, restart, and see the results before and after side by side. Values that differ from the standard are always listed, and you can restore them one by one.
-- **Return to the moment that matters.** `Just before` takes you back to the record right before the engine stopped, reversed or fired its spark.
+- **Return to the moment that matters.** `Just before` takes you back to the record right before the engine stopped, reversed, fired its spark, knocked and so on.
 - **Share a moment.** `Copy URL` makes a link that opens the same engine at the same angle, in the same view. If there is an earlier record when you copy it, the link includes the one just before, so you can press `Step Back` once. When the link would be too long, it holds only the current state.
 - **Read the guide.** `?` in the top right opens a guide with first steps, an explanation of the screen, what the parts do and engine terms. The engine keeps running while you read.
 
 The interface is in English and Japanese.
 
-## Eight experiments
+## Eleven experiments
 
 | Experiment | What to look for |
 |---|---|
@@ -31,22 +32,35 @@ The interface is in English and Japanese.
 | Kick start | A kick sets a stopped engine moving. Will it get over the first compression? |
 | Spark too early | The gas burns before the piston reaches the top, and the crank turns backward |
 | Balancer shaft | The shaft cancels the first-order shaking. The second order remains |
+| Knocking | At a compression ratio of 13 with the throttle fully open, the 8.5% that the flame has not reached ignites by itself at 379.8°, and the pressure jumps. With an octane number of 100, it does not happen |
 | Inline twin | The two pistons move up and down together and fire in turn, 360° apart. Some first-order shaking remains |
 | Inline four | While the selected cylinder compresses its gas, another cylinder is expanding and adds energy |
 | Inline six | An expansion stroke starts every 120°, so they overlap. The cylinders cancel each other’s shaking, both first and second order |
+| Diesel idle | Fuel is injected at 350° into air made hot by compression. It ignites 4.8° later without a spark |
+| Cold start, low compression | In a cold engine with a compression ratio of 10, the air does not get hot enough, and the engine stops without the fuel ever igniting. At 18, it ignites |
 
 ![The light flywheel: on the left a net torque waveform that ends at 327.8° during compression, on the right an explanation of how the energy ran out and the crank reversed, the cutaway, the PV diagram and a table of the energy of each stroke](docs/images/reversed-en.png)
 
 ![The inline four: on the left all four cylinders from the side and a list of the strokes of each one, with the selected cylinder 2 burning, on the right an explanation of what just happened, the cutaway, the net torque waveform, the PV diagram and a table of the energy of each stroke, split into this cylinder and the other cylinders](docs/images/four-en.png)
+
+![Knocking: on the left a pressure waveform with a small jump on its way down and a knock mark, on the right an explanation of how the mixture that the flame had not reached ignited by itself, the cutaway, the PV diagram, and a table with the energy of each stroke and the knock strength](docs/images/knock-en.png)
+
+![The cold diesel start with a compression ratio of 18: on the left a cutaway where the fuel under the injection nozzle has ignited, with the 12.9° and 3.42 ms it took, on the right an explanation of the ignition, a pressure waveform with the ignition delay shaded, the PV diagram and a before-and-after table next to the compression ratio of 10, where the fuel never ignited](docs/images/diesel-en.png)
 
 ## What is real and what is not
 
 - The motion and the numbers on screen are calculated from the mass and energy of the gas in the cylinder and the torques on the crank.
 - The dimensions, the spacing of the cylinders, the friction, the burning speed and other values are **placeholders** of a realistic order of magnitude. They are not measurements, and they do not reproduce a real engine.
 - The gas in the cylinder is assumed to have the same pressure and temperature everywhere. The flow inside the intake and exhaust pipes is not calculated. With two or more cylinders, the shared intake is not calculated either: each cylinder is treated as having its own throttle.
-- In the cutaway, the thicknesses of the parts, how far the valves move, the sizes of the flywheel and the weights, and the position of the balancer shaft are schematic. So is the spacing of the cylinders in the view of all cylinders.
+- Knock and diesel ignition are calculated from formulas for the ignition delay, by Douaud and Eyzat for gasoline and by Wolfer for diesel fuel. The gasoline formula is multiplied by 5. That is a **placeholder** that sets how easily the engine knocks.
+- The part that knocks is assumed to burn up in 0.1 milliseconds. The pressure waves, the sound and the damage are not calculated. In a real engine, continued knock can cause damage.
+- Diesel fuel is assumed to be injected in an instant and to mix evenly with the air. How long the injection takes, how fine the mist is and how it mixes are not calculated. The mass of the injected fuel is not added to the gas, and the heat the fuel takes to evaporate is not calculated.
+- Burning diesel fuel completely is assumed to take 14.5 times its mass in air. Even at a fuel amount of 100%, there is 1.4 times that much air. The fuel holds 42.5 MJ of heat per kilogram, and 0.8 of it is assumed to reach the gas. All of these are **placeholders**.
+- The cylinder walls of the diesel engines are fixed at 147 ℃ when the engine is warm and at 27 ℃ in the cold start, and running the engine does not change them. These are **placeholders** too.
+- There is no governor, which holds the speed of a real diesel engine. The speed drops under load.
+- In the cutaway, the thicknesses of the parts, how far the valves move, the sizes of the flywheel and the weights, and the position of the balancer shaft are schematic. So is the spacing of the cylinders in the view of all cylinders. The spray, flame and knock marks are schematic too, and where ignition starts is not calculated.
 - Shaking is shown only as an arrow and numbers for the force on the mount. The engine itself does not shake.
-- For now, there are only four-stroke gasoline engines, with one cylinder or an inline two, four or six. Knocking is not calculated yet.
+- For now, there are only four-stroke gasoline and diesel engines. The gasoline engines come with one cylinder or an inline two, four or six. The diesel engines and the knocking experiment have a single cylinder only. The other gasoline experiments do not calculate knock.
 
 Everything runs in your browser. The state and settings of the engine are never sent to a server. The browser remembers only your choice of language. It has been tested with Chrome on macOS.
 
