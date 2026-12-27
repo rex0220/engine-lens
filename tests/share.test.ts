@@ -13,7 +13,7 @@ import { createTeller } from '../src/ui/model/teller';
 import { IGNITED, move, picker, randomNumbers, SINGLES, withState } from './helpers';
 import { bits, built, checkRecord, opened, problem, rangesFor, read, start, swapped, written } from './shared';
 
-// 共有 URL の書き方・検査・開いた画面（docs/architecture.md 5.12）。1 気筒の実験で確かめる。2 気筒以上は share-multi.test.ts、自然着火の値は share-ignition.test.ts。
+// 共有 URL の書き方・検査・開いた画面（docs/architecture.md 5.12）。1 気筒の実験で確かめる。2 気筒以上は share-multi.test.ts、自然着火の値は share-ignition.test.ts、水素の値は share-hydrogen.test.ts。
 
 /** 自然着火を計算しない、1 気筒の実験 */
 const USUAL = SINGLES.filter((id) => !IGNITED.includes(id));
@@ -288,7 +288,7 @@ describe('他人の作った URL の検査（SHR-02）', () => {
 
 describe('開いた画面（SHR-03・SHR-04、STP-10）', () => {
   it('短い URL は、その実験の初めを開く', () => {
-    for (const id of [...SINGLES, ...MODELS.diesel]) {
+    for (const id of [...SINGLES, ...MODELS.diesel, ...MODELS.hydrogen]) {
       const { sample, player, look, notice } = opened(start(id));
       expect([sample, player.record, player.latest, player.motion, look, notice]).toEqual([id, createSession(sampleEngine(id)).current, 0, 'still', FIRST_LOOK, null]);
     }

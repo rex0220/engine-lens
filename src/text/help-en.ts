@@ -28,9 +28,12 @@ export const helpEn: HelpTexts = {
       ['Press [Restore and restart] for the [Octane number] in [Changed from the standard], then press [10 cycles] again', 'This gasoline does not ignite by itself so easily, and the engine no longer knocks. Choose [Before/after] and compare the [Knock] row. In the [After] column, it is [None].'],
       ['Choose [Cold start, low compression] under [Experiment] and press [10 cycles]', 'This is a cold diesel engine. Even when it is compressed, the air does not get hot enough, and the injected fuel never ignites. That is why [Ignition] under [Just before] stays grayed out.'],
       ['Press [Restore and restart] for the [Compression ratio] in [Changed from the standard], then press [10 cycles] again', 'The compression ratio goes up from 10 to 18. The first injection ignites just after top dead center, and the engine keeps running. The [Ignition delay] row in [Before/after] shows the angles of the injection and the ignition.'],
+      ['Choose [Backfire] under [Experiment] and press [10 cycles]', 'This engine burns hydrogen. While the intake valve is still open, the mixture touching the hot spot ignites, and burning gas goes back into the intake. Press [Backfire] next to [Just before] three times, then [Step], to see this happen. The mixture ignites at 122.5°, and 8.8 mg of gas goes back.'],
+      ['Set [Fuel delivery] in [Rebuild] to [Direct injection], press [Restart with these values], then press [10 cycles] again', 'The engine now draws in only air, and the hydrogen is injected into the cylinder after the intake valve has closed. There is nothing to burn during the intake, so nothing ignites as long as the spark is on. Choose [Before/after] and compare the [Backfire] row. In the [After] column, it is [None].'],
+      ['Press [Restore and restart] for the [Fuel delivery] and then for the [Hot spot temperature] in [Changed from the standard], then press [10 cycles] again', 'The engine is back to [Port injection], but the hot spot goes down from 600 ℃ to 400 ℃, so nothing ignites. In [Before/after], the [Air at intake closing] is less than with [Direct injection]. The hydrogen takes up space and keeps that much air out.'],
     ],
     experiments: {
-      heading: 'What to look for in the eleven experiments',
+      heading: 'What to look for in the thirteen experiments',
       rows: [
         ['[Standard idle]', 'A single-cylinder engine turning slowly with the throttle almost closed. The other gasoline experiments change some of its values.', 'Look for: from the start to the end of a stroke, the energy rises only in the expansion stroke and falls in the other three. The table in [Values] shows it for each stroke.'],
         ['[Light flywheel]', 'The flywheel has one tenth of the standard inertia.', 'Look for: in the first compression, the crank gets only as far as 327.8° before it is pushed back, and the spark has not fired yet.'],
@@ -43,8 +46,10 @@ export const helpEn: HelpTexts = {
         ['[Inline six]', 'The same displacement divided among six cylinders. They fire every 120°, so the next cylinder starts to expand before the one before it has finished.', 'Look for: choose [Vibration], and you see that the cylinders cancel each other’s shaking, both first and second order.'],
         ['[Diesel idle]', 'An engine that draws in only air, compresses it hard and injects diesel fuel into the hot air. The compression ratio is 18, and there is no spark.', 'Look for: in cycle 1, the fuel injected at 350° ignites 4.8° later, at 354.8°. It takes 0.86 ms. This delay appears in the [Cutaway] and in the [Pressure] of the [Waveform].'],
         ['[Cold start, low compression]', 'A kick sets a cold diesel engine moving. The compression ratio is only 10.', 'Look for: at the injection in cycle 1, the air is at 318 ℃. The injected fuel never ignites, and in time the engine stops. Set [Compression ratio] to 18 in [Rebuild], and the fuel ignites from the very first time.'],
+        ['[Hydrogen idle]', 'An engine that burns hydrogen and turns slowly. The hydrogen mixes with the air in the intake pipe before it is drawn in. The spark fires 5° before top dead center.', 'Look for: in cycle 1, the [Air at intake closing] in [Values] is 42.3 mg. Set [Fuel delivery] to [Direct injection] in [Rebuild], and it goes up to 51.2 mg, because the hydrogen no longer takes up space that the air could fill.'],
+        ['[Backfire]', 'A hydrogen engine with the throttle fully open and a load on the crank. The hot spot is at 600 ℃, hotter than the 400 ℃ of [Hydrogen idle].', 'Look for: at 31.2° in cycle 1, the mixture ignites although the intake valve is open, and 7.8 mg of gas goes back into the intake by 45°. This keeps happening, the engine gives no power, and it stops in cycle 13. Set [Fuel delivery] to [Direct injection], and it does not happen as long as the spark is on.'],
       ],
-      note: 'The dimensions, the friction and other values, and the spacing of the cylinders, are placeholders of a realistic order of magnitude. How easily the engine knocks is set with a placeholder too. They do not reproduce a real engine.',
+      note: 'The dimensions, the friction and other values, and the spacing of the cylinders, are placeholders of a realistic order of magnitude. How easily the engine knocks is set with a placeholder too. So are the burning speed of hydrogen and the temperature of the hot spot. They do not reproduce a real engine.',
     },
     notes: [
       'The engine does not stop while this help is open. Close it to try a step, then open it again to go on from where you were.',
@@ -67,7 +72,7 @@ export const helpEn: HelpTexts = {
     {
       heading: 'Values',
       rows: [
-        ['[Changed from the standard]', 'Lists every value that differs from [Standard idle]. A diesel engine is compared with [Diesel idle]. The buttons restore them one by one.'],
+        ['[Changed from the standard]', 'Lists every value that differs from [Standard idle]. A diesel engine is compared with [Diesel idle], and a hydrogen engine with [Hydrogen idle]. The buttons restore them one by one.'],
         ['[Meters]', '[Angle], [Speed], [Pressure], [Temperature], [Net torque] and [Energy left] at the same moment as the figures. The speed is negative while the crank turns backward. [Energy left] compares the energy now with the start of this cycle, in percent. With two or more cylinders, the values of the selected one have its number in their names.'],
         ['[Values]', 'For each stroke, how much energy the gas added and how much friction and load used. The gas torque, the volume, the masses of gas and fuel and more are shown too. With two or more cylinders, the rows follow the strokes of the selected one, and the energy from the gas is split into [This cyl.] and [Other cyl.].'],
         ['[Rebuild]', 'Change how the engine is built and how it starts.'],
@@ -84,6 +89,16 @@ export const helpEn: HelpTexts = {
         ['[Before/after]', 'A row for [Knock] or [Ignition delay] appears. You can compare whether it happened, and at which angle.'],
       ],
       note: 'The places and the shapes of the marks are schematic. Where ignition starts is not calculated. The other gasoline experiments do not calculate knock.',
+    },
+    {
+      heading: 'In the two hydrogen experiments',
+      rows: [
+        ['[Cutaway]', 'The red dot on the exhaust valve is the hot spot. The injection nozzle is drawn in the intake pipe for [Port injection], and in the wall of the cylinder for [Direct injection]. In the section where the mixture ignites during the intake, a flame mark appears at the hot spot. In the section where gas goes back into the intake, you see an arrow in the intake pipe and [Backfire] with the amount. In the section where [Direct injection] takes place, you see an injection mark and the amount of [Hydrogen].'],
+        ['[Waveform]', 'Marks along the top show the angles where the mixture ignited during the intake and where hydrogen was injected. The newest mark is labeled [Intake ignition] or [Hydrogen injection].'],
+        ['[Values]', 'The [Hydrogen share], the [Air at intake closing], the [Hot-spot ignition progress] and the [Gas sent back by fire] appear.'],
+        ['[Before/after]', 'Rows for [Air at intake closing] and [Backfire] appear. You can compare the amount of air, how often the mixture ignited and how much gas went back.'],
+      ],
+      note: 'The places and the shapes of the marks are schematic. [Backfire] appears only when 0.1 mg of gas or more goes back in a single section. Flames spreading through the intake pipe, ignition that comes too early after the intake valve closes, and hydrogen knock are not calculated. In a real engine, ignition that comes too early can happen with [Direct injection] too.',
     },
   ],
   moving: [
@@ -102,7 +117,7 @@ export const helpEn: HelpTexts = {
       rows: [
         ['[Step Back]', 'Undoes the last move or the last change of a control.'],
         ['[History]', 'Move the slider to go to an earlier record.'],
-        ['[Just before]', 'Press [Stop], [Reversal] or [Spark] to go back to just before the section where it happened. Then press [Step] to see that moment again. With two or more cylinders, [Spark] means the spark of the selected one. The knocking experiment also has [Knock], which finds auto-ignition before the spark too. Diesel engines have [Ignition] in place of [Spark].'],
+        ['[Just before]', 'Press [Stop], [Reversal] or [Spark] to go back to just before the section where it happened. Then press [Step] to see that moment again. With two or more cylinders, [Spark] means the spark of the selected one. The knocking experiment also has [Knock], which finds auto-ignition before the spark too. The hydrogen experiments also have [Backfire], which finds ignition during the intake even when no gas went back. Diesel engines have [Ignition] in place of [Spark].'],
         ['After going back', '[Step] and [Run] follow the records that are still there. At a record where you changed a control, the angle stays the same and only the control changes. If you change a control after going back, the later records are lost and the engine goes on from that point.'],
       ],
       note: 'The newest 100,000 records are kept. That is about 2,000 cycles.',
@@ -147,10 +162,10 @@ export const helpEn: HelpTexts = {
       heading: 'Taking in the gas and burning it',
       rows: [
         ['Cylinder', 'The tube the piston moves in. The gas burns in the small space left above the piston.'],
-        ['[Intake] valve', 'Lets in the gas, a mixture of air and fuel. In a diesel engine, it lets in only air. It is at the upper left of the cutaway.'],
+        ['[Intake] valve', 'Lets in the gas, a mixture of air and fuel. In a diesel engine, it lets in only air. The same goes for direct injection of hydrogen. It is at the upper left of the cutaway.'],
         ['Spark plug', 'Sets fire to the gas with a spark. It is between the two valves in the cutaway.'],
-        ['Injection nozzle', 'In a diesel engine, sprays the fuel into the cylinder as a fine mist. Like the spark plug, it is between the two valves in the cutaway.'],
-        ['[Exhaust] valve', 'Lets out the burnt gas. It is at the upper right of the cutaway.'],
+        ['Injection nozzle', 'In a diesel engine, sprays the fuel into the cylinder as a fine mist. Like the spark plug, it is between the two valves in the cutaway. In the hydrogen experiments, it injects hydrogen. In the intake pipe, it lets the hydrogen in together with the air. In the cylinder, it adds the hydrogen after the intake valve has closed.'],
+        ['[Exhaust] valve', 'Lets out the burnt gas. It is at the upper right of the cutaway. Hot gas flows past it, so it tends to get hot.'],
       ],
     },
     {
@@ -202,6 +217,18 @@ export const helpEn: HelpTexts = {
         ['Governor', 'A device in a real diesel engine that adjusts the amount of fuel to hold the speed. This teaching tool has none, so the speed drops under load.'],
       ],
       note: 'The ignition delay comes from formulas based on experiments. The one for gasoline is multiplied by 5, a placeholder that sets how easily the engine knocks.',
+    },
+    {
+      heading: 'Hydrogen',
+      rows: [
+        ['Hydrogen', 'The lightest gas, which can also be used as a fuel. It burns faster than gasoline, and even a thin mixture ignites, with as little as 4% hydrogen in the air by volume. This teaching tool assumes that anything thinner does not ignite, even at the hot spot.'],
+        ['Stoichiometric mixture', 'A mixture with just enough air to burn all the fuel, and none to spare. Hydrogen needs 34.3 times its mass in air, and it then takes up 29.5% of the volume. Here, hydrogen is always mixed at this strength. Real engines often use a leaner mixture.'],
+        ['[Port injection]', 'Hydrogen is injected into the intake pipe and mixes with the air before it is drawn in. It takes up space, so less air gets in.'],
+        ['[Direct injection]', 'Hydrogen is injected straight into the cylinder. Here, that happens all at once, at the moment the intake valve closes. It does not reduce the air, and nothing ignites during the intake as long as the spark is on. If you switch the spark off, or if the crank reverses after the injection, hydrogen that has not burned may ignite.'],
+        ['[Backfire]', 'The mixture ignites while the intake valve is open, and gas goes back into the intake. The part that burns before it can be compressed does not help to turn the crank.'],
+        ['Hot spot', 'A place in the cylinder that is hot enough to ignite the mixture. Here, it is only on the exhaust valve, and running the engine does not change its temperature. You can set the [Hot spot temperature] from 200 ℃ to 900 ℃. While the mixture touches it, the [Hot-spot ignition progress] goes up, and at 100% the mixture ignites.'],
+      ],
+      note: 'The ignition delay at the hot spot comes from a formula fitted to experiments. It depends only on the temperature. The measured values scatter around it by a factor of about 2.4.',
     },
     {
       heading: 'Torque and energy',

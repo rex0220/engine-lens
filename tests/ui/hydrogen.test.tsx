@@ -442,16 +442,6 @@ describe('波形（UI-05・UI-18）', () => {
   });
 });
 
-describe('この段で作っていないもの（8.10 の 4 まで）', () => {
-  it('URL のコピーを押すと、URL にできないと知らせる（8.7）', () => {
-    show();
-    choose('backfire-1');
-    step(3);
-    press('URL をコピー');
-    expect(document.body.textContent).toContain(TEXTS.ja.share.tooFar);
-  });
-});
-
 describe('水素の実験でも、値が壊れない（UI-05）', () => {
   it.each(HYDROGEN.flatMap((id) => (['port', 'direct'] as const).flatMap((way) => (['torque', 'temperature'] as const).map((wave) => [id, way, wave] as const))))('%s・%s: 波形（%s）と、残りの図を動かしても、NaN や無限大が出ない', (id, way, wave) => {
     show();

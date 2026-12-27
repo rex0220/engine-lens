@@ -2,15 +2,16 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { type State } from '../src/engine';
+import { isOpenAt } from '../src/engine/ignition';
 import { decodeShare } from '../src/share';
 import { LAYOUT_IDS } from '../src/share/layout';
 import { TEXTS, tellStory } from '../src/text';
 import { openText, textOf } from '../src/ui/model/opened';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { IGNITED, isBalanced, move } from './helpers';
+import { HYDROGEN, IGNITED, isBalanced, move } from './helpers';
 
-// 別の CPU で作った共有 URL を開く（TST-04、SHR-01・SHR-04、docs/architecture.md 5.15・6.9・7.9）。
+// 別の CPU で作った共有 URL を開く（TST-04、SHR-01・SHR-04、docs/architecture.md 5.15・6.9・7.9・8.9）。
 // 一覧は scripts/write-urls.mjs が作る。公開した後は書き直さない。ここが通らなくなったら、公開した URL も開けなくなっている。
 
 /** 1 行: `#` の後ろの文字、直前の記録からの進み方、その区間のできごと。気筒の番号（1 から数える）は、v1.1.0 から書いてある */
@@ -38,18 +39,23 @@ function listOf(cpu: string, version = ''): List {
   return { cpu, head, lines: lines.map(lineOf) };
 }
 const USUAL_KINDS = ['bottom-dead-center', 'burn-end', 'exhaust-close', 'exhaust-open', 'intake-close', 'intake-open', 'reversed', 'spark', 'stopped', 'top-dead-center'];
-/** 1 気筒の状態の値は 15 個。気筒が 1 つ増えるごとに 6 個増える。自然着火を計算する実験では、ガソリンが 17 個、軽油が 18 個 */
+/** 1 気筒の状態の値は 15 個。気筒が 1 つ増えるごとに 6 個増える。自然着火を計算する実験では、ガソリンが 17 個、軽油が 18 個。水素は 18 個。
+ * `apart` は、2 つの CPU の値の差（割合）の上限。水素は、火が何度も付くうちに、最後の桁の丸めの差が、残った燃料のような小さい量で 1.5e-8 まで広がる。
+ * 開くときに許す差（1e-6）よりは小さい（docs/architecture.md 付録 F.11） */
 const LISTS = [
-  { version: 'v1.0.0', arm64: listOf('arm64'), x64: listOf('x64'), least: 300, values: 9000, compared: 2500, controls: 50, kinds: USUAL_KINDS },
-  { version: 'v1.1.0', arm64: listOf('arm64', 'v1.1.0-'), x64: listOf('x64', 'v1.1.0-'), least: 200, values: 9000, compared: 2500, controls: 50, kinds: USUAL_KINDS },
-  { version: 'v1.2.0', arm64: listOf('arm64', 'v1.2.0-'), x64: listOf('x64', 'v1.2.0-'), least: 200, values: 8000, compared: 2500, controls: 40, kinds: [...USUAL_KINDS, 'ignition', 'injection', 'knock'].sort() },
+  { version: 'v1.0.0', arm64: listOf('arm64'), x64: listOf('x64'), least: 300, values: 9000, compared: 2500, controls: 50, apart: 1e-9, kinds: USUAL_KINDS },
+  { version: 'v1.1.0', arm64: listOf('arm64', 'v1.1.0-'), x64: listOf('x64', 'v1.1.0-'), least: 200, values: 9000, compared: 2500, controls: 50, apart: 1e-9, kinds: USUAL_KINDS },
+  { version: 'v1.2.0', arm64: listOf('arm64', 'v1.2.0-'), x64: listOf('x64', 'v1.2.0-'), least: 200, values: 8000, compared: 2500, controls: 40, apart: 1e-9, kinds: [...USUAL_KINDS, 'ignition', 'injection', 'knock'].sort() },
+  { version: 'v1.3.0', arm64: listOf('arm64', 'v1.3.0-'), x64: listOf('x64', 'v1.3.0-'), least: 200, values: 8000, compared: 2500, controls: 25, apart: 1e-7, kinds: [...USUAL_KINDS, 'injection', 'intake-ignition'].sort() },
 ] as const;
 /** URL に書く順の値。そのときに無いものは -1 */
 const numbersOf = ({ cycle, angle, omega, time, cycleEnergy, chambers, controls }: State): readonly number[] => [
   cycle, angle, omega, time, cycleEnergy,
-  ...chambers.flatMap(({ mass, energy, fuel, fired, burn, autoignition }) => [
+  ...chambers.flatMap(({ mass, energy, fuel, fired, burn, autoignition, hydrogen }) => [
     mass, energy, fuel, Number(fired), burn?.age ?? -1, burn?.duration ?? -1,
-    ...(autoignition === null ? [] : [autoignition.progress, ...('amount' in controls ? [autoignition.injected?.angle ?? -1, autoignition.injected?.age ?? -1] : [autoignition.reference ?? -1])]),
+    ...(autoignition === null ? [] : [autoignition.progress]),
+    ...(autoignition === null || hydrogen !== null ? [] : 'amount' in controls ? [autoignition.injected?.angle ?? -1, autoignition.injected?.age ?? -1] : [autoignition.reference ?? -1]),
+    ...(hydrogen === null ? [] : [hydrogen.burned, ['none', 'returning', 'settled'].indexOf(hydrogen.lit)]),
   ]),
 ];
 const apartOf = (one: number, other: number): number => (one === other ? 0 : Math.abs(one - other) / Math.max(Math.abs(one), Math.abs(other)));
@@ -117,7 +123,7 @@ describe.each(LISTS)('$version の、別の CPU で作った共有 URL（TST-04�
     const other = numbers(x64);
     const apart = numbers(arm64).map((value, i) => apartOf(value, other[i]!));
     expect(apart.length).toBeGreaterThan(values);
-    expect(Math.max(...apart), version).toBeLessThan(1e-9);
+    expect(Math.max(...apart), version).toBeLessThan(others.apart);
   });
 });
 
@@ -148,5 +154,27 @@ it('v1.2.0 の一覧に、3 つの実験と、自然着火のすべてのよう�
   for (const each of [
     'ガソリン: まだ・炎なし・途中', 'ガソリン: 済み・炎あり・途中・混合気', 'ガソリン: 済み・炎あり・1', 'ガソリン: 済み・炎なし・1', 'ガソリン: 済み・炎なし・途中', 'ガソリン: knock', 'ガソリン: ignition',
     '軽油: まだ・炎なし・0', '軽油: 済み・炎なし・途中・火を待つ', '軽油: 済み・炎なし・途中・火を待つ・逆向き', '軽油: 済み・炎あり・1', '軽油: 済み・炎なし・1', '軽油: 済み・炎なし・途中', '軽油: ignition',
+  ]) expect(cases).toContain(each);
+});
+
+it('v1.3.0 の一覧に、2 つの実験と、入れ方と、水素のすべてのようすがある（TST-04、8.9）', () => {
+  const { arm64: { lines } } = LISTS[3];
+  const seen = new Set<string>();
+  const cases = new Set<string>();
+  for (const { text, events } of lines) {
+    const result = decodeShare(text);
+    if (!result.ok) throw new Error(`${result.problem}: ${text}`);
+    const { sample, settings: { supply }, engine, opening: { state: { angle, omega, chambers: [{ burn, autoignition, hydrogen }] } } } = result.shared;
+    seen.add(sample);
+    cases.add(`${supply}: ${[isOpenAt(engine.chambers[0].intake, angle) ? '開' : '閉', burn === null ? '炎なし' : '炎あり', autoignition!.progress === 0 ? '0' : '途中', hydrogen!.lit, ...(omega < 0 ? ['逆向き'] : [])].join('・')}`);
+    for (const { kind } of events) cases.add(`${supply}: ${kind}`);
+    if (events.filter(({ kind }) => kind === 'intake-ignition').length > 1) cases.add(`${supply}: 1 つの区間に何度も`);
+    if (angle === 180 && autoignition!.progress > 0) cases.add(`${supply}: 180° で進みの途中`);
+  }
+  expect(seen).toEqual(new Set(HYDROGEN));
+  for (const each of [
+    'port: 開・炎なし・途中・none', 'port: 開・炎なし・途中・settled', 'port: 開・炎なし・0・returning', 'port: 開・炎あり・0・returning', 'port: 開・炎あり・0・returning・逆向き', 'port: 開・炎なし・0・settled・逆向き',
+    'port: 閉・炎あり・0・none', 'port: 閉・炎あり・0・returning', 'port: 閉・炎なし・0・returning', 'port: 閉・炎なし・0・settled', 'port: 1 つの区間に何度も', 'port: 180° で進みの途中', 'port: intake-ignition',
+    'direct: injection', 'direct: intake-ignition', 'direct: 開・炎なし・途中・none', 'direct: 開・炎あり・0・returning', 'direct: 開・炎あり・0・returning・逆向き', 'direct: 閉・炎なし・0・settled', 'direct: 閉・炎あり・0・none',
   ]) expect(cases).toContain(each);
 });

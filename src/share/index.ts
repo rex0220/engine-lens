@@ -1,10 +1,10 @@
-import { type ChamberState, type Controls, controlOf, type Engine, initialState, isDiesel, mapCylinders, type Opening, type PerCylinder, restoreState, type State } from '../engine';
-import { isSampleId, MODELS, type SampleId } from '../samples';
+import { type ChamberState, type Controls, controlOf, type Engine, initialState, type Lit, mapCylinders, type Opening, type PerCylinder, restoreState, type State } from '../engine';
+import { isSampleId, type SampleId } from '../samples';
 import { type Build, buildEngine, canDivide, controlKeysOf, differing, type SettingKey, type Settings, settingsOf } from './experiment';
 import { isLayoutId } from './layout';
 import { FIGURES, figuresFor, FIRST_LOOK, type Look, TABS, WAVES } from './look';
 
-// 共有 URL の `#` の後ろ（docs/architecture.md 5.12・6.7・7.7、SHR-01〜06）。
+// 共有 URL の `#` の後ろ（docs/architecture.md 5.12・6.7・7.7・8.7、SHR-01〜06）。
 //
 // 同じ記録と見え方からは、いつも同じ文字ができる。読むときは、他人が作ったものとして検査する。
 
@@ -23,8 +23,6 @@ export type ShareProblem = 'unreadable' | 'newer' | 'unknown-sample' | 'out-of-r
 export type ShareResult = { readonly ok: true; readonly shared: Shared } | { readonly ok: false; readonly problem: ShareProblem };
 
 const VERSION = '1';
-/** 水素の実験は、まだ URL にできない（8.10 の 4） */
-const isUnsupported = (sample: SampleId): boolean => MODELS.hydrogen.includes(sample);
 /** これより長い文字は読まず、書かない（SHR-06） */
 export const MAX_LENGTH = 2000;
 /** 書く順 */
@@ -42,20 +40,22 @@ function readNumber(text = ''): number | null {
 /** 状態の値と、書く順。気筒の中身は、1 番から順に、気筒の数だけ続ける。操作の値は、その後ろ */
 const WHOLE_KEYS = ['cycle', 'angle', 'omega', 'time', 'cycleEnergy'] as const;
 const CONTENT_KEYS = ['mass', 'energy', 'fuel', 'fired', 'age', 'duration'] as const;
-/** 自然着火を計算する実験だけ、気筒の中身の後ろに足す値（7.7）。軽油の `from` と `waited` は、噴いた角度と、噴いてからの時間 */
-const IGNITION_KEYS = { gasoline: ['progress', 'reference'], diesel: ['progress', 'from', 'waited'] } as const;
-type ContentKey = (typeof CONTENT_KEYS)[number] | (typeof IGNITION_KEYS)['gasoline' | 'diesel'][number];
-const contentKeysOf = (engine: Engine): readonly ContentKey[] =>
-  engine.ignitionDelay === null ? CONTENT_KEYS : [...CONTENT_KEYS, ...IGNITION_KEYS[isDiesel(engine) ? 'diesel' : 'gasoline']];
+/** 着火の進みを計算する実験だけ、気筒の中身の後ろに足す値（7.7・8.7）。軽油の `from` と `waited` は、噴いた角度と、噴いてからの時間 */
+const IGNITION_KEYS = { gasoline: ['progress', 'reference'], diesel: ['progress', 'from', 'waited'], hydrogen: ['progress', 'burned', 'lit'] } as const;
+type ContentKey = (typeof CONTENT_KEYS)[number] | (typeof IGNITION_KEYS)[keyof typeof IGNITION_KEYS][number];
+const contentKeysOf = ({ ignitionDelay, definition }: Engine): readonly ContentKey[] => (ignitionDelay === null ? CONTENT_KEYS : [...CONTENT_KEYS, ...IGNITION_KEYS[definition.fuel]]);
+/** 水素の、この回の吸気で火が付いたかの印。URL には、この並びの番号で書くので、公開した後は並べ替えない（SHR-01） */
+const LITS = ['none', 'returning', 'settled'] as const satisfies readonly Lit[];
 
 /** 状態を `,` でつなぐ。燃えていないときの `age` のように、そのときに無い値は空。`String()` は、読み戻すとビットまで同じになる、いちばん短い十進で書く。 */
 function writeState(engine: Engine, state: State): string {
   const keys = contentKeysOf(engine);
-  const contents = state.chambers.flatMap(({ mass, energy, fuel, fired, burn, autoignition }) => {
+  const contents = state.chambers.flatMap(({ mass, energy, fuel, fired, burn, autoignition, hydrogen }) => {
     const injected = autoignition?.injected;
     const values: Readonly<Record<ContentKey, number | boolean | null | undefined>> = {
       mass, energy, fuel, fired, age: burn?.age, duration: burn?.duration,
       progress: autoignition?.progress, reference: autoignition?.reference, from: injected?.angle, waited: injected?.age,
+      burned: hydrogen?.burned, lit: hydrogen === null ? null : LITS.indexOf(hydrogen.lit),
     };
     return keys.map((key) => values[key] ?? '');
   });
@@ -78,12 +78,18 @@ function readAutoignition(progress: string, { reference = '', from = '', waited 
   const [value, endGas, injected] = [readNumber(progress), readTogether({ reference }), readTogether({ angle: from, age: waited })];
   return value === null || endGas === undefined || injected === undefined ? undefined : { progress: value, reference: endGas?.reference ?? null, injected };
 }
+/** 水素の、燃えた後のガスの質量と、印。印は、並びの番号と、一字ずつ同じものだけを読む */
+function readMixture(burned: string, mark: string | undefined): ChamberState['hydrogen'] | undefined {
+  const [value, lit] = [readNumber(burned), LITS.find((_, i) => String(i) === mark)];
+  return value === null || lit === undefined ? undefined : { burned: value, lit };
+}
 function readContent(texts: Readonly<Partial<Record<ContentKey, string>>>): ChamberState | null {
-  const { mass, energy, fuel, fired, age, duration, progress } = texts;
+  const { mass, energy, fuel, fired, age, duration, progress, burned, lit } = texts;
   const content: Read<Pick<ChamberState, 'mass' | 'energy' | 'fuel' | 'fired'>> = { mass: readNumber(mass), energy: readNumber(energy), fuel: readNumber(fuel), fired: readBoolean(fired) };
   const burn = readTogether({ age, duration });
   const autoignition = progress === undefined ? null : readAutoignition(progress, texts);
-  return isRead(content) && burn !== undefined && autoignition !== undefined ? { ...content, burn, autoignition, hydrogen: null } : null; // 水素の状態は、まだ URL に書けない（8.10 の 4）
+  const hydrogen = burned === undefined ? null : readMixture(burned, lit);
+  return isRead(content) && burn !== undefined && autoignition !== undefined && hydrogen !== undefined ? { ...content, burn, autoignition, hydrogen } : null;
 }
 /** `writeState()` の書いたものを読む。値の数が、その実験の気筒の数と燃料に合わなければ null。ありうる状態かどうかは調べない。 */
 function readState(text: string, engine: Engine): State | null {
@@ -107,6 +113,7 @@ function readState(text: string, engine: Engine): State | null {
 function readSetting(key: SettingKey, text: string): Settings[SettingKey] | null {
   if (key === 'from') return text === 'running' || text === 'kick' ? text : null;
   if (key === 'layout') return isLayoutId(text) ? text : null;
+  if (key === 'supply') return text === 'port' || text === 'direct' ? text : null;
   return key === 'spark' || key === 'injection' ? readBoolean(text) : readNumber(text);
 }
 /** `set` を読む。その実験に無い名前、重なった名前、見本と同じ値、並びを組み替えられない実験の `layout` は断る。 */
@@ -135,7 +142,6 @@ function readChoice<T extends string>(text: string | undefined, choices: readonl
  * 2,000 文字を超えるときは、直前の記録が無いものとして書く（SHR-04・SHR-06）。
  */
 export function encodeShare({ sample, settings, engine, opening: { state, before }, look }: Shared): string | null {
-  if (isUnsupported(sample)) return null;
   if ([state, before].some((each) => each !== undefined && restoreState(engine, each) === null)) return null;
   const now = writeState(engine, state);
   /** 省けるものは空 */
@@ -176,7 +182,7 @@ export function decodeShare(text: string): ShareResult {
   if ([...values.keys()].some((key) => !(KEYS as readonly string[]).includes(key))) return no('unreadable');
   const sample = values.get('e');
   if (sample === undefined) return no('unreadable');
-  if (!isSampleId(sample) || isUnsupported(sample)) return no('unknown-sample');
+  if (!isSampleId(sample)) return no('unknown-sample');
   const set = values.get('set');
   const settings = set === undefined ? settingsOf(sample) : readSettings(set, sample);
   if (settings === null) return no('unreadable');

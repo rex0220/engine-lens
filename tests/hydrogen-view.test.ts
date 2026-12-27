@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { type Engine, type EngineEvent, initialState, type State, trace } from '../src/engine';
 import { canAutoignite, happenedIn, hydrogenMarksIn, isBackfire, marksIn, passedIn, phaseOf } from '../src/explain';
-import { decodeShare, encodeShare } from '../src/share';
 import { build, buildEngine, type Settings, settingsOf } from '../src/share/experiment';
-import { FIRST_LOOK } from '../src/share/look';
 import { landmarksOf } from '../src/ui/model/landmarks';
 import { besideOf, type MarkAt } from '../src/ui/model/plot';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent, type Section } from '../src/ui/model/recent';
-import { backfire, engineOf, HYDROGEN, hydrogen, type Json, sample, SAMPLE_IDS, SHARED_IDS, withState } from './helpers';
+import { backfire, engineOf, HYDROGEN, hydrogen, type Json, sample, SAMPLE_IDS, withState } from './helpers';
 
 // 水素の実験（8.4）と、図に出すものの読み取り（8.5、UI-18）。画面は tests/ui/hydrogen.test.tsx。
 
@@ -42,15 +40,6 @@ describe('水素を見る 2 つの実験（DEF-14、設計書 8.4）', () => {
   it('自然着火（ノッキング・軽油の着火）を計算するのは、前のまま、ノッキングと軽油の 3 つだけ（SHR-05）', () => {
     expect(SAMPLE_IDS.filter((id) => canAutoignite(build(id).engine))).toEqual(['knock-1', 'diesel-idle-1', 'diesel-cold-1']);
     for (const id of HYDROGEN) expect([id, landmarksOf(build(id).engine)]).toEqual([id, ['stopped', 'reversed', 'spark', 'backfire']]);
-  });
-
-  it('共有 URL は、まだ作らず、渡されても開かない（8.7）', () => {
-    for (const id of SAMPLE_IDS) {
-      const { settings, engine } = build(id);
-      const url = encodeShare({ sample: id, settings, engine, opening: { state: initialState(engine) }, look: FIRST_LOOK });
-      expect([id, url !== null]).toEqual([id, SHARED_IDS.includes(id)]);
-      if (url === null) expect(decodeShare(encodeShare({ ...build('idle-1'), opening: { state: initialState(build('idle-1').engine) }, look: FIRST_LOOK })!.replace('idle-1', id))).toEqual({ ok: false, problem: 'unknown-sample' });
-    }
   });
 });
 

@@ -147,6 +147,13 @@ describe('`?` のボタンと中身（HLP-01・02・05）', () => {
     press(t.changes.action(t.changes.restart, t.settings.names.ratio));
     visit(12);
     visit(1);
+    // 水素の実験。火が付いて戻ったところと、直噴したところ
+    choose('backfire-1', language);
+    visit(3);
+    press(t.tabs.names.rebuild);
+    select(new RegExp(`^${t.settings.names.supply}`), 'direct');
+    press(t.rebuild.apply);
+    visit(15);
     const names = new Set(JSON.stringify(HELP_TEXTS[language]).match(NAME)!.map((name) => name.slice(1, -1)));
     expect(names.size).toBeGreaterThan(50);
     expect([...names].filter((name) => !seen.has(name))).toEqual([]);
@@ -499,6 +506,52 @@ describe('「始める前に」（HLP-02・06）', () => {
 });
 
 describe('手順（HLP-06 のうち、画面の文字で分かるところ）', () => {
+  it.each(BOTH)('%s: 水素の 3 つの手順を、書いたとおりに押すと、書いたとおりになる', (language) => {
+    const t = TEXTS[language];
+    const steps = HELP_TEXTS[language].start.steps.slice(14).map((texts) => texts.join());
+    expect(steps).toHaveLength(3);
+    const go = (name: string): void => {
+      press(name);
+      settle();
+    };
+    /** 「前と後」の行の、前と後 */
+    const compared = (name: string): readonly string[] => {
+      press(t.tabs.names.compare);
+      const row = [...region(t.tabs.title).querySelectorAll('tr')].find(({ children }) => children[0]?.textContent === name);
+      return row === undefined ? [] : [...row.children].slice(1).map(({ textContent }) => textContent);
+    };
+    const story = (): string => region(t.story.title).textContent;
+    const milligrams = (text: string): number => Number(/([\d.]+) mg/.exec(text)![1]);
+    show();
+    if (language === 'en') press('English');
+
+    choose('backfire-1', language);
+    go(t.controls.skip(10));
+    expect(steps[0]).toContain(`[${t.controls.landmarks.backfire}]`);
+    expect(steps[0]).toContain(language === 'ja' ? '3 回続けて押して' : 'three times');
+    for (let i = 0; i < 3; i += 1) go(t.controls.landmarks.backfire);
+    go(t.controls.step);
+    const [, angle, returned] = (language === 'ja' ? /([\d.]+°) で火が付き、([\d.]+ mg)/ : /ignites at ([\d.]+°), and ([\d.]+ mg)/).exec(steps[0]!)!;
+    expect(story()).toContain(language === 'ja' ? `${angle} で、熱い所に触れた混合気に火が付きました` : `At ${angle}, the mixture touching the hot spot ignited`);
+    expect(story()).toContain(language === 'ja' ? `${returned} のガスが吸気側へ戻りました` : `${returned} of gas went back into the intake`);
+
+    press(t.tabs.names.rebuild);
+    select(new RegExp(`^${t.settings.names.supply}`), 'direct');
+    press(t.rebuild.apply);
+    go(t.controls.skip(10));
+    const [before, after] = compared(t.compare.backfire.name);
+    expect([before!.includes(t.compare.backfire.none), milligrams(before!) > 0, after]).toEqual([false, true, t.compare.backfire.none]);
+    expect(steps[1]).toContain(`[${after}]`);
+
+    go(t.changes.action(t.changes.restart, t.settings.names.supply));
+    go(t.changes.action(t.changes.restart, t.settings.names.spot));
+    go(t.controls.skip(10));
+    expect(compared(t.compare.backfire.name)).toEqual([t.compare.backfire.none, t.compare.backfire.none]);
+    expect(compared(t.settings.names.supply)).toEqual([t.settings.supplies.direct, t.settings.supplies.port]);
+    const [straight, mixed] = compared(t.compare.charge.name);
+    expect(milligrams(mixed!)).toBeLessThan(milligrams(straight!));
+  });
+
   /** 選び直しても残る、速さと、図と、波形の縦軸（1F-02） */
   const kept = (): readonly unknown[] => ['1/10', '断面図'].map((name) => button(name).getAttribute('aria-pressed'));
   const starts: Readonly<Record<string, () => void>> = {
