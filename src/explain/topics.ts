@@ -1,4 +1,5 @@
 import type { ControlKey, DieselControls, EventKind, FailureReason, GasolineControls, Stroke } from '../engine';
+import type { Delay, Unlit } from './ignition';
 import type { StrokeAccount } from './strokes';
 import type { Way } from './way';
 
@@ -18,6 +19,8 @@ export type Headline =
       readonly isBackward: boolean;
       /** 区間の終わりに、燃えているか */
       readonly isBurning: boolean;
+      /** 区間の終わりに、噴いた軽油が、まだ火を待っているか */
+      readonly isWaiting: boolean;
       /** 速さが 0 になったか */
       readonly ending: 'reversed' | 'stopped' | null;
     }
@@ -36,8 +39,8 @@ export type Relation = 'far-above' | 'above' | 'even' | 'below' | 'against' | 'n
 
 /** 上死点・下死点と、弁の開閉 */
 export type Passing = Exclude<EventKind, 'spark' | 'burn-end' | 'injection' | 'ignition' | 'knock' | 'reversed' | 'stopped'>;
-/** `Run` の間も書く、大きなできごと */
-export type Milestone = 'spark' | 'reversed' | 'stopped';
+/** `Run` の間も書く、大きなできごと。early は、火花より前の自然着火。unlit は、噴いた軽油に火が付かずに終わったことで、角度は噴いた所 */
+export type Milestone = 'spark' | 'injection' | 'ignition' | 'early' | 'knock' | 'unlit' | 'reversed' | 'stopped';
 
 /** 1 区間の、勢いの出入り（J）。ガスから受け取れば正。`resistance` は、摩擦と負荷に使ったぶんで、0 以上 */
 export interface Works {
@@ -54,17 +57,30 @@ export type Topic =
   | { readonly kind: 'account'; readonly account: StrokeAccount; readonly extent: Extent; readonly isPrevious: boolean }
   /** 行程の初めの記録が無い。`only` は、直前の 1 区間しか無い。`first` は、動かし始めたところが、行程の途中だった */
   | { readonly kind: 'partial'; readonly why: 'lost' | 'only' | 'first' }
-  /** 圧縮の途中で速さが 0 になったとき、点火の前か後か。後なら、その角度と、そこからの最高圧力。点火の角度を過ぎていたら、その角度 */
-  | { readonly kind: 'ignition'; readonly phase: 'off' | 'before' }
-  | { readonly kind: 'ignition'; readonly phase: 'missed'; readonly angle: number }
-  | { readonly kind: 'ignition'; readonly phase: 'after'; readonly angle: number | null; readonly highest: number }
+  /** 圧縮の途中で速さが 0 になったとき、点火の前か後か。後なら、その角度と、そこからの最高圧力。点火の角度を過ぎていたら、その角度。軽油では、噴射の前か後か、着火の前か後か */
+  | { readonly kind: 'ignition'; readonly phase: 'off' | 'before' | 'injection-off' | 'injection-none' | 'injection-before' | 'unlit' }
+  | { readonly kind: 'ignition'; readonly phase: 'missed' | 'injection-missed'; readonly angle: number }
+  /** `angle` は、噴いた角度 */
+  | { readonly kind: 'ignition'; readonly phase: 'waiting'; readonly angle: number }
+  | { readonly kind: 'ignition'; readonly phase: 'after' | 'lit'; readonly angle: number | null; readonly highest: number }
   /** 直近の `among` 個の行程で、いちばん勢いを失ったのは、`ago` 個前 */
   | { readonly kind: 'worst'; readonly account: StrokeAccount; readonly ago: number; readonly among: number }
   /** 軽油では、進角を、噴射の時期と書く */
   | { readonly kind: 'changed'; readonly changes: readonly Change[]; readonly isDiesel: boolean }
-  /** 点火した。`duration` は燃える時間（秒）。燃える燃料がほとんど無ければ null */
-  | { readonly kind: 'spark'; readonly angle: number; readonly duration: number | null }
-  | { readonly kind: 'burnt'; readonly angle: number; readonly duration: number }
+  /** 点火した。`duration` は燃える時間（秒）。燃える燃料がほとんど無ければ null。`mayKnock` は、ノッキングすると、それより早く燃え切る */
+  | { readonly kind: 'spark'; readonly angle: number; readonly duration: number | null; readonly mayKnock: boolean }
+  /** 燃え終わった。`duration` は、点火か着火からの時間（秒）。ノッキングか、火花より前の自然着火で燃え切ったら null */
+  | { readonly kind: 'burnt'; readonly angle: number; readonly duration: number | null; readonly isDiesel: boolean }
+  /** 炎がまだ届いていない混合気に、自然に火が付いた。`left` は、その割合。圧力は、その瞬間と、その後の、区間の終わりまでの最高。`isOver` は、区間の中で燃え終わったか */
+  | { readonly kind: 'knock'; readonly angle: number; readonly left: number; readonly from: number; readonly highest: number; readonly isOver: boolean }
+  /** 火花が出ないうちに、混合気の全部に、自然に火が付いた。`isBeforeSpark` は、この後に、点火の角度が来るはずだったか */
+  | { readonly kind: 'early'; readonly angle: number; readonly isBeforeSpark: boolean }
+  /** 軽油を噴いた。`mass` は噴いた質量（kg）、`air` は噴いた瞬間の空気の温度（K）。`lit` は、同じ区間で火が付いたとき */
+  | { readonly kind: 'injected'; readonly angle: number; readonly mass: number; readonly air: number; readonly lit: { readonly angle: number; readonly delay: Delay } | null; readonly hasFuel: boolean }
+  /** 前の区間までに噴いた軽油に、火が付いた */
+  | { readonly kind: 'lit'; readonly angle: number; readonly injected: number; readonly delay: Delay; readonly isBackward: boolean; readonly hasFuel: boolean }
+  /** 噴いた軽油に、火が付かずに終わった */
+  | { readonly kind: 'unlit'; readonly unlit: Unlit }
   | { readonly kind: 'passed'; readonly event: Passing; readonly angle: number }
   | { readonly kind: 'pressure'; readonly from: number; readonly to: number; readonly way: Way; readonly isBurning: boolean }
   /** 区間の終わりのトルク。`gas` は全気筒の合計で、`resistance` と同じく大きさ。`net` は正転の向きが正 */
@@ -74,6 +90,10 @@ export type Topic =
   | { readonly kind: 'standing'; readonly rpm: number; readonly energy: number }
   /** 始まりに添える、2 番から後の気筒の始め方（DEF-11） */
   | { readonly kind: 'provisional' }
+  /** ノッキングの実験の始まりに添える、本物のことと、計算していないこと（GEN-04） */
+  | { readonly kind: 'knocking' }
+  /** ディーゼルの実験の始まりに添える、調速機が無いこと */
+  | { readonly kind: 'governor' }
   /** 始まりに添える、使い方 */
   | { readonly kind: 'guide' }
   /** `Run` の間の、直近の大きなできごと */

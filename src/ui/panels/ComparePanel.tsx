@@ -1,5 +1,5 @@
-import { cycleName, nameSetting, type Text, writeSetting } from '../../text';
-import { degrees, force, percent, pressure, speed, strength } from '../../text/format';
+import { cycleName, delayWords, nameSetting, type Text, writeSetting } from '../../text';
+import { degrees, force, percent, pressure, progress, speed, strength } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import { differencesBetween, type Outcome } from '../model/compare';
@@ -10,6 +10,27 @@ function zeroText({ zero, isCut, settings: { layout } }: Outcome, text: Text): s
   if (zero === null) return isCut ? t.noneKept : t.none;
   // 行程と角度は、いつも 1 番の気筒のもの（2aB-03）
   return t.at(cycleName(zero.cycle, text), layout === '1' ? null : 1, zero, degrees(zero.angle), zero.kind === 'reversed', zero.ignition === null ? null : t.ignition[zero.ignition]);
+}
+
+/** いちばん新しいノッキング（7.5）。 */
+function knockText({ knock }: Outcome, { compare: { knock: t, unknown } }: Text): string {
+  if (knock?.kind === 'knock') return t.knock(degrees(knock.angle), percent(knock.left, 1));
+  if (knock?.kind === 'early') return t.early(degrees(knock.angle));
+  return knock?.kind === 'none' ? t.none : unknown;
+}
+/** いちばん新しい着火の遅れ（7.5）。 */
+function delayText({ delay }: Outcome, { compare: { delay: t, unknown } }: Text): string {
+  if (delay === null || delay.kind === 'unknown') return unknown;
+  switch (delay.kind) {
+    case 'lit':
+      return t.lit(degrees(delay.injected), degrees(delay.angle), delayWords(delay.delay));
+    case 'exhausted':
+      return t.exhausted(progress(delay.progress));
+    case 'waiting':
+      return t.waiting(degrees(delay.injected));
+    default:
+      return t[delay.kind];
+  }
 }
 
 /** 組み替えの前と後（UI-08・UI-15、5.11・6.6）。 */
@@ -29,6 +50,9 @@ export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 
       return rowOf(name, ({ settings, controls }) => writeSetting(text, key, kind === 'end' ? { ...settings, ...controls }[key] : settings[key]));
     }),
     ...(both.some(({ isControlled }) => isControlled) ? [rowOf(t.controlled.name, ({ isControlled, isOpened }) => (isControlled ? t.controlled.yes : isOpened ? t.controlled.noKept : t.controlled.no))] : []),
+    // この実験で見たいことなので、低い窓でも見える上のほうに置く（7.5）
+    ...(both.some(({ knock }) => knock !== null) ? [rowOf(t.knock.name, (outcome) => knockText(outcome, text))] : []),
+    ...(both.some(({ delay }) => delay !== null) ? [rowOf(t.delay.name, (outcome) => delayText(outcome, text))] : []),
     rowOf(t.zero.name, (outcome) => zeroText(outcome, text)),
     rowOf(t.speed, ({ average }) => known(average.rpm, speed)),
     rowOf(t.pressure, ({ highestPressure }) => known(highestPressure, pressure)),
@@ -59,6 +83,7 @@ export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 
           ))}
         </tbody>
       </table>
+      {both.every(({ knock }) => knock === null) ? null : <p className="mt-0.5 text-muted">{`${text.story.knocking.real}${text.gap}${text.story.knocking.omitted}`}</p>}
       {before.cycle === after.cycle ? null : <p className="mt-0.5 text-changed">{t.cyclesDiffer}</p>}
     </div>
   );

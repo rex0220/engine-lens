@@ -1,12 +1,12 @@
 import type { ControlKey, EventKind, FailureReason, Stroke } from '../engine';
-import type { Cost, Gain, IgnitionMark, Milestone, Passing, Wait } from '../explain';
+import type { Cost, Gain, Ignition, IgnitionMark, Milestone, Passing, Wait } from '../explain';
 import type { Model, SampleId } from '../samples';
 import type { ShareProblem } from '../share';
 import type { SettingKey, Settings } from '../share/experiment';
 import type { LayoutId } from '../share/layout';
 import type { Figure } from '../share/look';
 import type { Quantity } from './format';
-import type { AccountWords, SectionWords, StrokeWords, Work, WorksWords } from './story';
+import type { AccountWords, DelayWords, SectionWords, StrokeWords, Work, WorksWords } from './story';
 
 // 画面の文（docs/architecture.md 5.9）。en.ts は、これと同じ形にする。
 // 数値は、書き方をそろえるため、文字にしてから渡す。
@@ -66,13 +66,13 @@ function account({ extent, isPrevious, start, end, before, after, gas, others, r
 /** 1 区間の、気筒ごとの仕事 */
 const works = ({ seat, degrees, own, others, resistance }: WorksWords): string => `この ${degrees} で、${seat.number} 番は ${did(own)}、ほかの気筒は ${did(others)}、摩擦と負荷に ${joined(resistance, '使いました', 'を')}。`;
 
-function section({ place, start, end, isBackward, isBurning, ending, stroke }: SectionWords): string {
+function section({ place, start, end, isBackward, isBurning, isWaiting, ending, stroke }: SectionWords): string {
   const name = `${place}${STROKES[stroke]}行程`;
   const range = `（${start} → ${end}）`;
   if (ending === 'stopped') return `${name}${isBackward ? 'の角度' : ''}で停止${range}`;
   if (ending === 'reversed') return `${name}${isBackward ? 'の角度で、正転に戻る' : 'で逆転'}${range}`;
-  if (isBackward) return `${name}の角度を、${isBurning ? '燃えながら' : ''}逆向きに${range}`;
-  return `${name}${isBurning ? '・燃焼中' : ''}${range}`;
+  if (isBackward) return `${name}の角度を、${isBurning ? '燃えながら' : isWaiting ? '火を待ちながら' : ''}逆向きに${range}`;
+  return `${name}${isBurning ? '・燃焼中' : isWaiting ? '・着火待ち' : ''}${range}`;
 }
 
 export const ja = {
@@ -137,8 +137,14 @@ export const ja = {
     speed: '速さ',
     speedNote: (slowness: number) => `実際の 1/${slowness} の速さ`,
     before: '直前へ',
-    landmarks: { stopped: '止まった', reversed: '逆転', spark: '点火' },
-    beforeNotes: { stopped: '止まった区間の直前へ戻ります。', reversed: '逆転した区間の直前へ戻ります。', spark: '点火した区間の直前へ戻ります。' },
+    landmarks: { stopped: '止まった', reversed: '逆転', spark: '点火', knock: 'ノッキング', ignition: '自然着火' },
+    beforeNotes: {
+      stopped: '止まった区間の直前へ戻ります。',
+      reversed: '逆転した区間の直前へ戻ります。',
+      spark: '点火した区間の直前へ戻ります。',
+      knock: 'ノッキングした区間の直前へ戻ります。火花より前の自然着火も探します。',
+      ignition: '自然に火が付いた区間の直前へ戻ります。',
+    },
     /** 2 気筒以上のときの、点火の直前へ戻る説明 */
     beforeSpark: (n: number) => `${n} 番が点火した区間の直前へ戻ります。`,
     history: '履歴',
@@ -183,7 +189,14 @@ export const ja = {
       before: '点火の前です。',
       missed: (angle: string) => `この圧縮では、点火していません。いまの点火の角度（${angle}）は、もう通り過ぎています。`,
       after: (angle: string | null, highest: string) => `${angle === null ? '' : `${angle} での`}点火の後です。圧力は ${highest} まで上がりました。`,
-    },
+      'injection-off': '噴射は切ってあります。',
+      'injection-none': '噴く量が 0% なので、噴射していません。',
+      'injection-before': '噴射の前です。',
+      'injection-missed': (angle: string) => `この圧縮では、噴射していません。いまの噴射の角度（${angle}）は、もう通り過ぎています。`,
+      waiting: (angle: string) => `${angle} での噴射の後で、着火の前です。`,
+      unlit: '噴いた軽油に、火は付いていません。',
+      lit: (angle: string | null, highest: string) => `${angle === null ? '' : `${angle} での`}着火の後です。圧力は ${highest} まで上がりました。`,
+    } satisfies Record<Ignition, string | ((angle: string, highest: string) => string)>,
     worst: (words: StrokeWords, ago: string, among: string, before: string, lost: string | null) =>
       `直近の ${among} つの行程で、いちばん勢いを失ったのは、${ago} つ前の${strokeName(words)}です。${lost === null ? joined(before, 'を、すべて') : `${joined(before, 'のうち')}、${joined(lost, 'を')}`}失いました。`,
     changed: {
@@ -193,8 +206,31 @@ export const ja = {
       one: (name: string, from: string | null, to: string) => `${name}を${from === null ? '' : `${spaced(from)}から`}${spaced(to)}に`,
       all: (changes: readonly string[]) => `${changes.join('、')}変えました。時間は進んでいません。`,
     },
-    spark: (angle: string, duration: string | null) => (duration === null ? `${angle} で点火しましたが、燃える燃料がほとんどありません。` : `${angle} で点火しました。${duration} かけて燃えます。`),
-    burnt: (angle: string, duration: string) => `${angle} で燃え終わりました。点火から ${duration} です。`,
+    /** `mayKnock` は、ノッキングを計算する実験。起きれば、それより早く燃え切る */
+    spark: (angle: string, duration: string | null, mayKnock: boolean) =>
+      duration === null ? `${angle} で点火しましたが、燃える燃料がほとんどありません。` : `${angle} で点火しました。${mayKnock ? 'ノッキングしなければ、' : ''}${duration} かけて燃えます。`,
+    /** ノッキングした分が燃え終わったなら、`duration` は null */
+    burnt: (angle: string, duration: string | null, isDiesel: boolean) => `${angle} で燃え終わりました。${duration === null ? '' : `${isDiesel ? '火が付いて' : '点火'}から ${duration} です。`}`,
+    knock: {
+      lit: (angle: string, left: string) => `${angle} で、炎がまだ届いていない ${left} に、自然に火が付きました（ノッキング）。`,
+      jumped: (from: string, to: string) => `圧力は ${from} から ${to} に跳ね上がりました。`,
+      level: '膨張で下がるほうが速く、圧力は上がりませんでした。',
+      rising: (from: string, to: string) => `圧力は ${from} から、この区間の終わりまでに ${to} に上がりました。残りは、まだ燃えています。`,
+      burning: '残りは、まだ燃えています。',
+    },
+    early: (angle: string, isBeforeSpark: boolean) => `${isBeforeSpark ? '点火の前に' : '火花が無いのに'}、${angle} で、混合気の全部に、自然に火が付きました。`,
+    /** `lit` は、同じ区間で火が付いたとき */
+    injected: (angle: string, mass: string, air: string, lit: (DelayWords & { readonly at: string }) | null) =>
+      lit === null
+        ? `${angle} で、軽油を ${mass} 噴きました。空気は ${air} です。まだ燃えていません。`
+        : `${angle} で、軽油を ${mass} 噴き、${lit.angle === null ? '' : `${lit.angle} 先の `}${lit.at} で火が付きました。${lit.time} かかりました。噴いた瞬間の空気は ${air} でした。`,
+    lit: (angle: string, injected: string, delay: DelayWords, isBackward: boolean) =>
+      `${angle} で、${isBackward ? '逆向きに回りながら、' : ''}火が付きました。${delay.angle === null ? `噴いたのは ${injected} で` : `噴いた ${injected} から ${delay.angle} 先で`}、${delay.time} かかりました。`,
+    faint: '燃える燃料は、ほとんどありません。',
+    unlit: {
+      exhausted: (progress: string) => `噴いた軽油に、火は付きませんでした。着火の進みは ${progress} までで、燃えずに排気されます。`,
+      turned: '逆転して、圧縮の始まる 180° まで戻ったので、火を待つのをやめました。噴いた軽油は、燃えずに残っています。',
+    },
     passed: {
       'top-dead-center': (angle: string) => `${angle} で上死点に着きました。`,
       'bottom-dead-center': (angle: string) => `${angle} で下死点に着きました。`,
@@ -240,9 +276,17 @@ export const ja = {
     },
     standing: (speed: string, energy: string) => `回転数は ${speed}、勢い（運動エネルギー）は ${joined(energy, 'です')}。`,
     provisional: '2 番から後の気筒は、仮の状態から始めています。落ち着くまで、何十サイクルもかかります。',
+    /** ノッキングを、得なことのように見せないための 2 文（GEN-04）。「前と後」の欄にも書く */
+    knocking: { real: '本物では、ノッキングが続くと、エンジンを傷めるおそれがあります。', omitted: 'この教材では、圧力の波も、音も、傷みも計算していません。' },
+    governor: '本物のディーゼルは、調速機が噴く量を加減して回転を保ちます。この教材には無いので、負荷をかけると回転が下がります。',
     guide: '「Step ▶」を押すと、クランクが 15° 進みます。',
     latest: {
       spark: (place: string, angle: string) => `直近の点火は、${place} ${angle} です。`,
+      injection: (place: string, angle: string) => `直近の噴射は、${place} ${angle} です。`,
+      ignition: (place: string, angle: string) => `直近の着火は、${place} ${angle} です。`,
+      early: (place: string, angle: string) => `直近の自然着火は、${place} ${angle} です。`,
+      knock: (place: string, angle: string) => `直近のノッキングは、${place} ${angle} です。`,
+      unlit: (place: string, angle: string) => `${place} ${angle} で噴いた軽油には、火が付きませんでした。`,
       reversed: (place: string, angle: string) => `直近の逆転は、${place} ${angle} です。`,
       stopped: (place: string, angle: string) => `直近に止まったのは、${place} ${angle} です。`,
     } satisfies Record<Milestone, (place: string, angle: string) => string>,
@@ -399,6 +443,26 @@ export const ja = {
       gasMass: (n: number) => `${n} 番のガスの質量`,
       fuelMass: (n: number) => `${n} 番の燃料の質量`,
     },
+    /** 自然着火の組（7.5） */
+    ignition: {
+      title: '自然着火',
+      progress: '着火の進み',
+      progressNote: '100% になると、自然に火が付きます。',
+      delay: 'いまの着火の遅れ',
+      delayNote: 'いまの圧力と温度が続くとしたときに、火が付くまでの時間',
+      /** 遅れが長すぎて、数で書く意味が無いとき */
+      long: '1 s 以上',
+      endGas: '燃えていない混合気',
+      endGasNote: '炎がまだ届いていない混合気の温度。炎が広がっている間だけ出ます。',
+      knock: 'ノッキングの強さ',
+      knockNote: '直近の 720° で、いちばん新しいノッキングのときに、燃えずに残っていた割合',
+      injected: '噴いた軽油',
+      injectedNote: '直近の 720° で、いちばん新しい噴射の、実際の量',
+      /** いまは、その値が無い */
+      nothing: '—',
+      /** ノッキングを計算しない、ガソリンの実験（SHR-05） */
+      omitted: 'この実験では、ノッキングを計算していません。',
+    },
   },
   rebuild: {
     apply: 'この値で、始めからやり直す',
@@ -419,7 +483,30 @@ export const ja = {
       /** `n` は、2 気筒以上のときの、行程と角度を読んだ気筒の番号。1 気筒なら null */
       at: (cycle: string, n: number | null, words: StrokeWords, angle: string, isReversed: boolean, ignition: string | null) =>
         `${cycle}${n === null ? 'の' : `、${n} 番の`}${strokeName(words)}の ${angle} で${isReversed ? '逆転' : '停止'}${ignition === null ? '' : `（${ignition}）`}`,
-      ignition: { off: '点火は切ってある', before: '点火の前', missed: '点火の角度を過ぎていて、点火せず', after: '点火の後' },
+      ignition: {
+        off: '点火は切ってある',
+        before: '点火の前',
+        missed: '点火の角度を過ぎていて、点火せず',
+        after: '点火の後',
+        'injection-off': '噴射は切ってある',
+        'injection-none': '噴く量が 0%',
+        'injection-before': '噴射の前',
+        'injection-missed': '噴射の角度を過ぎていて、噴射せず',
+        waiting: '噴射の後で、着火の前',
+        unlit: '火は付かず',
+        lit: '着火の後',
+      } satisfies Record<Ignition, string>,
+    },
+    /** 直近の 720° の、いちばん新しいノッキング（7.5） */
+    knock: { name: 'ノッキング', knock: (angle: string, left: string) => `${angle} で起きた（残り ${left}）`, early: (angle: string) => `${angle} で自然着火`, none: '起きていない' },
+    /** 直近の 720° の、いちばん新しい着火の遅れ */
+    delay: {
+      name: '着火の遅れ',
+      lit: (injected: string, angle: string, delay: DelayWords) => `${injected} → ${angle}（${delay.angle === null ? '' : `${delay.angle}・`}${delay.time}）`,
+      exhausted: (progress: string) => `付いていない（進み ${progress}）`,
+      turned: '付く前に逆転した',
+      waiting: (injected: string) => `着火待ち（${injected} で噴射）`,
+      none: '噴射していない',
     },
     speed: '平均の回転数',
     pressure: '最高圧力',

@@ -1,9 +1,10 @@
-import { type ChamberState, inspect } from '../../engine';
-import { accountsOf } from '../../explain';
+import { type ChamberState, CYCLE, inspect, isDiesel } from '../../engine';
+import { accountsOf, eventOf, knockingIn } from '../../explain';
 import type { Text } from '../../text';
-import { degrees, fixed, mass, signed, time, torque, volume } from '../../text/format';
+import { degrees, fixed, ignitionDelay, mass, percent, progress, signed, temperature, time, torque, volume } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
+import { averageOf, lastCycleOf, type Section } from '../model/recent';
 import { type Tab, TABS } from '../../share/look';
 import { Segments } from './Button';
 import { ComparePanel } from './ComparePanel';
@@ -20,15 +21,20 @@ interface Seen extends Pick<PlayerHandle, 'player' | 'recent'> {
   readonly text: Text;
 }
 
+/** 見せ終えた区間。見せている途中の区間は、見せ終えてから入れる */
+function finishedOf({ player: { shown }, recent, cylinder }: Pick<Seen, 'player' | 'recent' | 'cylinder'>): readonly Section[] {
+  const { near, far } = recent.at(shown.position, cylinder);
+  const sections = [...far, ...near];
+  return shown.elapsed === null ? sections : sections.slice(0, -1);
+}
+
 /** 行程ごとの収支（5.10・6.6）。古い順で、いちばん下がいまの行程。行程は、選んだ気筒のもの。 */
-function Accounts({ player: { engine, shown }, recent, cylinder, text }: Seen) {
+function Accounts({ text, ...seen }: Seen) {
+  const { player: { engine }, cylinder } = seen;
   const t = text.values;
   const isMulti = engine.chambers.length > 1;
   const columns = isMulti ? t.columnsOf : t.columns;
-  const { near, far } = recent.at(shown.position, cylinder);
-  const sections = [...far, ...near];
-  // 見せている途中の区間は、見せ終えてから足す
-  const accounts = accountsOf(engine, shown.elapsed === null ? sections : sections.slice(0, -1), cylinder).slice(-STROKES);
+  const accounts = accountsOf(engine, finishedOf(seen), cylinder).slice(-STROKES);
   return (
     <table className={`account w-full ${isMulti ? 'crowded' : ''}`}>
       <thead>
@@ -64,13 +70,26 @@ function Accounts({ player: { engine, shown }, recent, cylinder, text }: Seen) {
   );
 }
 
+/** 名前と値の 1 行。`note` は、重ねると出る説明 */
+type Row = readonly [name: string, value: string, note?: string];
+const Rows = ({ rows }: { readonly rows: readonly Row[] }) => (
+  <dl className="readings mt-1">
+    {rows.map(([name, value, note]) => (
+      <div key={name} title={note} className="flex justify-between gap-2 border-b border-raised">
+        <dt className="text-muted">{name}</dt>
+        <dd className="font-mono whitespace-nowrap tabular-nums">{value}</dd>
+      </div>
+    ))}
+  </dl>
+);
+
 /** 図と同じ瞬間の、計測に無い値。容積と質量は、選んだ気筒のもの。 */
 function Readings({ player: { engine, shown: { state } }, cylinder, text: { values: t } }: Seen) {
   const { torque: turning, volume: room } = inspect(engine, state, cylinder);
   const { mass: gas, fuel } = state.chambers[cylinder] as ChamberState;
   const isMulti = engine.chambers.length > 1;
   const nameOf = (key: 'volume' | 'gasMass' | 'fuelMass'): string => (isMulti ? t.of[key](cylinder + 1) : t[key]);
-  const rows: readonly (readonly [name: string, value: string, note?: string])[] = [
+  const rows: readonly Row[] = [
     [isMulti ? t.totalGasTorque : t.gasTorque, torque(turning.gas)],
     ...(isMulti ? [[t.of.gasTorque(cylinder + 1), torque(turning.cylinderGas)] as const] : []),
     [t.resistance, torque(turning.resistance)],
@@ -81,15 +100,38 @@ function Readings({ player: { engine, shown: { state } }, cylinder, text: { valu
     [nameOf('fuelMass'), mass(fuel)],
     [t.time, time(state.time), t.timeNote],
   ];
+  return <Rows rows={rows} />;
+}
+
+/** 着火の遅れが、これより長ければ、数で書かない（秒）。冷えたガスでは、何時間にもなる */
+const LONG = 0.99995;
+
+/** 自然着火の組（7.5）。計算する実験だけに出す。 */
+function Ignition({ text, ...seen }: Seen) {
+  const { player: { engine, shown: { state } }, cylinder } = seen;
+  const { values: { ignition: t }, compare: { unknown, knock: { none } } } = text;
+  const { autoignition } = inspect(engine, state, cylinder);
+  if (autoignition === null) return null;
+  const { delay, endGas } = autoignition;
+  const near = lastCycleOf(finishedOf(seen));
+  const knock = (): string => {
+    const found = knockingIn(near, averageOf(near).degrees >= CYCLE, cylinder);
+    if (found.kind === 'knock') return percent(found.left, 1);
+    return { early: t.title, none, unknown }[found.kind];
+  };
+  const injected = near.flatMap(({ events }) => eventOf(events, 'injection', cylinder) ?? []).at(-1);
+  const rows: readonly Row[] = [
+    [t.progress, progress(autoignition.progress), t.progressNote],
+    [t.delay, delay === null ? t.nothing : delay >= LONG ? t.long : ignitionDelay(delay), t.delayNote],
+    ...(isDiesel(engine)
+      ? [[t.injected, injected === undefined ? t.nothing : mass(injected.injected), t.injectedNote] as const]
+      : [[t.endGas, endGas === null ? t.nothing : temperature(endGas), t.endGasNote] as const, [t.knock, knock(), t.knockNote] as const]),
+  ];
   return (
-    <dl className="readings mt-1">
-      {rows.map(([name, value, note]) => (
-        <div key={name} title={note} className="flex justify-between gap-2 border-b border-raised">
-          <dt className="text-muted">{name}</dt>
-          <dd className="font-mono whitespace-nowrap tabular-nums">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <section aria-label={t.title} className="mt-1">
+      <h3 className="font-semibold text-muted">{t.title}</h3>
+      <Rows rows={rows} />
+    </section>
   );
 }
 
@@ -106,6 +148,8 @@ interface ValuesPanelProps {
 /** 値の欄（5.10・6.6）。 */
 export function ValuesPanel({ handle, experiment, tab, cylinder, onTab, text }: ValuesPanelProps) {
   const { title, names } = text.tabs;
+  /** 自然着火を計算する実験か。計算しないガソリンの実験では、そのことを終わりに 1 行で書く（SHR-05） */
+  const hasIgnition = handle.player.engine.ignitionDelay !== null;
   const draw = () => {
     if (tab === 'rebuild') return <RebuildPanel {...handle} {...experiment} text={text} />;
     if (tab === 'compare') return <ComparePanel {...handle} {...experiment} text={text} />;
@@ -113,7 +157,9 @@ export function ValuesPanel({ handle, experiment, tab, cylinder, onTab, text }: 
     return (
       <div className="text-xs">
         <Accounts {...handle} cylinder={cylinder} text={text} />
+        {hasIgnition ? <Ignition {...handle} cylinder={cylinder} text={text} /> : null}
         <Readings {...handle} cylinder={cylinder} text={text} />
+        {hasIgnition ? null : <p className="mt-1 text-muted">{text.values.ignition.omitted}</p>}
       </div>
     );
   };

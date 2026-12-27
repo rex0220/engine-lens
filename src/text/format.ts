@@ -58,3 +58,5 @@ export const force = (newtons: number): string => (newtons < 9999.5 ? `${fixed(n
 export const signedForce = (newtons: number): string => `${/[1-9]/.test(force(Math.abs(newtons))) ? (newtons > 0 ? '+' : '-') : ''}${force(Math.abs(newtons))}`;
 /** 割合を % で書く */
 export const percent = (share: number, n: number): string => `${fixed(share * 100, n)}%`;
+/** 着火の進み。小数は切り捨てる。火が付いていないのに「100%」とは書かない（7.6） */
+export const progress = (share: number): string => `${fixed(Math.floor(share * 100), 0)}%`;

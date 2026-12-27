@@ -7,7 +7,7 @@ import { sampleEngine } from '../src/share/experiment';
 import { tellStory, TEXTS } from '../src/text';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent, type Recent } from '../src/ui/model/recent';
-import { changed, engineOf, move, SINGLES, withState } from './helpers';
+import { changed, engineOf, move, SINGLES, toldEvents, withState } from './helpers';
 
 const steps = (player: Player, count: number): Player => {
   for (let i = 0; i < count; i += 1) player.step();
@@ -310,7 +310,7 @@ describe('見出し（UI-04、1B-11）', () => {
     const tellBackward = (cycle: number): string => {
       const from = withState(started('idle-1').record.state, { cycle, angle: 600, omega: -100 });
       const { next, events, balance } = move(engine, from);
-      const section: Passage = { from, next, events, balance, highestPressure: 1e5, burn: null };
+      const section: Passage = { from, next, events, balance, highestPressure: 1e5, burn: null, surge: null, air: null };
       const story = explain(engine, { record: { position: 1, cause: { type: 'section' }, state: next, events }, before: null, sections: [section], halt: null }, 0);
       return tellStory(story, TEXTS.ja).headline;
     };
@@ -338,7 +338,7 @@ describe('話題の選び方（UI-04）', () => {
     const story = storyOf(player);
     expect(kinds(story)).toEqual(['spark', 'pressure', 'energy']);
     const { burn } = player.record.state.chambers[0];
-    expect(topic(story, 'spark')).toEqual({ kind: 'spark', angle: 350, duration: burn!.duration });
+    expect(topic(story, 'spark')).toEqual({ kind: 'spark', angle: 350, duration: burn!.duration, mayKnock: false });
     expect(story.events).toEqual([{ kind: 'top-dead-center', angle: 360, cylinder: null }]);
     expect(story.headline).toMatchObject({ isBurning: true });
     steps(player, 2);
@@ -483,13 +483,7 @@ describe('話題の選び方（UI-04）', () => {
       const story = storyOf(player);
       expect(story.topics.length).toBeGreaterThan(0);
       expect(story.topics.length).toBeLessThanOrEqual(3);
-      const told = story.topics.flatMap((each): readonly string[] => {
-        if (each.kind === 'passed') return [each.event];
-        if (each.kind === 'spark') return ['spark'];
-        return each.kind === 'burnt' ? ['burn-end'] : [];
-      });
-      const ending = story.headline.kind === 'section' && story.headline.ending !== null ? [story.headline.ending] : [];
-      expect([...told, ...ending, ...story.events.map(({ kind }) => kind)].sort()).toEqual(player.record.events.map(({ kind }) => kind).sort());
+      expect([...toldEvents(story), ...story.events.map(({ kind }) => kind)].sort()).toEqual(player.record.events.map(({ kind }) => kind).sort());
     }
   });
 });
@@ -536,7 +530,7 @@ describe('`Run` の間の解説（UI-04）', () => {
     const backTo = (angle: number): Story => {
       const from = withState(started('idle-1').record.state, { cycle: 1, angle: angle + 15, omega: -100 });
       const { next, events, balance } = move(engine, from);
-      return explainRun(engine, [{ from, next, events, balance, highestPressure: 1e5, burn: null }], 0)!;
+      return explainRun(engine, [{ from, next, events, balance, highestPressure: 1e5, burn: null, surge: null, air: null }], 0)!;
     };
     expect(backTo(180).headline).toMatchObject({ cycle: 1, stroke: 'intake', isBackward: true });
     expect(backTo(0).headline).toMatchObject({ cycle: 0, stroke: 'exhaust', isBackward: true });

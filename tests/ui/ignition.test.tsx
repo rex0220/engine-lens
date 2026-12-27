@@ -240,6 +240,14 @@ describe('断面図（UI-17）', () => {
       unmount();
     }
   });
+
+  it('正転に戻って、噴いた所より手前で付いたときも、時間だけを書く', () => {
+    const engine = sampleEngine('diesel-idle-1');
+    const state = withState(initialState(engine), { angle: 345, omega: 50 }, { fired: true, burn: { age: 0.0001, duration: 0.005 }, autoignition: { progress: 1, reference: null, injected: null } });
+    const events = [{ kind: 'ignition', angle: 339.8, cylinder: 0, waited: { angle: 350, age: 0.042 } }] as const;
+    const { container } = render(<Cutaway engine={engine} shown={{ position: 1, state, events, elapsed: null }} cylinder={0} size={{ width: 460, height: 420 }} isSmall={false} strongest={0} text={TEXTS.ja} />);
+    expect([...container.querySelectorAll('[data-part="news"]')].map(({ textContent }) => textContent)).toEqual(['着火まで', '42.0 ms']);
+  });
 });
 
 describe('狭い欄の断面図（UI-01・UI-17）', () => {

@@ -1,10 +1,11 @@
 import type { ChamberState, Engine, EngineEvent, State } from '../engine';
 import { angleIn } from './cylinder';
+import { endsOf } from './strokes';
 
 // 噴射・自然着火・ノッキングを、状態とできごとから読む（docs/architecture.md 7.5、UI-17）。
 
 type EventOf<K extends EngineEvent['kind']> = Extract<EngineEvent, { readonly kind: K }>;
-const eventOf = <K extends EngineEvent['kind']>(events: readonly EngineEvent[], kind: K, cylinder: number): EventOf<K> | null =>
+export const eventOf = <K extends EngineEvent['kind']>(events: readonly EngineEvent[], kind: K, cylinder: number): EventOf<K> | null =>
   events.find((event): event is EventOf<K> => event.kind === kind && event.cylinder === cylinder) ?? null;
 
 /** 自然着火の、いまのようす。waiting は、噴いた軽油が火を待っている。lit は、自然に火が付いた後（次に 180° を通るまで）。どちらでもないか、計算しない実験なら null */
@@ -45,6 +46,67 @@ export function delayOf(engine: Engine, state: State, { angle, waited }: EventOf
   const moved = angleIn(engine, state, cylinder) - angle;
   const isBackward = moved < 0 || (moved === 0 && state.omega < 0);
   return { angle: isBackward ? null : angle - waited.angle, age: waited.age };
+}
+
+/** 1 区間の、両端の状態と、起きたこと。 */
+export interface Between {
+  readonly from: State;
+  readonly next: State;
+  readonly events: readonly EngineEvent[];
+}
+/** 噴いた軽油に、火が付かないまま、待つのが終わった。 */
+export interface Unlit {
+  /** exhausted は、付かないまま排気弁が開いた。turned は、付く前に逆転して、圧縮の始まりまで戻った */
+  readonly why: 'exhausted' | 'turned';
+  /** 噴いた角度（度） */
+  readonly injected: number;
+  /** 着火の進み。turned では、もう 0 に戻っている */
+  readonly progress: number;
+}
+/**
+ * この区間で、火を待つのが、付かずに終わったか。できごとは無いので、両端の状態から決める（7.3）。
+ * 噴いてから、排気弁が開くか 180° に戻るまでは、必ず 60° 以上ある（噴くのは 300〜380°、排気弁が開くのは 440° から）ので、噴いた区間のうちには終わらない
+ */
+export function unlitIn(engine: Engine, { from, next, events }: Between, cylinder: number): Unlit | null {
+  const [before, after] = [from, next].map(({ chambers }) => chambers[cylinder] as ChamberState) as [ChamberState, ChamberState];
+  const injected = before.autoignition?.injected?.angle;
+  if (injected === undefined || after.autoignition === null || after.autoignition.injected !== null || eventOf(events, 'ignition', cylinder) !== null) return null;
+  const [start, end] = endsOf(engine, { from, next }, cylinder);
+  return { why: end < start ? 'turned' : 'exhausted', injected, progress: after.autoignition.progress };
+}
+
+/** 続いた区間の中の、いちばん新しいノッキング（7.5）。early は、火花より前の自然着火。unknown は、記録が足りず、起きていないとは言えない */
+export type Knocking =
+  | { readonly kind: 'knock'; readonly angle: number; readonly left: number }
+  | { readonly kind: 'early'; readonly angle: number }
+  | { readonly kind: 'none' | 'unknown' };
+/** `isWhole` は、区間が 720° ぶん揃っているか */
+export function knockingIn(sections: readonly Between[], isWhole: boolean, cylinder: number): Knocking {
+  const found = sections.flatMap(({ events }) => events.filter((event) => event.cylinder === cylinder)).flatMap((event): readonly Knocking[] => {
+    if (event.kind === 'knock') return [{ kind: 'knock', angle: event.angle, left: event.left }];
+    return event.kind === 'ignition' ? [{ kind: 'early', angle: event.angle }] : [];
+  });
+  return found.at(-1) ?? { kind: isWhole ? 'none' : 'unknown' };
+}
+
+/** 続いた区間の中の、いちばん新しい着火の遅れ（7.5）。 */
+export type Lag =
+  | { readonly kind: 'lit'; readonly injected: number; readonly angle: number; readonly delay: Delay }
+  | { readonly kind: 'exhausted'; readonly progress: number }
+  | { readonly kind: 'turned' }
+  | { readonly kind: 'waiting'; readonly injected: number }
+  | { readonly kind: 'none' | 'unknown' };
+export function lagIn(engine: Engine, sections: readonly Between[], isWhole: boolean, cylinder: number): Lag {
+  const ends = sections.flatMap((section): readonly Lag[] => {
+    const lit = eventOf(section.events, 'ignition', cylinder);
+    const delay = lit && delayOf(engine, section.next, lit, cylinder);
+    if (lit?.waited && delay) return [{ kind: 'lit', injected: lit.waited.angle, angle: lit.angle, delay }];
+    const unlit = unlitIn(engine, section, cylinder);
+    if (unlit === null) return [];
+    return [unlit.why === 'turned' ? { kind: 'turned' } : { kind: 'exhausted', progress: unlit.progress }];
+  });
+  const waiting = (sections.at(-1)?.next.chambers[cylinder] as ChamberState | undefined)?.autoignition?.injected;
+  return ends.at(-1) ?? (waiting ? { kind: 'waiting', injected: waiting.angle } : { kind: isWhole ? 'none' : 'unknown' });
 }
 
 /** 波形の上に印を付ける、自然着火とノッキング。early は、ガソリンの、火花より前の自然着火 */

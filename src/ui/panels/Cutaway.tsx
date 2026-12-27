@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { type ChamberState, type Engine, inspect, isDiesel, shake, type State, type Stroke } from '../../engine';
 import { delayOf, happenedIn, phaseOf } from '../../explain';
-import type { Text } from '../../text';
+import { delayWords, type Text } from '../../text';
 import { degrees, force, ignitionDelay } from '../../text/format';
 import type { Size } from '../hooks/use-size';
 import { type Body, bodyOf, type Pose, poseOf, polar, type Vector } from '../model/cutaway';
@@ -161,7 +161,7 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, tex
   const color = isWaiting ? 'var(--color-waiting)' : burning ? 'var(--color-burning)' : GAS[stroke];
   const { spark, injection, ignition, knock } = happenedIn(shown, cylinder);
   const delay = ignition === null ? null : delayOf(engine, state, ignition, cylinder);
-  const [turned, time] = [delay === null || delay.angle === null ? null : degrees(delay.angle), delay === null ? '' : ignitionDelay(delay.age)];
+  const { angle: turned, time } = delay === null ? { angle: null, time: '' } : delayWords(delay);
   const waited = t.delay.text(turned, time);
   const newsWith = (waitedLines: readonly string[]): readonly string[] => [...(delay === null ? [] : [t.delay.title, ...waitedLines]), ...(knock === null ? [] : [t.knock])];
   const gas = gasName(engine, state, text, cylinder);

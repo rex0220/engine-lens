@@ -112,8 +112,8 @@ export interface GasRates extends Gas {
   readonly wallHeat: number;
 }
 
-/** 燃料がこれより薄ければ、燃えるものが無いとみなす。いちばん濃いときに対する割合 */
-const THINNEST = 0.01;
+/** 燃料がこれより薄ければ、燃えるものが無いとみなす。いちばん濃いときに対する割合。軽油をちょうど 1% 噴いたときに、丸めで行き来しないよう、わずかに下げてある */
+const THINNEST = 0.01 * (1 - 1e-9);
 /** 燃えるだけの燃料があるか */
 export const hasFuel = ({ limit }: FuelProperties, { fuel, mass }: Pick<Gas, 'fuel' | 'mass'>): boolean => fuel >= THINNEST * limit * mass;
 

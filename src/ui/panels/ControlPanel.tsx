@@ -3,7 +3,7 @@ import { isDiesel, isIgnitionOn } from '../../engine';
 import type { Text } from '../../text';
 import { degrees, fixed, load, percent } from '../../text/format';
 import type { PlayerHandle } from '../hooks/use-player';
-import { LANDMARKS } from '../model/landmarks';
+import { landmarksOf } from '../model/landmarks';
 import { SKIPS, SLOWNESSES } from '../model/player';
 import { Button, Segments } from './Button';
 import { KnobSlider } from './KnobSlider';
@@ -24,6 +24,7 @@ export function ControlPanel({ player, act, cylinder, runButton, text }: Control
   const t = text.controls;
   const { motion, record, oldest, latest } = player;
   const isOn = isIgnitionOn(record.state.controls);
+  const landmarks = landmarksOf(player.engine);
   const hasInjection = isDiesel(player.engine);
   /** まとめて進めている間は、「止める」と Reset のほかを押せない（5.5） */
   const isLocked = motion === 'skip';
@@ -73,7 +74,8 @@ export function ControlPanel({ player, act, cylinder, runButton, text }: Control
           <span aria-hidden="true">{t.before}</span>
           <Segments
             label={t.before}
-            choices={LANDMARKS.map((key) => ({ key, label: t.landmarks[key], note: key === 'spark' && player.engine.chambers.length > 1 ? t.beforeSpark(cylinder + 1) : t.beforeNotes[key], disabled: isLocked || !player.hasBefore(key, cylinder) }))}
+            isDense={landmarks.length > 3}
+            choices={landmarks.map((key) => ({ key, label: t.landmarks[key], note: key === 'spark' && player.engine.chambers.length > 1 ? t.beforeSpark(cylinder + 1) : t.beforeNotes[key], disabled: isLocked || !player.hasBefore(key, cylinder) }))}
             onChoose={(kind) => act((p) => p.goBefore(kind, cylinder))}
           />
         </div>

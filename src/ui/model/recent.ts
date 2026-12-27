@@ -1,5 +1,5 @@
 import { type ChamberState, CYCLE, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeBetween, trace, type Trace } from '../../engine';
-import { angleIn, cylinderCycle, type IgnitionPhase, type Passage, phaseOf } from '../../explain';
+import { angleIn, cylinderCycle, eventOf, type IgnitionPhase, type Passage, phaseOf } from '../../explain';
 import type { Player } from './player';
 import { travelled } from './reel';
 
@@ -72,6 +72,13 @@ function burnIn(engine: Engine, { points }: Trace, cylinder: number): Passage['b
   return null;
 }
 
+/** 軽油を噴いた瞬間の、空気の温度。噴いた所の点は、間引かれずに必ずある（5.3）。 */
+function airIn(engine: Engine, { points, events }: Trace, cylinder: number): Passage['air'] {
+  if (eventOf(events, 'injection', cylinder) === null) return null;
+  const point = points.find(({ state }) => state.chambers[cylinder]?.autoignition?.injected?.age === 0);
+  return point === undefined ? null : inspect(engine, point.state, cylinder).temperature;
+}
+
 /** 計算し直した 1 区間 */
 interface Traced {
   readonly position: number;
@@ -100,6 +107,8 @@ function readSection(engine: Engine, { position, from, result }: Traced, cylinde
     events,
     highestPressure: highestPressures[cylinder] as number,
     burn: burnIn(engine, result, cylinder),
+    surge: result.surges[cylinder] ?? null,
+    air: airIn(engine, result, cylinder),
     cycle,
     stroke: strokeBetween(first?.angle ?? 0, last?.angle ?? 0),
     samples,

@@ -2,6 +2,7 @@ import { type ChamberState, type Controls, createSession, type Engine, type Halt
 import * as motion from '../src/engine/motion';
 import { advance, type Balance, type EngineEvent, type StepLimits } from '../src/engine/section';
 import { freezeState } from '../src/engine/state';
+import type { Story } from '../src/explain';
 import { MODELS, SAMPLE_IDS, type SampleId, SAMPLES } from '../src/samples';
 import { divide, LAYOUT_IDS, type LayoutId, LAYOUTS } from '../src/share/layout';
 
@@ -196,6 +197,29 @@ export function integrate(rate: RateOf, from: Moment, duration: number, steps: n
   let now = from;
   for (let i = 0; i < steps; i += 1) now = rungeKutta((moment, after) => rate(moment, i * h + after), now, h);
   return now;
+}
+
+/** 解説の見出しか話題に書いた、見ている気筒のできごとの種類。できごとの行と合わせて、必ず 1 回ずつ出る */
+export function toldEvents({ headline, topics }: Story): readonly string[] {
+  const ending = headline.kind === 'section' && headline.ending !== null ? [headline.ending] : [];
+  return topics.reduce<readonly string[]>((told, topic) => {
+    switch (topic.kind) {
+      case 'passed':
+        return [...told, topic.event];
+      case 'spark':
+      case 'knock':
+        return [...told, topic.kind];
+      case 'injected':
+        return [...told, 'injection', ...(topic.lit === null ? [] : ['ignition'])];
+      case 'early':
+      case 'lit':
+        return [...told, 'ignition'];
+      case 'burnt':
+        return [...told, 'burn-end'];
+      default:
+        return told;
+    }
+  }, ending);
 }
 
 /** 値の中まで凍結してあるか。関数は中を見ない。 */

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createSession, type HistoryRecord, inspect, type State, trace } from '../src/engine';
+import { createSession, type Engine, type HistoryRecord, inspect, type State, trace } from '../src/engine';
 import { type SampleId } from '../src/samples';
 import { build, sampleEngine, settingsOf } from '../src/share/experiment';
-import { LANDMARKS } from '../src/ui/model/landmarks';
+import { type Landmark, landmarksOf } from '../src/ui/model/landmarks';
 import { createPlayer, KEY_SECONDS, type Player, type PlayerOptions, SLOWNESSES } from '../src/ui/model/player';
 import { stateAt, totalAngle } from '../src/ui/model/reel';
-import { randomNumbers } from './helpers';
+import { coldDiesel, diesel, engineOf, knocking, randomNumbers, SAMPLE_IDS } from './helpers';
 
 const FRAME = 1 / 60;
 const always = (): boolean => true;
@@ -763,7 +763,7 @@ describe('できごとの直前へ（UI-06）', () => {
     const player = playerOf('early-spark-1');
     while (player.halt === null) player.step();
     const all = recordsOf(player);
-    for (const kind of LANDMARKS) {
+    for (const kind of landmarksOf(player.engine)) {
       player.seek(player.latest);
       const found: number[] = [];
       while (player.hasBefore(kind)) {
@@ -857,7 +857,7 @@ describe('できごとの直前へ（UI-06）', () => {
     player.reset();
     player.control({ spark: false });
     for (let i = 0; i < 40; i += 1) player.step();
-    expect(LANDMARKS.map((kind) => player.hasBefore(kind))).toEqual([false, false, false]);
+    expect(landmarksOf(player.engine).map((kind) => player.hasBefore(kind))).toEqual([false, false, false]);
     player.reset();
     for (let i = 0; i < 40; i += 1) player.step();
     player.goBefore('spark');
@@ -874,5 +874,70 @@ describe('できごとの直前へ（UI-06）', () => {
     player.seek(player.latest);
     player.step();
     expect([player.oldest, player.hasBefore('spark')]).toEqual([24, false]);
+  });
+});
+
+describe('ノッキングと自然着火の直前へ（STP-13、7.5、2bB-09）', () => {
+  /** 直前へ移り続けて、見つけた記録の番号。新しい順 */
+  function foundOf(player: Player, kind: Landmark): number[] {
+    player.seek(player.latest);
+    const found: number[] = [];
+    while (player.hasBefore(kind)) {
+      player.goBefore(kind);
+      found.push(player.record.position + 1);
+    }
+    return found;
+  }
+  const having = (player: Player, ...kinds: readonly string[]): number[] => recordsOf(player).filter(({ events }) => events.some((event) => kinds.includes(event.kind))).map(({ position }) => position).reverse();
+  const advanced = (engine: Engine, count: number): Player => {
+    const player = createPlayer(engine);
+    for (let i = 0; i < count; i += 1) player.step();
+    return player;
+  };
+
+  it('選べるもの: 公開済みの実験では 3 つのまま。ノッキングの実験では 4 つ、軽油では、点火の代わりに自然着火', () => {
+    for (const id of SAMPLE_IDS) {
+      const expected = id === 'knock-1' ? ['stopped', 'reversed', 'spark', 'knock'] : id.startsWith('diesel') ? ['stopped', 'reversed', 'ignition'] : ['stopped', 'reversed', 'spark'];
+      expect([id, landmarksOf(sampleEngine(id))]).toEqual([id, expected]);
+    }
+  });
+
+  it('ノッキングした区間の直前へ移り、続けて押すと、さらに前へ移る。点火とは、取り違えない', () => {
+    const player = advanced(engineOf(knocking()), 130);
+    expect(foundOf(player, 'knock')).toEqual([122, 74, 26]);
+    expect(foundOf(player, 'spark')).toEqual(having(player, 'spark'));
+    player.goBefore('knock');
+    expect(player.record.position).toBe(foundOf(player, 'spark').at(-1)! - 1);
+  });
+
+  it('火花より前の自然着火も「ノッキング」で探す。1 つ進めると、実際の名前の解説になる', () => {
+    const player = advanced(engineOf(knocking((json) => {
+      json.octane = 80;
+      json.cylinders[0].compressionRatio = 25;
+      json.start.spark = false;
+    })), 60);
+    const found = foundOf(player, 'knock');
+    expect(found).toEqual(having(player, 'ignition', 'knock'));
+    expect(found.at(-1)).toBe(25);
+    player.step();
+    expect(player.record.events.map(({ kind }) => kind)).toContain('ignition');
+  });
+
+  it('軽油では、火が付いた区間を探す。付かなければ、押せない', () => {
+    expect(foundOf(advanced(engineOf(diesel()), 100), 'ignition')).toEqual([72, 24]);
+    expect(foundOf(advanced(engineOf(coldDiesel()), 100), 'ignition')).toEqual([]);
+  });
+
+  it('後の記録が捨てられたら忘れ、作り直した記録から探す。Reset の後も、残さない', () => {
+    const player = advanced(engineOf(knocking()), 80);
+    expect(foundOf(player, 'knock')).toEqual([74, 26]);
+    player.seek(60);
+    player.control({ spark: false });
+    for (let i = 0; i < 60; i += 1) player.step();
+    expect([foundOf(player, 'knock'), foundOf(player, 'spark')]).toEqual([[26], [24]]);
+    player.reset();
+    expect(player.hasBefore('knock')).toBe(false);
+    for (let i = 0; i < 30; i += 1) player.step();
+    expect(foundOf(player, 'knock')).toEqual([26]);
   });
 });

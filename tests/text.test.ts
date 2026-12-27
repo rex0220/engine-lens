@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EventKind } from '../src/engine';
-import type { Extent, Seat, Story, StrokeAccount, Topic, Way } from '../src/explain';
+import type { Delay, Extent, Seat, Story, StrokeAccount, Topic, Way } from '../src/explain';
 import { sampleEngine } from '../src/share/experiment';
 import { isLanguage, LANGUAGES, type Language, languageFor, tellStory, TEXTS } from '../src/text';
 import { createPlayer } from '../src/ui/model/player';
@@ -56,7 +56,9 @@ const account = (changes: Partial<StrokeAccount> = {}): StrokeAccount => ({
 });
 const WAYS: readonly Way[] = ['compress', 'push-out', 'push-against', 'stretch', 'draw-in', 'pull', 'expand', 'atmosphere'];
 const PASSINGS = ['top-dead-center', 'bottom-dead-center', 'intake-open', 'intake-close', 'exhaust-open', 'exhaust-close'] as const;
-const EVENTS: readonly EventKind[] = [...PASSINGS, 'spark', 'burn-end', 'reversed', 'stopped'];
+const EVENTS: readonly EventKind[] = [...PASSINGS, 'spark', 'burn-end', 'injection', 'ignition', 'knock', 'reversed', 'stopped'];
+/** 着火の遅れ。先で付いた、逆向きに回って付いた、噴いた所より手前で付いた */
+const DELAYS: readonly Delay[] = [{ angle: 5.3, age: 0.00085 }, { angle: null, age: 0.0798 }, { angle: -10.2, age: 0.042 }];
 /** すべての種類の話題。書き分けのあるものは、分かれる先を全部 */
 const TOPICS: readonly Topic[] = [
   { kind: 'failed', reason: 'step-limit' },
@@ -89,9 +91,24 @@ const TOPICS: readonly Topic[] = [
   { kind: 'worst', account: account({ start: 327.8, end: 261.8, after: 1 }), ago: 3, among: 4 },
   { kind: 'changed', changes: [{ key: 'throttle', from: 0.124, to: 0.5 }, { key: 'load', from: null, to: 2.5 }, { key: 'advance', from: 10, to: -5 }, { key: 'spark', from: true, to: false }], isDiesel: false },
   { kind: 'changed', changes: [{ key: 'amount', from: 0.3, to: 0.5 }, { key: 'load', from: null, to: 2.5 }, { key: 'advance', from: 10, to: -5 }, { key: 'injection', from: true, to: false }], isDiesel: true },
-  { kind: 'spark', angle: 350, duration: 0.0065 },
-  { kind: 'spark', angle: 350, duration: null },
-  { kind: 'burnt', angle: 387.3, duration: 0.0065 },
+  ...(['injection-off', 'injection-none', 'injection-before', 'unlit'] as const).map((phase): Topic => ({ kind: 'ignition', phase })),
+  ...(['missed', 'injection-missed', 'waiting'] as const).map((phase): Topic => ({ kind: 'ignition', phase, angle: 350 })),
+  ...[355.3, null].map((angle): Topic => ({ kind: 'ignition', phase: 'lit', angle, highest: 9.35e6 })),
+  { kind: 'spark', angle: 350, duration: 0.0065, mayKnock: false },
+  { kind: 'spark', angle: 350, duration: 0.0065, mayKnock: true },
+  { kind: 'spark', angle: 350, duration: null, mayKnock: false },
+  { kind: 'burnt', angle: 387.3, duration: 0.0065, isDiesel: false },
+  { kind: 'burnt', angle: 387.3, duration: 0.0065, isDiesel: true },
+  { kind: 'burnt', angle: 387.3, duration: null, isDiesel: false },
+  ...[true, false].flatMap((isOver) => [6.4e6, 6.0e6].map((highest): Topic => ({ kind: 'knock', angle: 378.7, left: 0.1021, from: 6.08e6, highest, isOver }))),
+  ...[true, false].map((isBeforeSpark): Topic => ({ kind: 'early', angle: 355.2, isBeforeSpark })),
+  { kind: 'injected', angle: 350, mass: 4.5e-6, air: 699, lit: null, hasFuel: true },
+  // 同じ区間で付くのは、正転のときだけ
+  ...[true, false].map((hasFuel): Topic => ({ kind: 'injected', angle: 350, mass: 3.9e-6, air: 888, lit: { angle: 355.3, delay: DELAYS[0]! }, hasFuel })),
+  ...DELAYS.slice(0, 2).flatMap((delay) => [true, false].map((hasFuel): Topic => ({ kind: 'lit', angle: 362.9, injected: 350, delay, isBackward: delay.angle === null, hasFuel }))),
+  { kind: 'lit', angle: 339.8, injected: 350, delay: DELAYS[2]!, isBackward: false, hasFuel: true },
+  { kind: 'unlit', unlit: { why: 'exhausted', injected: 350, progress: 0.2149 } },
+  { kind: 'unlit', unlit: { why: 'turned', injected: 300, progress: 0 } },
   ...PASSINGS.map((event): Topic => ({ kind: 'passed', event, angle: 500 })),
   ...WAYS.flatMap((way) => [1.2e6, 1.0e6, 1.1e6].flatMap((to) => (way === 'atmosphere' ? [false] : [true, false]).map((isBurning): Topic => ({ kind: 'pressure', from: 1.1e6, to, way, isBurning })))),
   ...(['far-above', 'above', 'even', 'below', 'against', 'none'] as const).flatMap((relation) => [true, false].map((isBackward): Topic => ({ kind: 'torque', isBackward, gas: 7.8, resistance: 1.4, net: -6.5, relation }))),
@@ -100,8 +117,10 @@ const TOPICS: readonly Topic[] = [
   { kind: 'energy', degrees: 15, change: 0, after: 251, works: null },
   { kind: 'standing', rpm: 1000, energy: 274.2 },
   { kind: 'provisional' },
+  { kind: 'knocking' },
+  { kind: 'governor' },
   { kind: 'guide' },
-  ...(['spark', 'reversed', 'stopped'] as const).map((event): Topic => ({ kind: 'latest', event, cycle: -1, angle: 327.8 })),
+  ...(['spark', 'injection', 'ignition', 'early', 'knock', 'unlit', 'reversed', 'stopped'] as const).map((event): Topic => ({ kind: 'latest', event, cycle: -1, angle: 327.8 })),
   { kind: 'first-stroke' },
 ];
 /** 2 気筒以上では、ほかの気筒の仕事も書く。渡した・使った・ちょうど 0 と、この気筒の 3 通りを組み合わせる */
@@ -119,8 +138,8 @@ const HEADLINES: readonly Story['headline'][] = [
   { kind: 'opened', angle: 327.8 },
   { kind: 'oldest', angle: 75 },
   { kind: 'control', cycle: 0, angle: 60 },
-  ...[-10, -1, 0, 10].flatMap((cycle) => ([null, 'reversed', 'stopped'] as const).flatMap((ending) => [true, false].flatMap((isBackward) => (ending === null ? [true, false] : [false]).map((isBurning): Story['headline'] => ({
-    kind: 'section', cycle, stroke: 'expansion', start: isBackward ? 375 : 360, end: isBackward ? 360 : 375, isBackward, isBurning, ending,
+  ...[-10, -1, 0, 10].flatMap((cycle) => ([null, 'reversed', 'stopped'] as const).flatMap((ending) => [true, false].flatMap((isBackward) => (ending === null ? (['burning', 'waiting', null] as const) : [null]).map((now): Story['headline'] => ({
+    kind: 'section', cycle, stroke: 'expansion', start: isBackward ? 375 : 360, end: isBackward ? 360 : 375, isBackward, isBurning: now === 'burning', isWaiting: now === 'waiting', ending,
   }))))),
   { kind: 'stroke', cycle: 2, stroke: 'exhaust', isBackward: false },
   { kind: 'stroke', cycle: 2, stroke: 'exhaust', isBackward: true },

@@ -1,5 +1,5 @@
 import type { Stroke } from '../engine';
-import type { Change, Cost, Extent, Gain, Headline, Seat, Story, StrokeAccount, Topic } from '../explain';
+import type { Change, Cost, Delay, Extent, Gain, Headline, Seat, Story, StrokeAccount, Topic } from '../explain';
 import * as f from './format';
 import type { Text } from './index';
 
@@ -17,7 +17,13 @@ export interface SectionWords extends StrokeWords {
   readonly start: string;
   readonly end: string;
   readonly isBurning: boolean;
+  readonly isWaiting: boolean;
   readonly ending: 'reversed' | 'stopped' | null;
+}
+/** 着火の遅れに書くこと。`angle` は、噴いた所から先へ進んだ角度。逆向きに回って付いたか、噴いた所より手前で付いたら null（2bR-02） */
+export interface DelayWords {
+  readonly angle: string | null;
+  readonly time: string;
 }
 /** 行程の収支に書くこと。勢いが 0 なら null。ガスの仕事がちょうど 0 なら、理由も「差し引き」も書かない（2aD-02） */
 export interface AccountWords extends StrokeWords {
@@ -81,6 +87,16 @@ function tellHeadline(headline: Headline, seat: Seat | null, text: Text): string
   }
 }
 
+export const delayWords = ({ angle, age }: Delay): DelayWords => ({ angle: angle === null || angle <= 0 ? null : f.degrees(angle), time: f.ignitionDelay(age) });
+
+/** ノッキングの後の、圧力のこと（7.6）。上がったかどうかは、書いた桁で決める（2bB-02） */
+function surgeText({ from, highest, isOver }: Extract<Topic, { kind: 'knock' }>, { story: { knock: t } }: Text): string {
+  const [before, after] = [f.pressure(from), f.pressure(highest)];
+  const hasRisen = highest > from && before !== after;
+  if (isOver) return hasRisen ? t.jumped(before, after) : t.level;
+  return hasRisen ? t.rising(before, after) : t.burning;
+}
+
 const isGain = (way: Cost | Gain): way is Gain => way === 'expand' || way === 'atmosphere';
 
 /** 変えた操作の、前と後 */
@@ -129,8 +145,9 @@ function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
       if (topic.why === 'first') return t.first;
       return topic.why === 'only' ? `${t.only}${gap}${t.partial}` : t.partial;
     case 'ignition':
-      if (topic.phase === 'after') return t.ignition.after(topic.angle === null ? null : f.degrees(topic.angle), f.pressure(topic.highest));
-      return topic.phase === 'missed' ? t.ignition.missed(f.degrees(topic.angle)) : t.ignition[topic.phase];
+      if (topic.phase === 'after' || topic.phase === 'lit') return t.ignition[topic.phase](topic.angle === null ? null : f.degrees(topic.angle), f.pressure(topic.highest));
+      if (topic.phase === 'missed' || topic.phase === 'injection-missed' || topic.phase === 'waiting') return t.ignition[topic.phase](f.degrees(topic.angle));
+      return t.ignition[topic.phase];
     case 'worst': {
       const { account, ago, among } = topic;
       return t.worst(strokeWords(account), f.fixed(ago, 0), f.fixed(among, 0), energy(account.before), account.after === 0 ? null : energy(account.before - account.after));
@@ -138,9 +155,24 @@ function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
     case 'changed':
       return t.changed.all(topic.changes.map((change) => changeText(change, topic.isDiesel, text)));
     case 'spark':
-      return t.spark(f.degrees(topic.angle), topic.duration === null ? null : f.milliseconds(topic.duration));
+      return t.spark(f.degrees(topic.angle), topic.duration === null ? null : f.milliseconds(topic.duration), topic.mayKnock);
     case 'burnt':
-      return t.burnt(f.degrees(topic.angle), f.milliseconds(topic.duration));
+      return t.burnt(f.degrees(topic.angle), topic.duration === null ? null : f.milliseconds(topic.duration), topic.isDiesel);
+    case 'knock':
+      return `${t.knock.lit(f.degrees(topic.angle), f.percent(topic.left, 1))}${gap}${surgeText(topic, text)}`;
+    case 'early':
+      return t.early(f.degrees(topic.angle), topic.isBeforeSpark);
+    case 'injected': {
+      const { angle, mass, air, lit, hasFuel } = topic;
+      const told = t.injected(f.degrees(angle), f.mass(mass), f.temperature(air), lit === null ? null : { ...delayWords(lit.delay), at: f.degrees(lit.angle) });
+      return hasFuel ? told : `${told}${gap}${t.faint}`;
+    }
+    case 'lit': {
+      const told = t.lit(f.degrees(topic.angle), f.degrees(topic.injected), delayWords(topic.delay), topic.isBackward);
+      return topic.hasFuel ? told : `${told}${gap}${t.faint}`;
+    }
+    case 'unlit':
+      return topic.unlit.why === 'turned' ? t.unlit.turned : t.unlit.exhausted(f.progress(topic.unlit.progress));
     case 'passed':
       return t.passed[topic.event](f.degrees(topic.angle));
     case 'pressure': {
@@ -164,6 +196,10 @@ function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
       return t.standing(f.speed(topic.rpm), energy(topic.energy));
     case 'provisional':
       return t.provisional;
+    case 'knocking':
+      return `${t.knocking.real}${gap}${t.knocking.omitted}`;
+    case 'governor':
+      return t.governor;
     case 'guide':
       return t.guide;
     case 'latest':

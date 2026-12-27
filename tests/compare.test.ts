@@ -6,7 +6,7 @@ import { build, sampleEngine, type Settings, settingsOf } from '../src/share/exp
 import { type Comparer, createComparer, differencesBetween, type Outcome } from '../src/ui/model/compare';
 import { createPlayer, type Player, type PlayerOptions } from '../src/ui/model/player';
 import { averageOf, createRecent, lastCycleOf } from '../src/ui/model/recent';
-import { move, SAMPLE_IDS, totalAngle } from './helpers';
+import { coldDiesel, diesel, engineOf, type Json, knocking, move, SAMPLE_IDS, totalAngle } from './helpers';
 
 const always = (): boolean => true;
 function settle(player: Player): void {
@@ -88,7 +88,7 @@ describe('動かした結果（UI-08、5.11）', () => {
 
   it('まだ進めていなければ、求められない。操作しただけでも同じ', () => {
     const player = playerOf('idle-1');
-    const nothing = { zero: null, isCut: false, cycle: 0, average: { degrees: 0, rpm: null }, highestPressure: null, strongestShake: null, swing: null, couples: null };
+    const nothing = { zero: null, isCut: false, cycle: 0, average: { degrees: 0, rpm: null }, highestPressure: null, strongestShake: null, swing: null, couples: null, knock: null, delay: null };
     expect(outcomeOf(player)).toMatchObject({ ...nothing, isControlled: false });
     player.control({ load: 3 });
     expect(outcomeOf(player)).toMatchObject({ ...nothing, isControlled: true, controls: { load: 3 }, settings: { load: 0 } });
@@ -415,5 +415,91 @@ describe('組み替える前の片付け（5.5）', () => {
     expect([player.motion, player.draft, player.record.cause.type, player.record.state.controls.load, player.shown.state === player.record.state]).toEqual(['still', null, 'control', 5, true]);
     player.skip(10);
     expect([player.finish(), player.motion]).toEqual([false, 'skip']);
+  });
+});
+
+describe('ノッキングと着火の遅れ（7.5、2bB-05・2bR-03）', () => {
+  /** `count` 区間進めた後の結果 */
+  function after(json: Json, count: number, options?: PlayerOptions): Outcome {
+    const player = createPlayer(engineOf(json), options);
+    for (let i = 0; i < count; i += 1) player.step();
+    settle(player);
+    return createComparer(player, settingsOf('idle-1')).outcome;
+  }
+  const start = (changes: object) => (json: Json): void => void Object.assign(json.start, changes);
+  const ratio = (value: number, changes: object = {}) => (json: Json): void => {
+    json.cylinders[0].compressionRatio = value;
+    Object.assign(json.start, changes);
+  };
+
+  it('ノッキング: 起きた・起きていない・まだ求められないを分ける。いちばん新しいものを使い、直近の 720° を過ぎたら忘れる', () => {
+    expect([0, 25, 47].map((count) => after(knocking(), count).knock?.kind)).toEqual(['unknown', 'unknown', 'knock']);
+    const [first, second] = [after(knocking(), 26).knock, after(knocking(), 74).knock];
+    if (first?.kind !== 'knock' || second?.kind !== 'knock') throw new Error('ノッキングしません');
+    expect([first.angle.toFixed(1), (100 * first.left).toFixed(1), second.angle.toFixed(1), (100 * second.left).toFixed(1)]).toEqual(['379.8', '8.5', '380.3', '7.6']);
+    expect(after(knocking((json) => { json.octane = 100; }), 47).knock).toEqual({ kind: 'unknown' });
+    expect(after(knocking((json) => { json.octane = 100; }), 48).knock).toEqual({ kind: 'none' });
+    // 2 サイクル目から火花を切ると、1 サイクル目のノッキングは、720° 進んだところで範囲から出る
+    const player = createPlayer(engineOf(knocking()));
+    for (let i = 0; i < 26; i += 1) player.step();
+    player.control({ spark: false });
+    const comparer = createComparer(player, settingsOf('idle-1'));
+    const seen: (string | undefined)[] = [];
+    for (let i = 0; i < 48; i += 1) {
+      player.step();
+      seen.push(comparer.outcome.knock?.kind);
+    }
+    expect([seen.slice(0, 47).every((kind) => kind === 'knock'), seen[47]]).toEqual([true, 'none']);
+  });
+
+  it('ノッキング: 火花より前の自然着火は、名前を分ける（PHY-12）', () => {
+    const { knock } = after(knocking((json) => { json.octane = 80; ratio(25, { spark: false })(json); }), 25);
+    expect(knock?.kind === 'early' && knock.angle.toFixed(1)).toBe('361.3');
+  });
+
+  it('着火の遅れ: 付いた・付かなかった・付く前に逆転した・待っている・噴いていない・まだ求められない', () => {
+    expect([after(diesel(), 0).delay, after(diesel(), 23).delay]).toEqual([{ kind: 'unknown' }, { kind: 'unknown' }]);
+    const lit = after(diesel(), 24).delay;
+    if (lit?.kind !== 'lit') throw new Error('火が付きません');
+    expect([lit.injected, lit.angle.toFixed(1), lit.delay.angle?.toFixed(1), (1000 * lit.delay.age).toFixed(2)]).toEqual([350, '354.8', '4.8', '0.86']);
+    // 別の区間で付いても同じ
+    expect(after(coldDiesel(ratio(18)), 13).delay).toMatchObject({ kind: 'lit', injected: 350 });
+    expect([12, 21].map((count) => after(coldDiesel(), count).delay)).toEqual([{ kind: 'waiting', injected: 350 }, { kind: 'waiting', injected: 350 }]);
+    const cold = after(coldDiesel(), 22).delay;
+    expect(cold?.kind === 'exhausted' && cold.progress).toBeGreaterThan(0.2);
+    const back = coldDiesel(ratio(10, { rpm: 200, advance: 60 }));
+    expect([12, 21, 22, 25].map((count) => after(back, count).delay)).toEqual([{ kind: 'waiting', injected: 300 }, { kind: 'waiting', injected: 300 }, { kind: 'turned' }, { kind: 'turned' }]);
+    const off = diesel(start({ injection: false }));
+    expect([47, 48].map((count) => after(off, count).delay?.kind)).toEqual(['unknown', 'none']);
+  });
+
+  it('着火の遅れ: 結果が出ていれば、次を待っている間も、いちばん新しい結果を使う', () => {
+    // 2 回目に噴いた後（60 区間目）でも、直近の 720° には 1 回目の結果がある
+    expect(after(coldDiesel(), 60).delay).toMatchObject({ kind: 'exhausted' });
+    // 逆向きに回って付いたら、角度の差は無い
+    expect(after(coldDiesel(ratio(18, { rpm: 274, advance: 60 })), 13).delay).toMatchObject({ kind: 'lit', injected: 300, delay: { angle: null } });
+  });
+
+  it('計算しない実験では、どちらも null。軽油ではノッキング、ガソリンでは着火の遅れが null', () => {
+    for (const id of SAMPLE_IDS) {
+      const { knock, delay } = outcomeOf(skipped(id, 1));
+      expect([id, knock !== null, delay !== null]).toEqual([id, id === 'knock-1', id.startsWith('diesel')]);
+    }
+  });
+
+  it('`Run` の間は、図が着くまで、起きたことを先に知らせない', () => {
+    const player = createPlayer(engineOf(knocking()));
+    for (let i = 0; i < 25; i += 1) player.step();
+    settle(player);
+    const comparer = createComparer(player, settingsOf('idle-1'));
+    player.run();
+    player.advance(0.001, always);
+    expect([player.record.position, comparer.outcome.knock?.kind]).toEqual([26, 'unknown']);
+    while (player.finished < 26) player.advance(1 / 60, always);
+    expect(comparer.outcome.knock?.kind).toBe('knock');
+  });
+
+  it('結末が「圧縮で止まった」なら、着火の前か後かが付く', () => {
+    expect(after(coldDiesel(ratio(18, { rpm: 274, advance: 60 })), 14).zero).toMatchObject({ kind: 'reversed', stroke: 'compression', ignition: 'waiting' });
   });
 });

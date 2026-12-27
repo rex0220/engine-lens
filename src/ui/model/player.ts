@@ -59,7 +59,7 @@ export interface Player {
   readonly draft: Draft | null;
   /** 時間を進める必要があるか */
   readonly isBusy: boolean;
-  /** 選んだできごとが、いまの位置より過去にあるか。点火は、気筒 `cylinder`（0 から数える）のもの */
+  /** 選んだできごとが、いまの位置より過去にあるか。点火と自然着火は、気筒 `cylinder`（0 から数える）のもの */
   hasBefore(kind: Landmark, cylinder?: number): boolean;
   /** 残っている記録のうち、初めて速さが 0 になったものの番号。無ければ null */
   readonly firstZero: number | null;
@@ -81,7 +81,7 @@ export interface Player {
   skip(cycles: number): void;
   /** 残っている記録へ移る。範囲の外なら、いちばん近いところへ */
   seek(position: number): void;
-  /** 選んだできごとの起きた区間の、直前の記録へ移る（UI-06）。点火は、気筒 `cylinder` のもの（STP-11） */
+  /** 選んだできごとの起きた区間の、直前の記録へ移る（UI-06）。点火と自然着火は、気筒 `cylinder` のもの（STP-11・STP-13） */
   goBefore(kind: Landmark, cylinder?: number): void;
   /** 操作の値を変えて、記録にする */
   control(changes: ControlChanges): void;

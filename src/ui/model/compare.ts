@@ -1,5 +1,5 @@
-import { type ControlKey, controlOf, type Controls, CYCLE, RADIANS_PER_SECOND_PER_RPM, type Shake, shakeOrders, type Stroke, strokeBetween } from '../../engine';
-import { cycleOf, endsOf, type Ignition, ignitionOf } from '../../explain';
+import { type ControlKey, controlOf, type Controls, CYCLE, isDiesel, RADIANS_PER_SECOND_PER_RPM, type Shake, shakeOrders, type Stroke, strokeBetween } from '../../engine';
+import { cycleOf, endsOf, type Ignition, ignitionOf, type Knocking, knockingIn, type Lag, lagIn } from '../../explain';
 import { CONTROL_KEYS, differing, type SettingKey, type Settings } from '../../share/experiment';
 import type { Player } from './player';
 import { type Average, averageOf, createRecent, type Section } from './recent';
@@ -50,6 +50,9 @@ export interface Outcome {
   readonly swing: number | null;
   /** 平均の回転数で一定に回るときの、偶力の大きさ（N·m）。まだ求められなければ null */
   readonly couples: { readonly first: number; readonly second: number } | null;
+  /** 同じ範囲の、いちばん新しいノッキングと、着火の遅れ（7.5）。計算しない実験なら null */
+  readonly knock: Knocking | null;
+  readonly delay: Lag | null;
 }
 
 /** 比べる値の違い。`end` は、終わりの操作の値の違い */
@@ -87,6 +90,12 @@ function couplesOf({ engine }: Player, rpm: number | null): Outcome['couples'] {
   return { first: sizeOf(first), second: sizeOf(second) };
 }
 
+/** 自然着火の結果。ノッキングはガソリン、着火の遅れは軽油だけ */
+function ignitionsIn({ engine }: Player, sections: readonly Section[], isWhole: boolean): Pick<Outcome, 'knock' | 'delay'> {
+  if (isDiesel(engine)) return { knock: null, delay: lagIn(engine, sections, isWhole, FIRST) };
+  return { knock: engine.ignitionDelay === null ? null : knockingIn(sections, isWhole, FIRST), delay: null };
+}
+
 export interface Comparer {
   /** いまの結果。`Run` の間は、図が一度でも見せ終えた記録まで */
   readonly outcome: Outcome;
@@ -102,6 +111,7 @@ export function createComparer(player: Player, settings: Settings): Comparer {
       const { state } = player.recordAt(position);
       const { near } = recent.at(position, FIRST);
       const average = averageOf(near);
+      const isWhole = average.degrees >= CYCLE;
       const most = (values: readonly number[]): number | null => (values.length === 0 ? null : Math.max(...values));
       return {
         settings,
@@ -116,6 +126,7 @@ export function createComparer(player: Player, settings: Settings): Comparer {
         strongestShake: most(near.map(({ strongestShake }) => strongestShake)),
         swing: swingOf(near),
         couples: couplesOf(player, average.rpm),
+        ...ignitionsIn(player, near, isWhole),
       };
     },
   };

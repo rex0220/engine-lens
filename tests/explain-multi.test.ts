@@ -6,7 +6,7 @@ import { build, sampleEngine, type Settings, settingsOf } from '../src/share/exp
 import { tellStory, TEXTS } from '../src/text';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent, type Recent } from '../src/ui/model/recent';
-import { move, withState } from './helpers';
+import { move, toldEvents, withState } from './helpers';
 
 // 2 気筒以上の解説（docs/architecture.md 6.6）。`cylinder` は 0 から数え、文の「3 番」は 1 から数える。
 
@@ -113,7 +113,7 @@ describe('見出しと、始まり（UI-11、DEF-11）', () => {
       }
     }
     expect(words(started('six-1'), 2)).toMatch(/^始まり（3 番の気筒の 480°）\n/);
-    for (const id of MODELS.single) expect(kinds(storyOf(started(id), 0))).toEqual(['standing', 'guide']);
+    for (const id of [...MODELS.single, ...MODELS.diesel]) expect(kinds(storyOf(started(id), 0))).not.toContain('provisional');
   });
 
   it('操作・共有 URL・いちばん古い記録の見出しの角度も、見ている気筒のもの。直前の区間が無いので、勢いの出入りは書かない（2aR-07）', () => {
@@ -229,14 +229,8 @@ describe('できごと（UI-11、6.6）', () => {
         const story = storyOf(player, cylinder);
         expect(story.topics.length).toBeGreaterThan(0);
         expect(story.topics.length).toBeLessThanOrEqual(3);
-        const told = story.topics.flatMap((each): readonly string[] => {
-          if (each.kind === 'passed') return [each.event];
-          if (each.kind === 'spark') return ['spark'];
-          return each.kind === 'burnt' ? ['burn-end'] : [];
-        });
-        const ending = story.headline.kind === 'section' && story.headline.ending !== null ? [story.headline.ending] : [];
         const own = story.events.filter((event) => event.cylinder === null).map(({ kind }) => kind);
-        expect([...told, ...ending, ...own].sort()).toEqual(events.filter((event) => event.cylinder === null || event.cylinder === cylinder).map(({ kind }) => kind).sort());
+        expect([...toldEvents(story), ...own].sort()).toEqual(events.filter((event) => event.cylinder === null || event.cylinder === cylinder).map(({ kind }) => kind).sort());
         const others = story.events.filter((event) => event.cylinder !== null);
         expect(others.map(({ kind, cylinder: number }) => [kind, number])).toEqual(events.filter((event) => event.kind === 'spark' && event.cylinder !== cylinder).map((event) => ['spark', event.cylinder! + 1]));
         sparks += others.length;
@@ -338,7 +332,7 @@ describe('`Run` の間の解説（UI-04・UI-11）', () => {
       const from = withState(started('four-1').record.state, { cycle: 1, angle: angle + 15, omega: -100 });
       const { next, events, balance } = move(engine, from);
       expect(next.angle).toBe(angle);
-      return explainRun(engine, [{ from, next, events, balance, highestPressure: 1e5, burn: null }], cylinder)!;
+      return explainRun(engine, [{ from, next, events, balance, highestPressure: 1e5, burn: null, surge: null, air: null }], cylinder)!;
     };
     // 2 番の遅れは 540°
     expect(backTo(540, 1).headline).toEqual({ kind: 'stroke', cycle: 1, stroke: 'exhaust', isBackward: true });
