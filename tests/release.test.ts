@@ -12,24 +12,39 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 describe('公開のワークフロー（REL-01・TST-04、docs/architecture.md 5.15）', () => {
   const text = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
   const jobs = text.slice(text.indexOf('\njobs:'));
-  const [check, deploy] = [jobs.slice(0, jobs.indexOf('\n  deploy:')), jobs.slice(jobs.indexOf('\n  deploy:'))];
+  const [toTest, toDeploy] = [jobs.indexOf('\n  test:'), jobs.indexOf('\n  deploy:')];
+  const [check, test, deploy] = [jobs.slice(0, toTest), jobs.slice(toTest, toDeploy), jobs.slice(toDeploy)];
+  const runsOf = (job: string) => [...job.matchAll(/^ {8}run: (.+)$/gm)].map(([, command]) => command);
   const ON_MAIN = "if: github.event_name == 'push' && github.ref == 'refs/heads/main'";
+  const ARCH = 'test "$(node -p process.arch)" = "${{ matrix.cpu }}"';
   /** 公開するものを渡すのは、2 台のうち 1 台だけ */
   const ONCE = ON_MAIN.replace('if: ', "if: matrix.cpu == 'x64' && ");
 
-  it('x64 と arm64 の 2 台で走らせ、片方が失敗しても、もう片方は終わりまで見る', () => {
-    expect([...check.matchAll(/- cpu: (\S+)\n {12}os: (\S+)\n/g)].map(([, cpu, os]) => [cpu, os])).toEqual([
-      ['x64', 'ubuntu-24.04'],
-      ['arm64', 'ubuntu-24.04-arm'],
-    ]);
-    expect(check).toMatch(/^ {4}runs-on: \$\{\{ matrix\.os \}\}$/m);
-    expect(check).toMatch(/^ {6}fail-fast: false$/m);
+  it('仕事は 3 つ。確かめの 2 つは、x64 と arm64 で走らせ、どれかが失敗しても、ほかは終わりまで見る', () => {
+    expect([...jobs.matchAll(/^ {2}(\w+):$/gm)].map(([, name]) => name)).toEqual(['check', 'test', 'deploy']);
+    for (const job of [check, test]) {
+      expect([...job.matchAll(/- cpu: (\S+)\n {12}os: (\S+)\n/g)].map(([, cpu, os]) => [cpu, os])).toEqual([
+        ['x64', 'ubuntu-24.04'],
+        ['arm64', 'ubuntu-24.04-arm'],
+      ]);
+      expect(job).toMatch(/^ {4}runs-on: \$\{\{ matrix\.os \}\}$/m);
+      expect(job).toMatch(/^ {6}fail-fast: false$/m);
+    }
     expect(text).not.toMatch(/exclude:/);
   });
 
-  it('CPU・型検査・lint・テスト・ビルド・dist の確かめを、この順に行う。失敗を見逃す書き方は無い', () => {
-    const runs = [...check.matchAll(/^ {8}run: (.+)$/gm)].map(([, command]) => command);
-    expect(runs).toEqual(['test "$(node -p process.arch)" = "${{ matrix.cpu }}"', 'npm ci', 'npm run typecheck', 'npm run lint', 'npm run test', 'npm run build', 'node scripts/check-dist.mjs dist --base /engine-lens/']);
+  it('テストは、分けた数だけの番号を、2 つの CPU ですべて動かす。1 つでも欠けたら落ちる', () => {
+    expect(/^ {8}cpu: \[(.+)\]$/m.exec(test)?.[1]).toBe('x64, arm64');
+    const parts = /^ {8}part: \[(.+)\]$/m.exec(test)![1]!.split(', ').map(Number);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts).toEqual(parts.map((_, i) => i + 1));
+    expect(runsOf(test)).toEqual([ARCH, 'npm ci', `npm run test -- --shard=\${{ matrix.part }}/${parts.length}`]);
+    expect(test).toContain(`name: Test (\${{ matrix.cpu }}, \${{ matrix.part }}/${parts.length})`);
+    expect(test).not.toMatch(/\bif: /); // 条件を付けて飛ばさない
+  });
+
+  it('CPU・型検査・lint・ビルド・dist の確かめを、この順に行う。失敗を見逃す書き方は無い', () => {
+    expect(runsOf(check)).toEqual([ARCH, 'npm ci', 'npm run typecheck', 'npm run lint', 'npm run build', 'node scripts/check-dist.mjs dist --base /engine-lens/']);
     expect(check).toContain('VITE_BASE_PATH: /engine-lens/');
     expect(text).not.toMatch(/continue-on-error|always\(\)|failure\(\)|\|\| true/);
     // 確かめる手順に、条件を付けて飛ばさない。条件があるのは、公開するものを渡す手順だけ
@@ -37,15 +52,15 @@ describe('公開のワークフロー（REL-01・TST-04、docs/architecture.md 5
     expect(check.indexOf(ONCE)).toBeGreaterThan(check.indexOf('check-dist.mjs'));
   });
 
-  it('公開は、2 台の確かめがどちらも通った後、main への push のときだけ', () => {
-    expect(deploy).toMatch(/^ {4}needs: check$/m);
+  it('公開は、すべての確かめが通った後、main への push のときだけ', () => {
+    expect(deploy).toMatch(/^ {4}needs: \[check, test\]$/m);
     // 置くのは、いちばん新しい main だと確かめてから（1E-02）
     expect(deploy.match(/\bif: .+/g)).toEqual([ON_MAIN, "if: steps.latest.outputs.publish == 'true'"]);
     expect(deploy).toMatch(/if: steps\.latest\.outputs\.publish == 'true'\n {8}uses: actions\/deploy-pages@v5\n/);
     expect(deploy).toMatch(/ {8}id: latest\n {8}run: \|\n/);
     // 公開の権限は、公開の処理だけが持つ
     expect(text.match(/^.*: (?:read|write)$/gm)?.map((line) => line.trim())).toEqual(['contents: read', 'pages: write', 'id-token: write']);
-    expect(check).not.toContain('permissions:');
+    expect(check + test).not.toContain('permissions:');
     expect(deploy).toMatch(/environment:\n {6}name: github-pages\n/);
   });
 
@@ -54,13 +69,17 @@ describe('公開のワークフロー（REL-01・TST-04、docs/architecture.md 5
       'actions/checkout@v7',
       'actions/setup-node@v7',
       'actions/upload-pages-artifact@v5',
+      'actions/checkout@v7',
+      'actions/setup-node@v7',
       'actions/deploy-pages@v5',
     ]);
     expect(check).toMatch(/upload-pages-artifact@v5\n {8}with:\n {10}path: dist\n/);
     // どのブランチの push と pull request でも走る。取り出した後に、書き込める鍵を残さない
     expect(text).toMatch(/^on:\n {2}push:\n {4}branches: \['\*\*'\]\n {2}pull_request:\n\n/m);
-    expect(check).toMatch(/^ {10}persist-credentials: false$/m);
-    expect(check).toMatch(/^ {10}node-version: 24$/m);
+    for (const job of [check, test]) {
+      expect(job).toMatch(/^ {10}persist-credentials: false$/m);
+      expect(job).toMatch(/^ {10}node-version: 24$/m);
+    }
     expect(text).toMatch(/^concurrency:\n {2}group: ci-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: false$/m);
   });
 });

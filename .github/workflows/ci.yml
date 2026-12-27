@@ -1,6 +1,7 @@
 # 型検査・lint・テスト・ビルドと、GitHub Pages への公開（docs/architecture.md 5.15、REL-01・TST-04）。
 #
-# どのブランチでも、x64 と arm64 の 2 台で確かめる。main への push で、2 台とも通り、それが main のいちばん新しいコミットのときだけ公開する。
+# どのブランチでも、x64 と arm64 で確かめる。テストは 4 つに分けて、同時に動かす。
+# main への push で、すべての確かめが通り、それが main のいちばん新しいコミットのときだけ公開する。
 # 前もって、リポジトリの Settings → Pages で、Source を「GitHub Actions」にしておく。
 name: CI
 
@@ -55,9 +56,6 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Test
-        run: npm run test
-
       - name: Build
         run: npm run build
         env:
@@ -72,8 +70,44 @@ jobs:
         with:
           path: dist
 
+  test:
+    name: Test (${{ matrix.cpu }}, ${{ matrix.part }}/4)
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [x64, arm64]
+        # テストのファイルを 4 つに分けたうちの、何番目か。数を変えるときは、下の --shard の 4 も変える
+        part: [1, 2, 3, 4]
+        include:
+          - cpu: x64
+            os: ubuntu-24.04
+          - cpu: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Check the CPU
+        run: test "$(node -p process.arch)" = "${{ matrix.cpu }}"
+
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        run: npm run test -- --shard=${{ matrix.part }}/4
+
   deploy:
-    needs: check
+    needs: [check, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
