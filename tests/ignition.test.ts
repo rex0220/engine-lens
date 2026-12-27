@@ -173,6 +173,56 @@ describe('燃料がほとんど無いガス（PHY-11、設計書 7.3・E.5）', 
     expect(progressOf(move(engine, hot(left * 0.0099, 150, burn)).next)).toBe(0);
   });
 
+  /** 火が付いてから燃え終わるまでの、`trace()` のすべての点の「燃えているか」と、進み。区間の継ぎ目には、同じ時刻の点が 2 つあるので、進みは 1 つだけ取る */
+  function burningFrom(target: Engine, from: State) {
+    const burning: boolean[] = [];
+    const progress = new Map<number, number>();
+    for (let state = from, isLit = false; ; ) {
+      const { next, points } = trace(target, state)!;
+      for (const point of points) {
+        const isNow = point.state.chambers[0].burn !== null;
+        if (isLit && !isNow) return { burning, progress: [...progress.values()] };
+        isLit ||= isNow;
+        if (!isNow) continue;
+        burning.push(inspect(target, point.state).burning);
+        progress.set(point.state.time, progressOf(point.state));
+      }
+      state = next;
+    }
+  }
+
+  it('燃え始めの濃さがちょうど 1% でも、「燃えている」は燃え終わりまで変わらず、進みも止まらない（2bS-01）', () => {
+    for (const [octane, compressionRatio, throttle, advance] of [[90, 13, 1, 14], [90, 10, 0.3, 60], [100, 13, 0.05, -20], [80, 13, 1, 14]] as const) {
+      const target = engineOf(knocking((json) => {
+        Object.assign(json, { octane });
+        Object.assign(json.cylinders[0], { compressionRatio });
+        Object.assign(json.start, { throttle, advance });
+      }));
+      const before = run(target, initialState(target), ({ angle }) => angle === 270).state;
+      const thin = (part: number): State => withState(before, {}, { fuel: before.chambers[0].mass * target.fuel.limit * 0.01 * part });
+      for (const part of [1, 1 - 1e-12, 1 + 1e-12, 1.01]) {
+        const { burning, progress } = burningFrom(target, thin(part));
+        expect(burning.length, `${part}`).toBeGreaterThan(20);
+        expect(burning.every((each) => each), `${octane} ${part}`).toBe(true);
+        expect(progress.every((each, i) => i === 0 || each > progress[i - 1]!), `${octane} ${part}`).toBe(true);
+      }
+      const { burning, progress } = burningFrom(target, thin(0.99));
+      expect([new Set(burning), new Set(progress).size]).toEqual([new Set([false]), 1]);
+    }
+  });
+
+  it('噴く量がちょうど 1% の軽油も、「燃えている」は燃え終わりまで変わらない（E.7、2bS-01）', () => {
+    for (const [compressionRatio, wallTemperature, advance] of [[18, 147, 10], [18, 27, 20], [25, 147, -10]] as const) {
+      const target = engineOf(diesel((json) => {
+        Object.assign(json, { wallTemperature });
+        Object.assign(json.cylinders[0], { compressionRatio });
+        Object.assign(json.start, { amount: 0.01, advance });
+      }));
+      const { burning } = burningFrom(target, initialState(target));
+      expect([burning.length > 20, new Set(burning)]).toEqual([true, new Set([true])]);
+    }
+  });
+
   it('押し戻されて逆向きに回り続けても、排気を吸ったガスには、自然着火が起きない（0.40 で直した例）', () => {
     const early = engineOf(knocking((json) => {
       json.octane = 80;

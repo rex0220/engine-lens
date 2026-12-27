@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type ControlChanges, type Engine, initialState, isDiesel, type State } from '../src/engine';
+import { type ControlChanges, type Engine, initialState, inspect, isDiesel, type State, trace } from '../src/engine';
 import type { SampleId } from '../src/samples';
 import { decodeShare, encodeShare, MAX_LENGTH } from '../src/share';
 import { controlKeysOf, sampleEngine, type Settings, settingsOf } from '../src/share/experiment';
@@ -277,6 +277,15 @@ describe('自然着火の途中を開いた画面（SHR-03・SHR-04、2bA-04）'
     // 戻って進めても、ビットまで同じ
     other.step();
     expect(bits(other.record.state)).toBe(bits(player.record.state));
+  });
+
+  it('燃え始めの濃さがちょうど 1% の URL を開いて進めても、「燃焼中」が途中で消えない（2bS-01）', () => {
+    // Codex の再レビューの例。345° から始まり、346° で点火する
+    const { engine, record } = opened('v=1&e=knock-1&now=0,345,173.01513825379456,0.034200318632969406,3169.2396354609155,0.0002109278215131711,140.59681230722086,1.3434893090010898e-7,0,,,0.018215689887931798,,1,16,14,1').player;
+    const { points, next } = trace(engine, record.state)!;
+    const lit = [...points, ...trace(engine, next)!.points].filter(({ state }) => state.chambers[0].burn !== null).map(({ state }) => inspect(engine, state));
+    expect([lit.length > 10, new Set(lit.map(({ burning }) => burning))]).toEqual([true, new Set([true])]);
+    expect(lit.at(-1)!.autoignition!.progress).toBeGreaterThan(0.1); // 直す前は、止まって 0.08 だった
   });
 
   it('直前の記録の、待っている間の値が違えば、いまの状態だけを開いて知らせる（AD-22）', () => {

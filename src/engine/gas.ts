@@ -44,9 +44,15 @@ export interface FuelProperties {
 }
 const BURN: FuelProperties['burn'] = Object.freeze({ angle: 50, rpm: 3000, power: 0.26, minRpm: 50 });
 const MIXTURE = 1 / 15.7;
-export const GASOLINE: FuelProperties = Object.freeze({ heat: 44e6 * 0.8, share: MIXTURE, limit: MIXTURE, thinnest: 0.01, burn: BURN });
-/** 軽油。1 kg を燃やし切るのに、空気が 14.5 kg 要る。いちばん多く噴いても、その 1.4 倍の空気を残す。燃え方はガソリンと同じにする（AD-34）。ちょうど 1% 噴いたときに、丸めで「燃焼中」が出たり消えたりしないよう、薄さの境目だけをわずかに下げる（2bC-01） */
-export const DIESEL_OIL: FuelProperties = Object.freeze({ heat: 42.5e6 * 0.8, share: 0, limit: 1 / (14.5 * 1.4), thinnest: 0.01 * (1 - 1e-9), burn: BURN });
+const THINNEST = 0.01;
+/** 着火の進みを計算する燃料の、薄さの境目。燃え始めの濃さは残りから逆算するので、ちょうど 1% だと、丸めで、燃えている途中に答えが変わる。そうならないよう、わずかに下げる（設計書 7.3） */
+const THINNEST_LOWERED = THINNEST * (1 - 1e-9);
+/** 公開済みの実験のガソリン。薄さの境目は、v1.1.0 から変えない（SHR-05） */
+export const GASOLINE: FuelProperties = Object.freeze({ heat: 44e6 * 0.8, share: MIXTURE, limit: MIXTURE, thinnest: THINNEST, burn: BURN });
+/** オクタン価のあるガソリン。違うのは、薄さの境目だけ（2bS-01） */
+export const GASOLINE_WITH_OCTANE: FuelProperties = Object.freeze({ ...GASOLINE, thinnest: THINNEST_LOWERED });
+/** 軽油。1 kg を燃やし切るのに、空気が 14.5 kg 要る。いちばん多く噴いても、その 1.4 倍の空気を残す。燃え方はガソリンと同じにする（AD-34） */
+export const DIESEL_OIL: FuelProperties = Object.freeze({ heat: 42.5e6 * 0.8, share: 0, limit: 1 / (14.5 * 1.4), thinnest: THINNEST_LOWERED, burn: BURN });
 
 /** 燃え始めた瞬間の速さ（rad/s。0 以上）から、燃える時間（秒）を決める。 */
 export function burnDuration({ burn }: FuelProperties, omega: number): number {

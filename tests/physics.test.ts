@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { initialState, inspect, type State } from '../src/engine';
 import type { Engine } from '../src/engine/definition/compile';
 import { pistonAt } from '../src/engine/crank';
-import { AMBIENT, burnDuration, DIESEL_OIL, GASOLINE, gasRates, inSeries, isBurning, massFlow, pressureOf, type Surroundings, temperatureOf, valveAreaAt, WORKING_GAS } from '../src/engine/gas';
+import { AMBIENT, burnDuration, DIESEL_OIL, GASOLINE, GASOLINE_WITH_OCTANE, gasRates, inSeries, isBurning, massFlow, pressureOf, type Surroundings, temperatureOf, valveAreaAt, WORKING_GAS } from '../src/engine/gas';
 import { advance } from '../src/engine/section';
 import { gasTorque, kineticEnergy } from '../src/engine/state';
-import { changed, engineOf, integrate, type Moment, move, rateOf, run, sample, totalAngle, withState, ZERO } from './helpers';
+import { changed, engineOf, integrate, type Moment, move, PLAIN, rateOf, run, sample, SAMPLE_IDS, totalAngle, withState, ZERO } from './helpers';
 
 const RAD = Math.PI / 180;
 const { heatAtVolume: cv, constant: R, gamma, wallTransfer, wallTemperature } = WORKING_GAS;
@@ -226,13 +226,15 @@ describe('燃焼（PHY-03）', () => {
   });
 
   // ちょうど 1% は、刻みで積分すると丸めで動くので、点火した瞬間だけを見る
-  it('ガソリンの薄さの境目は、v1.1.0 と同じ 1% ちょうど。軽油だけ、わずかに低い（SHR-05、2bC-01）', () => {
+  it('薄さの境目は、公開済みの実験のガソリンでは、v1.1.0 と同じ 1% ちょうど。着火の進みを計算する燃料では、わずかに低い（SHR-05、2bC-01・2bS-01）', () => {
     const lit = { age: 0, duration: 0.009 };
-    for (const [fuel, isReal] of [[GASOLINE, false], [DIESEL_OIL, true]] as const) {
+    for (const [fuel, isReal] of [[GASOLINE, false], [GASOLINE_WITH_OCTANE, true], [DIESEL_OIL, true]] as const) {
       const edge = 0.01 * fuel.limit;
       const burning = (part: number): boolean => isBurning(fuel, { mass: 1, energy: 1, fuel: edge * part }, lit);
       expect([burning(1 + 1e-12), burning(1), burning(1 - 5e-10), burning(1 - 2e-9)]).toEqual([true, true, isReal, false]);
     }
+    expect({ ...GASOLINE_WITH_OCTANE, thinnest: GASOLINE.thinnest }).toEqual(GASOLINE); // ほかの値は同じ
+    for (const id of SAMPLE_IDS) expect([id, engineOf(sample(id)).fuel]).toEqual([id, PLAIN.includes(id) ? GASOLINE : id === 'knock-1' ? GASOLINE_WITH_OCTANE : DIESEL_OIL]);
   });
 
   it('閉じた作動室では、逆転しても燃えた燃料は元に戻らない', () => {

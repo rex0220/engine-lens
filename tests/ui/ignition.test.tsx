@@ -362,9 +362,27 @@ describe('波形（UI-17）', () => {
     // 塗りが出ていても、付いたのなら、印のほうだけ
     select('波形の縦軸', 'pressure');
     expect([parts('wait', WAVE).length, name()]).toEqual([1, '波形: 圧力、354.8° で着火']);
-    // 小さい図では、印を描かないので、書かない
+    // 小さい図では、印を描かないので、塗りの名前を書く（2bS-02）
+    press('断面図');
+    expect([parts('ignition-angle', WAVE).length, parts('wait', WAVE).length, name()]).toEqual([0, 1, '波形: 圧力、着火の遅れ']);
+    press('English');
+    expect(figure(/^Waveform/).getAttribute('aria-label')).toBe('Waveform: Pressure, Ignition delay');
+    press('日本語');
+    // 塗りの出ない縦軸では、書かない
+    press('波形');
+    select('波形の縦軸', 'temperature');
+    press('断面図');
+    expect([parts('wait', WAVE).length, name()]).toEqual([0, '波形: 温度']);
+    // 付いていなければ、大きい図と同じ
+    choose('diesel-cold-1');
+    press('波形');
+    select('波形の縦軸', 'pressure');
     press('断面図');
     expect(name()).toBe('波形: 圧力');
+    step(12);
+    expect(name()).toBe('波形: 圧力、着火待ち');
+    step(10);
+    expect(name()).toBe('波形: 圧力、着火せず');
   });
 
   it('印の行を足すのは、自然着火を計算する実験だけ。公開済みの実験の図は、場所も変わらない（SHR-05）', () => {

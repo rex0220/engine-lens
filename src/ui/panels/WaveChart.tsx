@@ -161,13 +161,13 @@ const waveName = (engine: Engine, cylinder: number, wave: Wave, text: Text): str
   return wave === 'pressure' || wave === 'temperature' ? withCylinder(engine, cylinder, name, text) : name;
 };
 
-/** 図に出ている印と塗りの、いちばん新しいもの。読み上げの名前に足す（2bD-06）。塗りは、付いたのなら、印のほうに書いてある */
+/** 図に出ている印と塗りの、いちばん新しいもの。読み上げの名前に足す（2bD-06）。付いた塗りのことは、印があれば、そちらに書いてある。印を描かない小さい図では、塗りの名前を書く（2bS-02） */
 function newsOf(marks: IgnitionMarks | null, waits: readonly Wait[], { wave: t }: Text): readonly string[] {
   const latest = marks?.near.at(-1) ?? marks?.far.at(-1);
   const result = waits.at(-1)?.result;
   return [
     ...(latest === undefined ? [] : [t.mark(t.ignitions[latest.kind], degrees(latest.angle), marks?.near.length === 0)]),
-    ...(result === undefined || result === 'lit' ? [] : [t.waits[result]]),
+    ...(result === undefined || (result === 'lit' && latest !== undefined) ? [] : [t.waits[result]]),
   ];
 }
 

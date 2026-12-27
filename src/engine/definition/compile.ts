@@ -1,6 +1,6 @@
 import { type Piston, pistonAt } from '../crank';
 import { crankAngle, mapCylinders, type PerCylinder } from '../cylinders';
-import { DIESEL_OIL, type FuelProperties, GASOLINE, type GasProperties, type Valve, WORKING_GAS } from '../gas';
+import { DIESEL_OIL, type FuelProperties, GASOLINE, GASOLINE_WITH_OCTANE, type GasProperties, type Valve, WORKING_GAS } from '../gas';
 import { dieselDelay, gasolineDelay, type IgnitionDelay } from '../ignition';
 import { foldAngle, snapAngle, ZERO_CELSIUS } from '../units';
 import type { CylinderDefinition, EngineDefinition, ValveDefinition } from './types';
@@ -111,6 +111,10 @@ function deepFreeze<T>(value: T): T {
 /** 軽油を噴くエンジンか。違えば、ガソリンの混合気を吸う */
 export const isDiesel = ({ definition }: Engine): boolean => definition.fuel === 'diesel';
 
+function fuelOf(definition: EngineDefinition): FuelProperties {
+  if (definition.fuel === 'diesel') return DIESEL_OIL;
+  return definition.octane === undefined ? GASOLINE : GASOLINE_WITH_OCTANE;
+}
 function ignitionDelayOf(definition: EngineDefinition): IgnitionDelay | null {
   if (definition.fuel === 'diesel') return dieselDelay;
   return definition.octane === undefined ? null : gasolineDelay(definition.octane);
@@ -135,7 +139,7 @@ export function compileEngine(definition: EngineDefinition): Engine {
     definition,
     ...definition.crankshaft,
     gas: definition.fuel === 'diesel' ? { ...WORKING_GAS, wallTemperature: definition.wallTemperature + ZERO_CELSIUS } : WORKING_GAS,
-    fuel: definition.fuel === 'diesel' ? DIESEL_OIL : GASOLINE,
+    fuel: fuelOf(definition),
     ignitionDelay: ignitionDelayOf(definition),
     chambers,
     valveStops: chambers.flatMap(({ delay }, index) => valveStops.map((stop) => ({ cylinder: index, crank: crankAngle(stop.angle, delay), ...stop }))),
