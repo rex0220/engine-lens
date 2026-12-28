@@ -2,7 +2,7 @@
 import { advance } from '../../src/engine/section.ts';
 import { foldAngle } from '../../src/engine/units.ts';
 import { begin } from './check-story.mjs';
-import { clearanceOf, make, minimaOf, zonesOf } from './model.mjs';
+import { clearanceOf, make, minimaOf, TOUCH, zonesOf } from './model.mjs';
 let seed = Number(process.argv[2] ?? 1);
 const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
 const between = (a, b) => a + (b - a) * random();
@@ -24,7 +24,7 @@ for (let n = 0; n < count; n += 1) {
     for (let i = 0; i < 14_400; i += 1) {
       const angle = i / 20;
       const inMine = mine.some(({ from, to }) => { const since = foldAngle(angle - from); const width = foldAngle(to - from); return since > 1e-9 && since < width - 1e-9; });
-      if (inMine !== (clear[valve](angle) < -1e-12)) wrong += 1;
+      if (inMine !== (clear[valve](angle) <= TOUCH)) wrong += 1;
     }
     if (wrong > 0) wrongZones += 1;
     if (mine.some(({ from, to }) => [180, 540].some((a) => foldAngle(a - from) < foldAngle(to - from)))) bottoms += 1;
