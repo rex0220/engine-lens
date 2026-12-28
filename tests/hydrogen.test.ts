@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AMBIENT, type ControlChanges, createSession, type Engine, initialState, inspect, isHydrogen, type State, trace, valveAreaAt, withControls } from '../src/engine';
 import { directInjection } from '../src/engine/injection';
 import { advance, type EngineEvent } from '../src/engine/section';
-import { backfire, diesel, engineOf, held, hydrogen, isBalanced, type Json, knocking, move, problems, rpmOf, run, sample, totalAngle, withState } from './helpers';
+import { backfire, diesel, engineOf, held, hydrogen, isBalanced, type Json, knocking, move, problems, rateOf, rpmOf, run, sample, totalAngle, withState, ZERO } from './helpers';
 
 const mg = (kg: number): number => kg * 1e6;
 const named = <K extends EngineEvent['kind']>(events: readonly EngineEvent[], kind: K) => events.filter((event): event is EngineEvent & { readonly kind: K } => event.kind === kind);
@@ -66,6 +66,27 @@ describe('水素の定義（DEF-12・DEF-14、設計書 8.3）', () => {
       const state = initialState(engine);
       const { returned, next } = move(engine, state);
       expect([state.chambers[0].hydrogen, next.chambers[0].hydrogen, inspect(engine, state).hydrogen, returned, trace(engine, state)?.returned]).toEqual([null, null, null, [null], [null]]);
+    }
+  });
+});
+
+describe('水素だけの計算（SHR-05、2cC-02）', () => {
+  it('ガソリンと軽油では、吸気側へ出ている間も、燃えた後のガスと、吸気側へ出た量を、足していない', () => {
+    /** 吸気弁が開き、大気圧の 2 倍のガスが吸気側へ出ていく瞬間の、変わる速さ */
+    const flowOut = (json: Json, burn: { readonly age: number; readonly duration: number } | null) => {
+      const engine = engineOf(json);
+      const { angle, omega, chambers: [{ mass, energy }], controls } = withState(initialState(engine), { angle: 100, omega: 100 });
+      const scale = (2 * AMBIENT.pressure) / inspect(engine, withState(initialState(engine), { angle: 100, omega: 100 })).pressure;
+      return rateOf(engine, controls, 1, burn)({ ...ZERO, angle, omega, mass: mass * scale, energy: energy * scale, fuel: mass * 0.01 }, 0);
+    };
+    for (const burn of [null, { age: 0.001, duration: 0.004 }]) {
+      for (const json of [sample('idle-1'), knocking(), diesel()]) {
+        const rates = flowOut(json, burn);
+        expect([rates.mass < 0, rates.burned, rates.back]).toEqual([true, 0, 0]);
+      }
+      const rates = flowOut(backfire(), burn);
+      expect(rates.back).toBeGreaterThan(0);
+      expect(rates.back).toBeCloseTo(-rates.mass, 12); // 100° では、開いているのは吸気弁だけ
     }
   });
 });

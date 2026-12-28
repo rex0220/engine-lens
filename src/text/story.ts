@@ -206,7 +206,8 @@ function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
       const { angle, isPort, charge: { air, share, isLit, injection } } = topic;
       const [at, gas, part] = [f.degrees(angle), f.mass(air), f.percent(share, 1)];
       if (injection !== null) return t.hydrogen.injected(at, f.mass(injection.mass), f.finePressure(injection.from), f.finePressure(injection.to), gas);
-      return t.hydrogen.closed[!isPort ? 'direct' : isLit ? 'lit' : 'port'](at, gas, part);
+      // 0.0% と出るなら、空気が無いのは、水素が場所を取ったからではない（2cD-03）
+      return t.hydrogen.closed[!isPort ? 'plain' : isLit ? 'lit' : part === f.percent(0, 1) ? 'plain' : 'port'](at, gas, part);
     }
     case 'spent':
       return `${t.hydrogen.empty(f.degrees(topic.angle))}${topic.isSpent ? `${gap}${t.hydrogen.spent}` : ''}`;

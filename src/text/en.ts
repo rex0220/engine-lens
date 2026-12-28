@@ -224,7 +224,7 @@ export const en: Text = {
       closed: {
         port: (angle, air, share) => `The intake valve closed at ${angle}, with ${air} of air inside. Hydrogen takes up ${share} of the volume, which keeps that much air out.`,
         lit: (angle, air, share) => `The intake valve closed at ${angle}. The mixture had ignited during the intake and used up air, so ${air} of air is left. Hydrogen is ${share} of the volume.`,
-        direct: (angle, air, share) => `The intake valve closed at ${angle}, with ${air} of air inside. Hydrogen is ${share} of the volume.`,
+        plain: (angle, air, share) => `The intake valve closed at ${angle}, with ${air} of air inside. Hydrogen is ${share} of the volume.`,
       },
       empty: (angle) => `The spark fired at ${angle}, but there is almost no hydrogen to burn.`,
       spent: 'It had already burned during the intake.',

@@ -703,13 +703,15 @@ describe('案内の中身（HLP-02）', () => {
       expect(outcomeOf(base).backfire!.kind).toBe('returned');
       const [direct, cooled] = [outcomeOf(skipped({ supply: 'direct' }), { supply: 'direct' }), outcomeOf(skipped({ supply, spot }), { supply, spot })];
       expect([direct.backfire!.kind, cooled.backfire!.kind]).toEqual(['none', 'none']);
+      // どちらも、点火の火花では、毎回燃えている（2cD-04）
+      for (const changes of [{ supply: 'direct' }, { supply, spot }] as const) expect(countOf('backfire-1', changes, cycles, 'spark')).toBe(cycles);
       // 空気は、1 回あたりも、1 秒あたりも、直噴より少ない
       expect(airOf(cooled).map((air, i) => air < airOf(direct)[i]! * 0.9)).toEqual([true, true]);
       expect(countOf('backfire-1', { supply: 'direct' }, cycles, 'injection')).toBe(cycles); // 毎回、閉じてから噴く
 
       expectWords(step(14), [`[${cycles} サイクル] を押す`, '吸気弁がまだ開いているうちに、熱い所に触れた混合気に火が付き', `[直前へ] の [バックファイア] を ${presses} 回続けて押してから [Step] を押すと、その 1 つを見られます。${f.degrees(lit)} で火が付き、${f.mass(returned)} のガスが戻ります`], [`press [${cycles} cycles]`, 'While the intake valve is still open, the mixture touching the hot spot ignites', `Press [Backfire] next to [Just before] ${NUMBERS[presses]} times, then [Step], to see this happen. The mixture ignites at ${f.degrees(lit)}, and ${f.mass(returned)} of gas goes back`]);
-      expectWords(step(15), [`もう一度 [${cycles} サイクル] を押す`, '空気だけを吸い、吸気弁が閉じてから、シリンダーの中へ水素を噴きます', '点火を入れたままなら、火は付きません', '[後] は [起きていない] です'], [`press [${cycles} cycles] again`, 'draws in only air, and the hydrogen is injected into the cylinder after the intake valve has closed', 'nothing ignites as long as the spark is on', 'In the [After] column, it is [None]']);
-      expectWords(step(16), [`もう一度 [${cycles} サイクル] を押す`, `熱い所が ${settingsOf('backfire-1').spot} ℃ から ${spot} ℃ に下がるので、火は付きません`, '[閉じたときの空気] は、[直噴] のときより少なくなります'], [`press [${cycles} cycles] again`, `goes down from ${settingsOf('backfire-1').spot} ℃ to ${spot} ℃, so nothing ignites`, 'the [Air at intake closing] is less than with [Direct injection]']);
+      expectWords(step(15), [`もう一度 [${cycles} サイクル] を押す`, '空気だけを吸い、吸気弁が閉じてから、シリンダーの中へ水素を噴きます', '点火を入れたままなら、吸気の間に火は付きません', '[後] は [起きていない] です'], [`press [${cycles} cycles] again`, 'draws in only air, and the hydrogen is injected into the cylinder after the intake valve has closed', 'nothing ignites during the intake as long as the spark is on', 'In the [After] column, it is [None]']);
+      expectWords(step(16), [`もう一度 [${cycles} サイクル] を押す`, `熱い所が ${settingsOf('backfire-1').spot} ℃ から ${spot} ℃ に下がるので、吸気の間に火は付きません`, '[閉じたときの空気] は、[直噴] のときより少なくなります'], [`press [${cycles} cycles] again`, `goes down from ${settingsOf('backfire-1').spot} ℃ to ${spot} ℃, so the mixture no longer ignites during the intake`, 'the [Air at intake closing] is less than with [Direct injection]']);
     },
 
     '水素のことばと、画面の見かた、仮の値（8.8、GEN-04・05、2cB-10）': () => {
@@ -721,14 +723,38 @@ describe('案内の中身（HLP-02）', () => {
       expectWords(word(3, 0), ['ガソリンより速く燃え', `体積で ${LEANEST * 100}% あれば、薄くても火が付きます`], ['burns faster than gasoline', `as little as ${LEANEST * 100}% hydrogen in the air by volume`]);
       expectWords(word(3, 1), [`重さで ${air} 倍の空気が要り、体積では ${f.percent(share, 1)} が水素になります`, 'いつもこの濃さです。本物は、もっと薄くして使うことが多くあります'], [`${air} times its mass in air, and it then takes up ${f.percent(share, 1)} of the volume`, 'always mixed at this strength. Real engines often use a leaner mixture']);
       expectWords(word(3, 2), ['水素が場所を取るので、そのぶん、入る空気が減ります'], ['It takes up space, so less air gets in']);
-      expectWords(word(3, 3), ['吸気弁が閉じた瞬間に、一度に噴きます', '点火を入れたままなら、吸気の間に火も付きません', '点火を切ったり、噴いた後に逆転したりすると'], ['all at once, at the moment the intake valve closes', 'nothing ignites during the intake as long as the spark is on', 'If you switch the spark off, or if the crank reverses after the injection']);
-      // 点火を切ったときと、噴いた後の圧縮の途中で逆転したとき（2cA-04）
+      expectWords(word(3, 3), ['吸気弁が閉じた瞬間に、一度に噴きます', '噴いた水素が点火で毎回燃えていれば、吸気の間に火も付きません', '点火を切ったときや、点火する前に逆転したときのように、燃えずに残ると、吸気弁が開いている間に火が付くことがあります'], ['all at once, at the moment the intake valve closes', 'nothing ignites during the intake as long as the spark burns the hydrogen every time', 'left unburned, for example because the spark is off or the crank reverses before the spark, it may ignite while the intake valve is open']);
+      // 毎回燃えていれば、いちばん熱くしても付かない。点火を切ったときと、噴いた後の圧縮の途中で逆転したときは付く（2cA-04）
+      expect(HYDROGEN.map((id) => countOf(id, { supply: 'direct', spot: BUILD_RANGES.spot.max }, 100, 'intake-ignition'))).toEqual([0, 0]);
       expect(countOf('backfire-1', { supply: 'direct', spark: false }, 20, 'intake-ignition')).toBeGreaterThan(0);
       const back = playerOf('hydrogen-idle-1', { supply: 'direct', spot: 900, from: 'kick', rpm: 100, throttle: 1 });
       const order: string[] = [];
       moveOn(back, ({ record }) => (order.push(...record.events.map(({ kind }) => kind)), order.includes('intake-ignition')));
       expect(order.filter((kind) => ['injection', 'spark', 'reversed', 'intake-ignition'].includes(kind))).toEqual(['injection', 'reversed', 'intake-ignition']);
-      expectWords(word(3, 4), ['吸気弁が開いている間に、吸った混合気に火が付き、ガスが吸気側へ戻ること'], ['The mixture ignites while the intake valve is open, and gas goes back into the intake']);
+      expect(back.record.state.controls).toMatchObject({ spark: true });
+      // 点火を入れたまま、同じ向きに回り続けても、進角を変えて点火の角度を飛び越えると、噴いた水素が残って、次の吸気で付く（2cD-02）
+      const skipped = playerOf('backfire-1', { supply: 'direct' });
+      while (skipped.record.state.angle !== 330) skipped.step();
+      skipped.control({ advance: 40 });
+      const missed: string[] = [];
+      moveOn(skipped, ({ record }) => (missed.push(...record.events.map(({ kind }) => kind)), missed.includes('intake-ignition')));
+      expect(missed.filter((kind) => ['injection', 'spark', 'reversed', 'intake-ignition'].includes(kind))).toEqual(['intake-ignition']);
+      // 1 サイクル目の、行程ごとのガスの仕事。圧縮する前に燃えても、少しは押す。膨張行程の力は、大きく減る（2cD-01）
+      const worksOf = (changes: Partial<Settings>): readonly number[] => {
+        const player = playerOf('backfire-1', changes);
+        const works = [0, 0, 0, 0];
+        for (let count = 0; count < CYCLE / NOTCH; count += 1) {
+          const { state } = player.record;
+          const result = advance(player.engine, state);
+          if (result.type !== 'moved') throw new Error('進めない');
+          works[Math.floor(state.angle / 180)]! += result.balance.gasWork;
+          player.step();
+        }
+        return works;
+      };
+      const [burnt, usual] = [worksOf({}), worksOf({ spot: 400 })];
+      expect([burnt[0]! > 0, usual[0]! < 0, burnt[0]! - usual[0]! < usual[2]! / 30, burnt[2]! < usual[2]! / 5]).toEqual([true, true, true, true]);
+      expectWords(word(3, 4), ['吸気弁が開いている間に、吸った混合気に火が付き、ガスが吸気側へ戻ること', '圧縮する前に燃えると、クランクを押す力はわずかです。膨張行程で強く押すための混合気も、そのぶん減ります'], ['The mixture ignites while the intake valve is open, and gas goes back into the intake', 'Burning before compression pushes the crank only slightly. It also leaves less mixture for the strong push of the expansion stroke']);
       const { min, max } = BUILD_RANGES.spot;
       expectWords(word(3, 5), ['排気弁の 1 か所とし、動かしても温度は変わりません', `${min} ℃ から ${max} ℃ まで変えられます`, '100% に届くと火が付きます'], ['it is only on the exhaust valve, and running the engine does not change its temperature', `from ${min} ℃ to ${max} ℃`, 'at 100% the mixture ignites']);
       // 遅れは、圧力によらない。ばらつきの 2.4 倍は、付録 F.1

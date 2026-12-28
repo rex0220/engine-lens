@@ -256,11 +256,11 @@ export const ja = {
       returned: (mass: string) => `この区間で、${mass} のガスが吸気側へ戻りました（バックファイア）。`,
       injected: (angle: string, mass: string, from: string, to: string, air: string) =>
         `${angle} で吸気弁が閉じ、水素を ${mass} 噴きました。圧力は ${from} から ${to} に上がりました。空気は、もう ${air} 入っています。`,
-      /** 吸気弁が閉じた。`lit` は、その吸気で火が付いていたとき */
+      /** 吸気弁が閉じた。`lit` は、その吸気で火が付いていたとき。`plain` は、量だけを書く */
       closed: {
         port: (angle: string, air: string, share: string) => `${angle} で吸気弁が閉じました。空気は ${air} です。水素が体積の ${share} を占め、そのぶん空気が入れません。`,
         lit: (angle: string, air: string, share: string) => `${angle} で吸気弁が閉じました。吸気の間に火が付いて、空気も使いました。残った空気は ${air} です。水素は、体積の ${share} です。`,
-        direct: (angle: string, air: string, share: string) => `${angle} で吸気弁が閉じました。空気は ${air} です。水素は、体積の ${share} です。`,
+        plain: (angle: string, air: string, share: string) => `${angle} で吸気弁が閉じました。空気は ${air} です。水素は、体積の ${share} です。`,
       },
       empty: (angle: string) => `${angle} で点火しましたが、燃える水素は、ほとんどありません。`,
       spent: '吸気の間に、もう燃えています。',

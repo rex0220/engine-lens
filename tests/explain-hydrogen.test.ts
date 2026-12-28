@@ -210,6 +210,49 @@ describe('吸気弁が閉じたときと、火花の文（8.6、2cB-02・2cB-03�
     }
   });
 
+  it('絞りが全閉で、水素も空気も入っていなければ、水素のせいで空気が入れないとは書かない（2cD-03）', () => {
+    const watched = watch({ throttle: 0 }, 15);
+    const { charge } = topicOf(watched, 'charged');
+    expect([charge.air, charge.share, charge.isLit, charge.injection]).toEqual([0, 0, false, null]);
+    expect(watched.lines()[1]).toBe('220° で吸気弁が閉じました。空気は 0.0 mg です。水素は、体積の 0.0% です。');
+    expect(watched.lines('en')[1]).toBe('The intake valve closed at 220°, with 0.0 mg of air inside. Hydrogen is 0.0% of the volume.');
+    // 0.1% と出るなら、場所を取っている。境目は、画面に出す桁
+    const told = (share: number, language: Language): string => tellStory({ ...watched.story(), topics: [{ ...topicOf(watched, 'charged'), charge: { ...charge, share } }] }, TEXTS[language]).topics.join();
+    expect([0.00049, 0.00051].map((share) => told(share, 'ja').includes('そのぶん空気が入れません'))).toEqual([false, true]);
+    expect([0.00049, 0.00051].map((share) => told(share, 'en').includes('keeps that much air out'))).toEqual([false, true]);
+  });
+
+  it('直噴の前と後の圧力は、吸気弁の閉じる角度が、区間の終わりのどれだけ近くにあっても、同じ時刻に並ぶ 2 点の値（2cC-01）', () => {
+    for (const close of [195.000001, 209.9, 209.999998, 209.999999, 209.9999995, 210, 210.0000005, 210.000001, 220, 224.999999, 225]) {
+      const player = createPlayer(engineOf(backfire((json) => { json.supply = 'direct'; json.intake.close = close; })));
+      const isInjected = (): boolean => kinds(player.record.events).includes('injection');
+      while (!isInjected()) player.step();
+      const watched = watching(player);
+      const { points, next } = tracedOf(watched);
+      const pairs = points.flatMap(({ state }, i) => (i > 0 && state.time === points[i - 1]!.state.time ? [[points[i - 1]!.state, state] as const] : []));
+      expect([close, pairs.length]).toEqual([close, 1]);
+      const [before, after] = pairs[0]!;
+      expect([before.chambers[0].fuel < after.chambers[0].fuel, before.angle, next.angle - before.angle <= 15]).toEqual([true, after.angle, true]);
+      const { charge } = topicOf(watched, 'charged');
+      expect([close, charge.injection?.from, charge.injection?.to]).toEqual([close, pressureIn(watched, before), pressureIn(watched, after)]);
+      expect(charge.injection!.to / charge.injection!.from).toBeGreaterThan(1.3);
+    }
+  });
+
+  it('同じ区間で、火が付いてから噴いても、読むのは、水素が増えたほうの 2 点（2cC-01）', () => {
+    const player = createPlayer(engineOf(backfire((json) => { json.supply = 'direct'; json.intake.close = 160; json.hotSpot = 504; json.cylinders[0].compressionRatio = 4; })));
+    player.control({ spark: false });
+    const isBoth = (): boolean => ['intake-ignition', 'injection'].every((kind) => kinds(player.record.events).includes(kind));
+    for (let count = 0; count < 100 && !isBoth(); count += 1) player.step();
+    expect(isBoth()).toBe(true);
+    const watched = watching(player);
+    const { points } = tracedOf(watched);
+    const pairs = points.flatMap(({ state }, i) => (i > 0 && state.time === points[i - 1]!.state.time ? [[points[i - 1]!.state, state] as const] : []));
+    expect(pairs.map(([before, after]) => before.chambers[0].fuel < after.chambers[0].fuel)).toEqual([false, true]);
+    const { charge } = topicOf(watched, 'charged');
+    expect([charge.injection?.from, charge.injection?.to]).toEqual(pairs[1]!.map((state) => pressureIn(watched, state)));
+  });
+
   it('440〜700 ℃ の、どの温度でも、言うことが中身と合う', () => {
     const seen: string[] = [];
     for (let spot = 440; spot <= 700; spot += 10) {

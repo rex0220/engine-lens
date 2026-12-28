@@ -235,7 +235,7 @@ export function gasRates(properties: GasProperties, fuel: FuelProperties, gas: G
     mass,
     fuel: fuelRate - burned,
     burned: composition === null ? 0 : burnedRate + burned * (1 + composition.air),
-    back,
+    back: composition === null ? 0 : back,
     energy: enthalpy + burnHeat - wallHeat - pressure * volumeRate,
     enthalpy,
     burnHeat,

@@ -2,7 +2,7 @@
 // 公開した版と、計算がビットまで同じかを調べる（TST-05、SHR-05、docs/architecture.md 6.9・7.9・8.9）。
 //
 // 使い方: node scripts/check-v1.mjs [比べるタグ]（書かなければ v1.0.0）
-// v1.0.0 とは 1 気筒を、v1.1.0 からは多気筒も、v1.2.0 からは自然着火も比べる。Git のタグから src/ の一部を取り出し、いまのものと並べて動かす。同じ CPU の上で比べるので、arm64 と x64 で 1 回ずつ動かす。
+// v1.0.0 とは 1 気筒を、v1.1.0 からは多気筒も、v1.2.0 からは自然着火も比べる。Git のタグから src/ の一部を取り出し、いまのものと並べて動かす。同じ CPU の上で比べるので、動かすのは 1 つの CPU でよい（6.9）。
 // 1 つでも違えば、終わりの値を 1 にする。調べる組は、分けて同時に動かす。
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

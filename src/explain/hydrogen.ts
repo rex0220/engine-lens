@@ -76,6 +76,7 @@ export function newsIn(engine: Engine, { points, events, returned, next }: Trace
   const read = (i: number): Reading => inspect(engine, states[i] as State, cylinder);
   /** 当てはまる最後の点。無ければ -1 */
   const lastOf = (isIt: (content: ChamberState, state: State) => boolean): number => states.map((state) => isIt(state.chambers[cylinder] as ChamberState, state)).lastIndexOf(true);
+  const fuelAt = (i: number): number => states[i]?.chambers[cylinder]?.fuel ?? 0;
 
   const fire = (): Surge | null => {
     // 進みが 1 の点は、火の付く直前にだけある
@@ -89,14 +90,14 @@ export function newsIn(engine: Engine, { points, events, returned, next }: Trace
     const [start, end] = endsOf(engine, { from: states[0] as State, next }, cylinder);
     // 逆に回っているときの「閉じる」は、開く角度のほう
     if (closed === undefined || end < start) return null;
-    const at = lastOf((_, state) => Math.abs(angleIn(engine, state, cylinder) - closed.angle) < SAME);
-    const { pressure, hydrogen } = read(at);
     const injected = eventOf(events, 'injection', cylinder);
+    // 噴いたときは、同じ時刻に並ぶ、噴く直前と直後の 2 つの点の、後のほう。角度の近さで選ぶと、すぐ後の区間の終わりと取り違える（2cC-01）
+    const at = injected === null ? lastOf((_, state) => Math.abs(angleIn(engine, state, cylinder) - closed.angle) < SAME) : states.findIndex((state, i) => state.time === states[i - 1]?.time && fuelAt(i) > fuelAt(i - 1));
+    const { pressure, hydrogen } = read(at);
     return {
       air: hydrogen?.air ?? 0,
       share: hydrogen?.share ?? 0,
       isLit: states[at]?.chambers[cylinder]?.hydrogen?.lit !== 'none',
-      // 噴く直前と直後の 2 つの点は、同じ時刻に並んでいる
       injection: injected === null ? null : { mass: injected.injected, from: read(at - 1).pressure, to: pressure },
     };
   };
