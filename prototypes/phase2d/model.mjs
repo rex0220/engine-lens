@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { parseEngine } from '../../src/engine/definition/parse.ts';
 import { initialState } from '../../src/engine/start.ts';
 import { advance } from '../../src/engine/section.ts';
-import { foldAngle } from '../../src/engine/units.ts';
+import { foldAngle, snapAngle } from '../../src/engine/units.ts';
 import { pressureOf, valveAreaAt } from '../../src/engine/gas.ts';
 
 /** 1 コマ（度） */
@@ -114,7 +114,7 @@ export function minimaOf(clearance, spacing = 1) {
   }
   return found;
 }
-/** 当たる範囲。`from` は正転で、`to` は逆転で当たる角度 */
+/** 弁ごとの、当たる範囲。`from` は正転で、`to` は逆転で当たる角度。格子にそろえる前の値 */
 export function zonesOf(engine, lift = 9) {
   const clearances = clearanceOf(engine, lift);
   return ['exhaust', 'intake'].flatMap((valve) => minimaOf(clearances[valve]).filter(({ gap }) => gap <= 0).map(({ angle, gap }) => {
@@ -124,4 +124,26 @@ export function zonesOf(engine, lift = 9) {
     while (f(after) <= 0) after += 1;
     return { valve, from: edge(f, before, before + 1 > angle ? angle : before + 1), to: edge(f, after, after - 1 < angle ? angle : after - 1), deepest: { angle, gap } };
   }));
+}
+
+/** 端を、できごとの格子（10^-6°）にそろえる。先に折り返す。丸めて 720 になったときのために、もう一度折り返す（9.3） */
+export const onGrid = (angle) => foldAngle(snapAngle(foldAngle(angle)));
+/** 2 つの弁の範囲をまとめたもの。重なれば 1 つにする。着ける端だけが残る。`from`・`to` は、角度と、そこで当たる弁 */
+export function contactsOf(engine, lift = 9) {
+  const zones = zonesOf(engine, lift).map(({ valve, from, to }) => ({ valve, from: onGrid(from), size: foldAngle(onGrid(to) - onGrid(from)), to: onGrid(to) }));
+  const whole = ({ valve, from, to }) => ({ from: { angle: from, valves: [valve] }, to: { angle: to, valves: [valve] } });
+  const [a, b] = zones;
+  if (b === undefined) return zones.map(whole);
+  const [first, second] = foldAngle(b.from - a.from) <= a.size ? [a, b] : foldAngle(a.from - b.from) <= b.size ? [b, a] : [];
+  if (first === undefined) return zones.map(whole);
+  const [end, other] = [first.size, foldAngle(second.from - first.from) + second.size];
+  return [{
+    from: { angle: first.from, valves: first.from === second.from ? ['intake', 'exhaust'] : [first.valve] },
+    to: end === other ? { angle: first.to, valves: ['intake', 'exhaust'] } : end > other ? { angle: first.to, valves: [first.valve] } : { angle: second.to, valves: [second.valve] },
+  }];
+}
+/** 当たる角度を、停留点に足したエンジン。着くと、できごと `hit` が出る。区間はそこで終わらないので、使う側で終える */
+export function guard(engine, lift = 9) {
+  const stop = (angle, forward, backward) => ({ cylinder: 0, angle, crank: angle, forward, backward });
+  return { ...engine, valveStops: [...engine.valveStops, ...contactsOf(engine, lift).flatMap(({ from, to }) => (from.angle === to.angle ? [stop(from.angle, 'hit', 'hit')] : [stop(from.angle, 'hit', 'none'), stop(to.angle, 'none', 'hit')]))] };
 }

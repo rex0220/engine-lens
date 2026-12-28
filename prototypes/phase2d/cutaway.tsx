@@ -5,7 +5,9 @@ import { flushSync } from 'react-dom';
 import '../../src/ui/theme.css';
 import { type Engine, initialState, parseEngine, type State } from '../../src/engine';
 import belt from '../../src/samples/idle-1.json';
+import { en } from '../../src/text/en';
 import { ja } from '../../src/text/ja';
+import { FONT, widthOf } from '../../src/ui/panels/chart';
 import { Cutaway } from '../../src/ui/panels/Cutaway';
 import { bodyOf, poseOf } from '../../src/ui/model/cutaway';
 
@@ -13,6 +15,10 @@ const query = new URLSearchParams(location.search);
 const number = (key: string, usual: number): number => Number(query.get(key) ?? usual);
 const [width, height, slip, angle, ratio, zoom] = [number('w', 620), number('h', 480), number('slip', 5), number('angle', 704.98), number('ratio', 10), number('zoom', 3)];
 const isHit = query.get('hit') === '1';
+const isEnglish = query.get('lang') === 'en';
+const words = isEnglish
+  ? { intake: 'Intake lift', exhaust: 'Exhaust lift', gap: 'Clearance', hit: 'Collision', tiny: 'under 0.01 mm' }
+  : { intake: '吸気弁の揚程', exhaust: '排気弁の揚程', gap: 'すき間', hit: '衝突', tiny: '0.01 mm 未満' };
 
 const parsed = parseEngine({ ...belt, cylinders: [{ ...belt.cylinders[0], compressionRatio: ratio }], crankshaft: { ...belt.crankshaft, inertia: 0.2 } });
 if (!parsed.ok) throw new Error('値が違う');
@@ -32,18 +38,20 @@ function Inset() {
   const [gapIn, gapEx] = [pose.crown - body.head - pose.intake, pose.crown - body.head - pose.exhaust];
   const isIntake = gapIn < gapEx || (gapIn === gapEx && angle < 360);
   const [lift, gap] = isIntake ? [pose.intake, gapIn] : [pose.exhaust, gapEx];
-  // 枠: 左の端から、シリンダーの手前まで
-  const box = { x: -wide / 2 + 4, y: body.head + 6, w: Math.min(92, wide / 2 - 54), h: 62 };
-  const right = Math.max(box.x + box.w, -56);
-  box.x = Math.min(right, -56) - box.w;
+  // 枠: シリンダーの左の壁の外から、左へ。図の左の端を越えないところまで（2dB-08）
+  const right = -56;
+  const box = { w: Math.min(92, wide / 2 + right - 4), h: 62, y: body.head + 6, x: 0 };
+  box.x = right - box.w;
   const ceiling = box.y + 6;
   const face = ceiling + lift * zoom;
   const crown = Math.min(ceiling + (lift + gap) * zoom, box.y + box.h + 5);
   const middle = box.x + box.w / 2;
-  const name = isIntake ? '吸気弁の揚程' : '排気弁の揚程';
-  // 1 行に入らなければ、弁の名前を省く。どちらの弁かは、点線と縁の色でも分かる
-  const room = (box.x + box.w + wide / 2) * scale;
-  const label = (name.length + 4.6) * font * scale * 1.05 <= room ? name : '揚程';
+  // 当たった弁のすき間は、ちょうど 0。当たっていなければ、0.00 とは書かない（2dB-02）
+  const written = isHit ? '0.00 mm' : gap < 0.005 ? words.tiny : `${gap.toFixed(2)} mm`;
+  // 1 行に入らなければ、名前と値を 2 行に分ける
+  const room = (wide / 2 + right - 2) * scale;
+  const linesOf = (name: string, value: string): readonly (readonly [string, string])[] => ((widthOf(`${name} ${value}`) * 1.06 * font * scale) / FONT <= room ? [[name, value]] : [[name, ''], ['', value]]);
+  const lines = [...linesOf(isIntake ? words.intake : words.exhaust, `${lift.toFixed(2)} mm`), ...linesOf(isHit ? words.hit : words.gap, written).map((line) => [...line, true] as const)];
   const color = isIntake ? 'var(--color-intake)' : 'var(--color-exhaust)';
   return (
     <svg viewBox={`${-wide / 2} ${body.top} ${wide} ${tall}`} style={{ position: 'absolute', inset: 0, width, height }}>
@@ -52,9 +60,9 @@ function Inset() {
       <g clipPath="url(#box)">
         <rect x={box.x} y={box.y} width={box.w} height={6} fill="var(--color-block)" />
         <rect x={box.x} y={crown} width={box.w} height={80} fill="var(--color-piston)" />
-        {/* すき間 */}
-        <rect x={gap < 3 ? middle - 31 : middle - 1.5} y={face} width={gap < 3 ? 62 : 3} height={Math.max(crown - face, 0)} fill={isHit ? 'var(--color-error)' : 'var(--color-here)'} />
         <path transform={`translate(${middle} ${face}) scale(${zoom})`} d="M-13 0h26l-9 -6h-3v-46h-2v46h-3z" fill="var(--color-valve)" stroke={color} strokeWidth={0.7} />
+        {/* すき間。弁の縁に隠れないように、弁より後に描く */}
+        <rect x={gap < 3 ? middle - 31 : middle - 1.5} y={face} width={gap < 3 ? 62 : 3} height={Math.max(crown - face, isHit ? 0 : 1 / scale)} fill={isHit ? 'var(--color-error)' : 'var(--color-here)'} />
       </g>
       <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={4} fill="none" stroke={isHit ? 'var(--color-error)' : 'var(--color-muted)'} strokeWidth={isHit ? 2.5 : 1.2} />
       {/* どこを拡大したか */}
@@ -65,9 +73,13 @@ function Inset() {
           <path d="M-7 -7L7 7M7 -7L-7 7" stroke="var(--color-error)" strokeWidth={4} />
         </g>
       ) : null}
-      <g fontSize={font} fill="var(--color-ink)" textAnchor="end">
-        <text x={box.x + box.w} y={box.y + box.h + font * 1.2} fill="var(--color-muted)">{label} <tspan fill="var(--color-ink)" fontWeight={700}>{lift.toFixed(2)} mm</tspan></text>
-        <text x={box.x + box.w} y={box.y + box.h + font * 2.45} fill={isHit ? 'var(--color-changed)' : 'var(--color-muted)'} fontWeight={isHit ? 700 : 400}>{isHit ? '衝突' : 'すき間'} <tspan fill={isHit ? 'var(--color-changed)' : 'var(--color-ink)'} fontWeight={700}>{Math.max(gap, 0).toFixed(2)} mm</tspan></text>
+      {/* 倍率 */}
+      <rect x={box.x + 1} y={box.y + box.h - font * 1.25 - 1} width={font * 1.7} height={font * 1.25} rx={3} fill="var(--color-panel)" />
+      <text x={box.x + 1 + font * 0.85} y={box.y + box.h - font * 0.4} fontSize={font * 0.9} textAnchor="middle" fill="var(--color-ink)">×{zoom}</text>
+      <g fontSize={font} textAnchor="end">
+        {lines.map(([name, value, isGap = false], k) => (
+          <text key={k} x={right} y={box.y + box.h + font * 1.25 * (k + 1)} fill={isGap && isHit ? 'var(--color-changed)' : 'var(--color-muted)'} fontWeight={isGap && isHit ? 700 : 400}>{name}{name !== '' && value !== '' ? ' ' : ''}<tspan fill={isGap && isHit ? 'var(--color-changed)' : 'var(--color-ink)'} fontWeight={700}>{value}</tspan></text>
+        ))}
       </g>
     </svg>
   );
@@ -76,7 +88,9 @@ function Inset() {
 const root = createRoot(document.getElementById('root') as HTMLElement);
 flushSync(() => root.render(
   <div className="bg-panel" style={{ position: 'relative', width, height }}>
-    <Cutaway engine={engine} shown={{ state, events: [], position: 1, elapsed: null }} cylinder={0} size={{ width, height }} isSmall={false} strongest={null} returned={null} text={ja} />
+    <Cutaway engine={engine} shown={{ state, events: [], position: 1, elapsed: null }} cylinder={0} size={{ width, height }} isSmall={false} strongest={null} returned={null} text={isEnglish ? en : ja} />
+    {/* 当たったら、回る向きの矢印は描かない（9.5） */}
+    {isHit ? <style>{'g:has(> [data-part="arrow"]) { display: none }'}</style> : null}
     <Inset />
   </div>,
 ));
