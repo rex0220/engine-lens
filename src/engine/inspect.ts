@@ -99,8 +99,9 @@ export function inspect(engine: Engine, state: State, cylinder = 0): Reading {
   const inertiaHalfSlope = engine.chambers.reduce((sum, { delay, shapeAt }) => sum + shapeAt(cylinderAngle(angle, delay)).inertiaHalfSlope, 0);
   const gas = gasTorque(engine, state);
   const collision = collisionOf(engine, state);
-  const isHeld = isStopped(engine, state);
-  // 止まっている間は、抵抗がガスのトルクをちょうど打ち消す。当たるのと同時に速さが 0 になったときも同じ
+  // 止まっている間は、抵抗がガスのトルクをちょうど打ち消す。当たるのと同時に速さが 0 になったときも、弁がピストンを止めているので、
+  // ガスのトルクが摩擦と負荷を越えていても同じ（2dC-01）
+  const isHeld = isStopped(engine, state) || (omega === 0 && collision !== null);
   const direction = Math.sign(omega !== 0 ? omega : gas);
   const resistance = isHeld ? -gas : -direction * (engine.friction + controls.load + engine.frictionPerSpeed * Math.abs(omega));
   const [pressure, temperature] = [pressureOf(engine.gas, content.energy, volume), temperatureOf(propertiesOf(engine.gas, engine.fuel, content), content)];

@@ -263,7 +263,7 @@ export const en: Text = {
         'pushed-back': (mass) => `The intake valve has not closed yet, so a net ${mass} of gas was pushed back into the intake.`,
         'let-out': (mass) => `The exhaust valve has already closed, and a net ${mass} of gas left through the intake valve, which has begun to open.`,
       },
-      openedEarly: (angle, lead, pressure) => `At ${angle}, the exhaust valve opened partway through the expansion, ${lead} earlier than it would without the slip. The pressure is still ${pressure}. From here, the push on the piston fades.`,
+      openedEarly: (angle, lead, pressure) => `At ${angle}, the exhaust valve opened partway through the expansion, ${lead} earlier than it would without the slip. The pressure is still ${pressure}. From here, gas that could still push the piston escapes.`,
     },
     unlit: {
       exhausted: (progress) => `The injected fuel never ignited. The ignition progress reached only ${progress}, and the fuel leaves unburned with the exhaust.`,

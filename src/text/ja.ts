@@ -303,7 +303,7 @@ export const ja = {
         'let-out': (mass: string) => `排気弁はもう閉じ、開き始めた吸気弁から、ガスが、差し引きで ${mass}、吸気側へ出ました。`,
       },
       /** `lead` は、ずれの無いときより早い角度 */
-      openedEarly: (angle: string, lead: string, pressure: string) => `${angle} で、排気弁が、ずれの無いときより ${lead} 早く、膨張の途中で開きました。圧力は、まだ ${pressure} あります。ここから、ピストンを押す力が抜けていきます。`,
+      openedEarly: (angle: string, lead: string, pressure: string) => `${angle} で、排気弁が、ずれの無いときより ${lead} 早く、膨張の途中で開きました。圧力は、まだ ${pressure} あります。ピストンを押せるガスが、ここから排気側へ出ていきます。`,
     },
     unlit: {
       exhausted: (progress: string) => `噴いた軽油に、火は付きませんでした。着火の進みは ${progress} までで、燃えずに排気されます。`,

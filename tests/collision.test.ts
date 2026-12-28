@@ -247,6 +247,28 @@ describe('着いた瞬間に、速さがちょうど 0 になる（STP-15、付�
     expect(inspect(engine, next)).toMatchObject({ stopped: false, stroke: 'exhaust', valves: { collision: { isBackward: false } } });
   });
 
+  it.each([[0.005, 964.208], [0.02, 478.989]])('圧縮の終わりに、ガスが強く押し返すところで起きても、抵抗がガスのトルクを打ち消し、正味は 0（2dC-01）。慣性 %d', (inertia, near) => {
+    // 画面からは作れない弁の時期。吸気弁が 400° まで開いていて、まだ閉じ切らないうちに、ピストンが当たる
+    const { engine, rpm } = barely((value) =>
+      belted(8, (json) => {
+        json.belt.lift = 4;
+        Object.assign(json.cylinders[0], { stroke: 20, rod: 40, compressionRatio: 25 });
+        Object.assign(json.intake, { open: 40, close: 280 });
+        json.crankshaft.inertia = inertia;
+        Object.assign(json.start, { from: 'kick', rpm: value, throttle: 0, load: 0, spark: false });
+      }));
+    expect(rpm).toBeCloseTo(near, 2);
+    const { next, events } = crashed(engine);
+    expect([next.angle, next.omega, kindsOf({ events })]).toEqual([329.455849, 0, ['collision']]);
+    const { torque, stopped } = inspect(engine, next);
+    // 摩擦では支え切れない。支えているのは、弁
+    expect(torque.gas).toBeLessThan(-20 * engine.friction);
+    expect([torque.resistance, torque.net, stopped]).toEqual([-torque.gas, 0, false]);
+    // 当たっていても、速さがあれば、抵抗は摩擦と負荷だけ
+    const moving = inspect(engine, withState(next, { omega: 10 })).torque;
+    expect(moving.resistance).toBeCloseTo(-(engine.friction + 10 * engine.frictionPerSpeed), 12);
+  });
+
   it('0° で起きれば、サイクルの番号は進むが、初めの勢いは変えない（3.4）', () => {
     const { engine } = barely((value) => atZero((json) => (json.start.rpm = value)));
     const { next, events, from } = crashed(engine);

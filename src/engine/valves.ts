@@ -118,10 +118,8 @@ export interface ValveTrainShape {
   readonly gap: number;
   /** ピストンが、上死点から下がった長さ */
   readonly travelAt: (angle: number) => number;
-  /** 弁の開閉の角度。当たる範囲の端が同じ目盛りなら、同じ数にする。0° より前の角度を折り返すと、最後の桁が、格子の数と違うことがある */
-  readonly stops: readonly number[];
 }
-export function createValveTrain({ valves, lift, gap, travelAt, stops }: ValveTrainShape): ValveTrain {
+export function createValveTrain({ valves, lift, gap, travelAt }: ValveTrainShape): ValveTrain {
   const liftAt = (valve: ValveName, angle: number): number => lift * openingAt(valves[valve], angle);
   const clearanceAt = (valve: ValveName, angle: number): number => gap + travelAt(angle) - liftAt(valve, angle);
   const folded = (valve: ValveName) => (angle: number): number => clearanceAt(valve, foldAngle(angle));
@@ -131,7 +129,7 @@ export function createValveTrain({ valves, lift, gap, travelAt, stops }: ValveTr
       const endOf = (step: 1 | -1): TickEnd => ({ tick: tickOf(edgeFrom(folded(valve), angle, step)), valves: [valve] });
       return { from: endOf(-1), to: endOf(1) };
     }));
-  const endOf = ({ tick, valves: names }: TickEnd): ContactEnd => ({ angle: stops.find((stop) => tickOf(stop) === tick) ?? tick / 1e6, valves: names });
+  const endOf = ({ tick, valves: names }: TickEnd): ContactEnd => ({ angle: tick / 1e6, valves: names }); // 弁の開閉と同じ目盛りなら、同じ数になる
   return { liftAt, clearanceAt, valleys, contacts: mergeZones(zones).map(({ from, to }) => ({ from: endOf(from), to: endOf(to) })) };
 }
 

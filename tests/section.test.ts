@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { type Engine, initialState, type State } from '../src/engine';
+import { type Engine, initialState, type State, trace } from '../src/engine';
 import { advance, type StepLimits } from '../src/engine/section';
 import { gasTorque, isStopped, kineticEnergy } from '../src/engine/state';
-import { changed, engineOf, ENOUGH, isBalanced, isDeepFrozen, type Json, move, rpmOf, run, sample, SAMPLE_IDS, SINGLES, stepPair, totalAngle, untilZero, withState, ZERO } from './helpers';
+import { belted, changed, engineOf, ENOUGH, isBalanced, isDeepFrozen, type Json, move, rpmOf, run, sample, SAMPLE_IDS, SINGLES, stepPair, totalAngle, untilZero, withState, ZERO } from './helpers';
 
 const kinds = (events: readonly { kind: string }[]): string[] => events.map(({ kind }) => kind);
 const idle = engineOf(sample('idle-1'));
@@ -10,6 +10,12 @@ const idle = engineOf(sample('idle-1'));
 const kick = (rpm: number, start: Json = {}): Engine => engineOf(changed('kick-start-1', (json) => Object.assign(json.start, { rpm, ...start })));
 
 const LIMITS = (micro: number): StepLimits => ({ angle: 0.25, time: micro * 1e-6 });
+
+/** 吸気弁の開きと排気弁の閉じだけを変える */
+const together = (open: number, close: number) => (json: Json): void => {
+  json.intake.open = open;
+  json.exhaust.close = close;
+};
 
 describe('1 区間（STP-01・ENG-04）', () => {
   it('1,000 サイクル進めても、角度はちょうど 15° の倍数', () => {
@@ -86,6 +92,28 @@ describe('できごと（STP-09）', () => {
     const engine = kick(700, { advance: degrees });
     const { events } = run(engine, initialState(engine), ({ angle }) => angle >= 480);
     expect(events.filter(({ kind }) => kind === 'spark')).toEqual([{ kind: 'spark', angle: 345, cylinder: 0 }]);
+  });
+
+  it.each<[string, Json, number]>([
+    ['ずれ無し', belted(0, together(-4.876544, 715.123456)), 715.123456],
+    ['1 コマ遅れ', belted(1, together(-4.876544, 715.123456)), 10.123456],
+    ['5 コマ早い', belted(-5, together(-32.636372, 687.363628)), 612.363628],
+    ['`belt` の無い定義', changed('idle-1', together(10.386711, 730.386711)), 10.386711],
+  ])('%s: 2 つの弁が同じ角度なら、折り返しても 1 つの停留点になり、途中の点も 1 つ（AD-14、2dC-02）', (_, json, angle) => {
+    const engine = engineOf(json);
+    let state = initialState(engine);
+    for (let i = 0; i < 60; i += 1) {
+      const result = move(engine, state);
+      const both = result.events.filter(({ kind }) => kind === 'intake-open' || kind === 'exhaust-close');
+      if (both.length > 0) {
+        expect(both.map((event) => event.angle)).toEqual([angle, angle]);
+        const points = trace(engine, state)!.points.filter((point) => Math.abs(point.state.angle - angle) < 1e-3);
+        expect(points.map((point) => point.state.angle)).toEqual([angle]);
+        return;
+      }
+      state = result.next;
+    }
+    throw new Error('弁が動かない');
   });
 
   it('弁の角度が目盛りやほかの弁と重なっても、正転でも逆転でも 1 回ずつ', () => {

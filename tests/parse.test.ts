@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { advance, initialState, parseEngine } from '../src/engine';
+import { foldAngle } from '../src/engine/units';
 import { LAYOUT_IDS, LAYOUTS } from '../src/share/layout';
-import { arranged, changed, coldDiesel, diesel, engineOf, isDeepFrozen, type Json, knocking, MULTI, problems, repeated, sample, SAMPLE_IDS } from './helpers';
+import { arranged, belted, changed, coldDiesel, diesel, engineOf, hydrogen, isDeepFrozen, type Json, knocking, MULTI, problems, randomNumbers, repeated, sample, SAMPLE_IDS } from './helpers';
 
 const broken = (change: (json: Json) => void): string[] => problems(changed('idle-1', change));
 /** "a.b[0].c" の場所の値を書き換える。 */
@@ -353,6 +354,28 @@ describe('検査を通った定義（DEF-05・DEF-06・ENG-06）', () => {
     );
     expect([intake.open, intake.close, exhaust.open, exhaust.close]).toEqual([0, 220, 500, 720]);
     expect(valveStops.map(({ angle }) => angle)).toEqual([0, 220, 500, 0]);
+  });
+
+  it('停留点の角度は、0〜720° に折り返した後も、格子の数のまま。どの燃料でも、何気筒でも、ずらしても同じ（AD-14、2dC-02）', () => {
+    const random = randomNumbers(29);
+    const micro = (from: number, to: number): number => Math.round((from + (to - from) * random()) * 1e6) / 1e6;
+    let differs = 0;
+    for (let i = 0; i < 400; i += 1) {
+      const [open, close, begin, end] = [micro(-60, 20), micro(180, 280), micro(450, 540), micro(680, 760)];
+      const turn = (json: Json): void => {
+        Object.assign(json.intake, { open, close });
+        Object.assign(json.exhaust, { open: begin, close: end });
+      };
+      const slip = Math.floor(random() * 17) - 8;
+      const kinds = [[changed('idle-1', turn), 0], [repeated(changed('idle-1', turn), MULTI[i % MULTI.length]!), 0], [diesel(turn), 0], [hydrogen(turn), 0], [belted(slip, turn), slip]] as const;
+      const [json, teeth] = kinds[i % kinds.length]!;
+      for (const { angle, crank } of engineOf(json).valveStops) {
+        for (const each of [angle, crank]) expect([each, each >= 0 && each < 720]).toEqual([Math.round(each * 1e6) / 1e6, true]);
+      }
+      expect(engineOf(json).valveStops.slice(0, 4).map(({ angle }) => Math.round(angle * 1e6))).toEqual([open, close, begin, end].map((angle) => (Math.round(angle * 1e6) + teeth * 15e6 + 1440e6) % 720e6));
+      if ([open, end].some((angle) => foldAngle(angle) !== Math.round(foldAngle(angle) * 1e6) / 1e6)) differs += 1;
+    }
+    expect(differs).toBeGreaterThan(50);
   });
 
   it('「回っているところから」と「キック」', () => {

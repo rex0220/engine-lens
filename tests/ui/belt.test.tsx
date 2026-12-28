@@ -203,6 +203,23 @@ describe('断面図の部品だけを描く（UI-01・UI-19）', () => {
     for (const angle of [0, 15, 359.999999, 360, 600, 705, 711.7]) expect(closeupOf(draw(engine, at(engine, angle)))).toBe(closeupOf(draw(engine, at(engine, angle, -100))));
   });
 
+  it.each<[string, Partial<Settings>, number, 'intake' | 'exhaust']>([
+    ['遅れて、排気弁が狭い', { slip: 4 }, 690, 'exhaust'],
+    ['遅れて、排気弁が当たった', { slip: 5 }, 704.980649, 'exhaust'],
+    ['早まって、吸気弁が狭い', { slip: -4 }, 15, 'intake'],
+    ['早まって、吸気弁が当たった', { slip: -5 }, 716.902589, 'intake'],
+  ])('%s: 点線の先は、拡大している弁の、下の面の左の端（2dD-06）', (_, changes, angle, valve) => {
+    const engine = rebuilt(changes);
+    const svg = draw(engine, at(engine, angle));
+    const placeOf = (name: string): readonly number[] => /^translate\((\S+) (\S+)\)$/.exec(svg.querySelector(`[data-part="${name}"]`)!.getAttribute('transform')!)!.slice(1).map(Number);
+    const [x, y] = placeOf(valve) as [number, number];
+    const [, endX, endY] = /L(\S+) (\S+)$/.exec(svg.querySelector('[data-part="closeup-link"]')!.getAttribute('d')!)!.map(Number) as [number, number, number];
+    expect(inspect(engine, at(engine, angle)).valves![valve].lift * 1000).toBeGreaterThan(5);
+    // 弁の傘の半分の幅は 13 mm。線は、1 mm だけ手前で止まる
+    expect([endX, endY]).toEqual([expect.closeTo(x - 13 - 1, 9), expect.closeTo(y, 9)]);
+    expect(svg.querySelector('[data-part="closeup-text"]')!.textContent).toContain(TEXTS.ja.valves.lifts[valve]);
+  });
+
   it('すき間が 3 mm より狭ければ、幅の広い帯。3 mm ちょうどからは、まん中の線', () => {
     const engine = rebuilt({ slip: 4 });
     const wideAt = (angle: number): readonly [number, number] => {
@@ -340,6 +357,18 @@ describe('波形（UI-05・UI-19、9.5）', () => {
     // 5 コマ早い吸気弁は 635°〜145° なので、左の端が 0° になる
     expect(markOf(drawWave(late))).toBeCloseTo(left + ((right - left) * 704.980649) / 720, 6);
     expect(hereOf(drawWave(edge))).toBeCloseTo(right, 6);
+  });
+
+  it('小さい波形と、大きくても低い波形では、衝突の印も、ほかの上の端の印も描かない（7.5、2dD-05）', () => {
+    const player = playerAt(rebuilt({}), 14);
+    const marksIn = (size: { readonly width: number; readonly height: number }, isSmall: boolean): readonly number[] => {
+      const { container, unmount } = render(<WaveChart engine={player.engine} shown={player.shown} span={createRecent(player).at(player.latest)} cylinder={0} wave="torque" size={size} isSmall={isSmall} text={TEXTS.ja} />);
+      const counts = ['collision-angle', 'intake-open', 'exhaust-open', 'spark-angle'].map((name) => container.querySelectorAll(`[data-part="${name}"]`).length);
+      unmount();
+      return counts;
+    };
+    expect(marksIn({ width: 840, height: 423 }, false).every((count) => count > 0)).toBe(true);
+    expect([marksIn({ width: 840, height: 423 }, true), marksIn({ width: 840, height: 149 }, false)]).toEqual([[0, 0, 0, 0], [0, 0, 0, 0]]);
   });
 
   it('衝突した区間の記録が無くても、いまの状態から、同じ所に描く', () => {

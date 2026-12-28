@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { advance, CYCLE, cylinderAngle, DEFAULT_HISTORY_LIMIT, type EventKind, inspect, MOST_SLIP, shakeOrders, TOOTH, trace } from '../src/engine';
-import { AMBIENT, DIESEL_OIL, GASOLINE, HYDROGEN_DIRECT, HYDROGEN_PORT, RESIDUAL_TEMPERATURE, volumeShareOf, WORKING_GAS } from '../src/engine/gas';
+import { AMBIENT, DIESEL_OIL, GASOLINE, HYDROGEN_DIRECT, HYDROGEN_PORT, volumeShareOf, WORKING_GAS } from '../src/engine/gas';
 import { dieselDelay, gasolineDelay, hydrogenDelay, LEANEST, RAPID_BURN } from '../src/engine/ignition';
 import { collisionOf, isNarrow, LEAST_BACKFIRE } from '../src/explain';
 import { NOTCH } from '../src/engine/section';
@@ -874,11 +874,16 @@ describe('案内の中身（HLP-02）', () => {
         const speeds = [1, 2, 3].map((teeth) => rpmOf(side * teeth));
         expect([side, speeds[0]! < rpmOf(0), speeds[1]! < speeds[0]! * 0.9, speeds[2]! < speeds[1]! * 0.9]).toEqual([side, true, true, true]);
       }
-      // 絞りを狭めたままだと、弁が遅れるほど上がる（標準のアイドルの絞り）
+      // 負荷をかけず、絞りを少しだけ開いたときは、4 コマまで、弁が遅れるほど上がる（標準のアイドルの絞り）
       const { throttle } = STANDARD;
-      const idling = [0, 1, 2, 4].map((slip) => rpmOf(slip, { throttle, load: 0, rpm: STANDARD.rpm }, 40));
+      const idling = [0, 1, 2, 3, 4].map((slip) => rpmOf(slip, { throttle, load: 0, rpm: STANDARD.rpm }, 40));
       expect(idling).toEqual([...idling].sort((a, b) => a - b));
-      expect(idling[3]).toBeGreaterThan(idling[0]! * 1.1);
+      expect(idling[4]).toBeGreaterThan(idling[0]! * 1.1);
+      // 条件の外では、そうならない（2dD-03）: 実験の負荷を残したまま、絞りだけを狭める。絞りを閉じ切る。当たらない圧縮比で、もっと遅らせる
+      expect([0, 4].map((slip) => rpmOf(slip, { throttle }, 40))).toEqual([0, 0]);
+      expect([0, 4].map((slip) => rpmOf(slip, { throttle: 0, load: 0, rpm: STANDARD.rpm }, 40))).toEqual([0, 0]);
+      const [fourth, seventh] = [4, 7].map((slip) => rpmOf(slip, { ratio: 8, throttle, load: 0, rpm: STANDARD.rpm }, 40)) as [number, number];
+      expect(seventh).toBeLessThan(fourth * 0.9);
       // 遅れると、圧縮の初めに、開いている吸気弁からガスが減る。早まると、排気弁の開くときの圧力が、大気圧より高い
       const pushed = moveOn(playerOf(BELT, { slip: 3 }), ({ record: { state: { cycle, angle } } }) => cycle === 1 && angle === 225);
       const { mass } = pushed.record.state.chambers[0];
@@ -887,13 +892,16 @@ describe('案内の中身（HLP-02）', () => {
       expect([pushed.record.state.angle < intake.close, exhaust.close - CYCLE < 225, pushed.record.state.chambers[0].mass < mass]).toEqual([true, true, true]);
       const opening = moveOn(playerOf(BELT, { slip: -3 }), ({ record: { state: { cycle, angle } } }) => cycle === 1 && angle === 450);
       expect([opening.engine.chambers[0].exhaust.open < 540, inspect(opening.engine, opening.record.state).pressure > 3 * AMBIENT.pressure]).toEqual([true, true]);
-      expectWords(word(4, 5), ['低い回転で絞りを開いているときは、ずれが 2 コマ、3 コマと大きくなるほど、力が落ちます', '吸ったガスの一部が、圧縮の初めに、吸気側へ押し戻されます', 'ガスがまだピストンを押せるうちに、排気弁が開きます', '絞りを狭めたままだと、弁が遅れるほど、かえって回転が上がります'], ['At a low speed with the throttle open, the engine loses more and more power as the slip grows to 2 or 3 teeth', 'some of the gas that was drawn in is pushed back into the intake at the start of compression', 'the exhaust valve opens while the gas could still push the piston', 'the later the valves, the higher the speed']);
-      expectWords((texts) => texts.words[4]!.note!, ['1 コマの角度、弁の揚程、弁とピストンの形（閉じた弁は天井とそろい、ピストンは平ら）は、仮のものです', '本物のエンジンの点検や整備には使えません'], ['The angle of 1 tooth, the valve lift and the shapes (closed valves flush with the roof and a flat piston) are assumed', 'Do not use it to inspect or repair a real engine']);
+      expectWords(word(4, 5), ['低い回転で絞りを開いているときは、ずれが 2 コマ、3 コマと大きくなるほど、力が落ちます', '吸ったガスの一部が、圧縮の初めに、吸気側へ押し戻されます', 'ガスがまだピストンを押せるうちに、排気弁が開きます', '[標準のアイドル] のように、負荷をかけず、絞りを少しだけ開いたときは、4 コマ遅れまでは、弁が遅れるほど、かえって回転が上がります'], ['At a low speed with the throttle open, the engine loses more and more power as the slip grows to 2 or 3 teeth', 'some of the gas that was drawn in is pushed back into the intake at the start of compression', 'the exhaust valve opens while the gas could still push the piston', 'With no load and the throttle only slightly open, as in [Standard idle], the opposite happens: up to 4 teeth, the later the valves, the higher the speed']);
+      expectWords((texts) => texts.words[4]!.note!, ['1 コマの角度、弁の揚程、弁とピストンの形（閉じた弁は天井とそろい、ピストンは平ら）は、仮のものです', '本物のエンジンの点検や整備には使えません', `排気側から戻るガスは、燃料の無い、${f.temperature(AMBIENT.temperature)} のガスとします`, '弁がカムの動きから遅れること、弁の傾き、吸気管の圧力、燃えたガスが多く残ったときの燃えにくさは、計算していません'], ['The angle of 1 tooth, the valve lift and the shapes (closed valves flush with the roof and a flat piston) are assumed', 'Do not use it to inspect or repair a real engine', `Gas that comes back from the exhaust side is assumed to hold no fuel and to be at ${f.temperature(AMBIENT.temperature)}`, 'Valves that lag behind the cam, the tilt of the valves, the pressure in the intake pipe, and how a lot of burnt gas slows the burning are not calculated']);
       expectWords((texts) => texts.start.experiments.note!, ['ベルトの 1 コマの角度、弁の揚程、弁とピストンの形も、仮のものです'], ['The angle of a belt tooth, the valve lift and the shapes of the valves and the piston are assumed as well']);
 
       // 画面の見かた。倍率は tests/ui/help.test.tsx で、画面と比べる
       expect([isNarrow(0.00299), isNarrow(0.003)]).toEqual([true, false]);
       expectWords(screenOf(4, 0), ['3 倍に拡大した図', '3 mm より狭くなると、幅の広い帯になります'], ['enlarged 3 times', 'a wide band when it is under 3 mm']);
+      // 小さい波形に、上の端の印が無いことは tests/ui/belt.test.tsx で確かめた（2dD-05）
+      expectWords(screenOf(4, 1), ['大きく見ると、当たった角度に、[衝突] の印が付きます'], ['When the waveform is large, a [Collision] mark appears at the angle where a valve hit']);
+      expectWords((texts) => texts.screen[0]!.note!, ['波形が小さいときは、上の端の印を省きます'], ['When the waveform is small, the marks along the top are left out']);
       expectWords(screenOf(4, 3), [`直近の ${CYCLE}° でいちばん狭かったすき間`], [`the smallest clearance in the last ${CYCLE}°`]);
       expectWords((texts) => texts.screen[4]!.note!, ['弁の動きと、すき間は、計算のとおりです', '弁がピストンにぶつかる力、弁の曲がり、その後の動きと、動いている途中でベルトがずれることは、計算していません'], ['The motion of the valves and the clearance follow the calculation', 'The force of the hit, the bending of the valve, what happens afterward, and a belt that slips while the engine is running are not calculated']);
       expectWords((texts) => texts.screen[0]!.note!, ['弁の動く大きさも、[ベルトのずれ] のほかの実験では、模式です'], ['so is how far the valves move, except in [Belt slip]']);
@@ -1189,21 +1197,21 @@ describe('README と LICENSE（REL-02、UI-07）', () => {
     const { engine } = playerOf(BELT);
     const { liftAt } = engine.valveTrain!;
     const lift = Number((1000 * Math.max(...Array.from({ length: CYCLE }, (_, angle) => liftAt('exhaust', angle)))).toFixed(6));
-    const kelvin = RESIDUAL_TEMPERATURE;
-    // 絞りを狭めたままだと、弁が遅れるほど回転が上がることは、上の「ベルトのずれのことば」で確かめた
+    const kelvin = AMBIENT.temperature; // 弁の外のガスの温度。流れの計算がこの値を使うことは、physics.test.ts で確かめた（2dD-01）
+    // 負荷をかけず、絞りを少しだけ開いたときは、4 コマ遅れまで回転が上がることは、上の「ベルトのずれのことば」で確かめた
     const words: Readonly<Record<Language, readonly string[]>> = {
       ja: [
         `ベルトの 1 コマをクランクの ${TOOTH}° とし、弁は、いちばん大きく開いたときに ${lift} mm 下がるものとします。閉じた弁は燃焼室の天井とそろい、ピストンの上の面は平らとします。どれも**仮の値**と仮の形です`,
         '当たらないようにしたエンジンもあります。この教材では、当たるかどうかは、ずれと圧縮比だけで決まります', 'この仮の形での答えなので、本物のエンジンの点検や整備には使えません',
         '弁がピストンにぶつかる力、弁の曲がり、その後の動き、動いている途中でベルトがずれること、回転が速いときに弁がカムの動きから遅れること、弁の傾きを、計算していません',
-        `排気側から戻るガスは、燃料の無い、${f.temperature(kelvin)}（${kelvin} K）のガスとします。燃えたガスが多く残っても、同じ速さで燃えるものとし、吸気管の圧力も計算しません`, '絞りを狭めたまま弁を遅らせると、かえって回転が上がります。本物より、よく回っているおそれがあります',
+        `排気側から戻るガスは、燃料の無い、${f.temperature(kelvin)}（${kelvin} K）のガスとします。燃えたガスが多く残っても、同じ速さで燃えるものとし、吸気管の圧力も計算しません`, 'そのため、「標準のアイドル」のように、負荷をかけず、絞りを少しだけ開いたときは、弁を 1〜4 コマ遅らせると、かえって回転が上がります。本物より、よく回っているおそれがあります',
         '弁の動く大きさも、「ベルトのずれ」のほかの実験では、模式です', '「ベルトのずれ」のほかの実験では、弁とピストンのすき間を計算していません',
       ],
       en: [
         `1 tooth of the belt is assumed to be ${TOOTH}° of crank angle, and a valve moves down by ${lift} mm when it is open the widest. Closed valves are flush with the roof of the combustion chamber, and the top of the piston is flat. These values and shapes are all **placeholders**`,
         'so that the valves cannot hit. Here, only the slip and the compression ratio decide whether they do', 'the answer for these assumed shapes only, so do not use it to inspect or repair a real engine',
         'The force of the hit, the bending of the valve, what happens afterward, a belt that slips while the engine is running, valves that lag behind the cam at high speed, and the tilt of the valves are not calculated',
-        `assumed to hold no fuel and to be at ${f.temperature(kelvin)} (${kelvin} K). The mixture is assumed to burn at the same speed even when a lot of burnt gas remains, and the pressure in the intake pipe is not calculated`, 'with the throttle almost closed, late valves make the engine run faster, perhaps more so than in a real engine',
+        `assumed to hold no fuel and to be at ${f.temperature(kelvin)} (${kelvin} K). The mixture is assumed to burn at the same speed even when a lot of burnt gas remains, and the pressure in the intake pipe is not calculated`, 'with no load and the throttle only slightly open, as in `Standard idle`, valves that are 1 to 4 teeth late make the engine run faster, perhaps more so than in a real engine',
         'so is how far the valves move, except in the belt slip experiment', 'Only `Belt slip` calculates the clearance between the valves and the piston',
       ],
     };

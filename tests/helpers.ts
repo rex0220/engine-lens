@@ -189,7 +189,7 @@ export function barely(make: (rpm: number) => Json) {
     const rpm = (low + high) / 2;
     const engine = engineOf(make(rpm));
     const { state } = run(engine, initialState(engine), (each) => each.omega === 0 || engine.valveTrain!.contacts.some(({ from }) => from.angle === each.angle));
-    const isThere = state.angle === engine.valveTrain!.contacts[0]?.from.angle;
+    const isThere = engine.valveTrain!.contacts.some(({ from }) => from.angle === state.angle);
     if (isThere && state.omega === 0) return { engine, rpm };
     if (isThere) high = rpm;
     else low = rpm;

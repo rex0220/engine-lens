@@ -143,18 +143,19 @@ export function compileEngine(definition: EngineDefinition): Engine {
   const pistonOf = (angle: number): Piston => pistonAt(radius, cylinder.rod * MM, angle);
   const throttleArea = definition.fuel === 'diesel' ? null : definition.intake.throttleArea * MM2;
   const chambers = mapCylinders([cylinder, ...others], (each): Chamber => ({ delay: each.delay, shapeAt: cylinderShape(each), intake, throttleArea, exhaust }));
+  // 720 を足し引きすると、最後の桁が格子の数からずれる。丸め直して、同じ角度の停留点が分かれないようにする（2dC-02）
+  const stopAt = (angle: number): number => snapAngle(foldAngle(angle));
   const valveStops = [
-    { angle: foldAngle(intake.open), forward: 'intake-open', backward: 'intake-close' },
-    { angle: foldAngle(intake.close), forward: 'intake-close', backward: 'intake-open' },
-    { angle: foldAngle(exhaust.open), forward: 'exhaust-open', backward: 'exhaust-close' },
-    { angle: foldAngle(exhaust.close), forward: 'exhaust-close', backward: 'exhaust-open' },
+    { angle: stopAt(intake.open), forward: 'intake-open', backward: 'intake-close' },
+    { angle: stopAt(intake.close), forward: 'intake-close', backward: 'intake-open' },
+    { angle: stopAt(exhaust.open), forward: 'exhaust-open', backward: 'exhaust-close' },
+    { angle: stopAt(exhaust.close), forward: 'exhaust-close', backward: 'exhaust-open' },
   ] as const;
   const valveTrain = belt === null ? null : createValveTrain({
     valves: { intake, exhaust },
     lift: belt.lift * MM,
     gap: (cylinder.stroke * MM) / (cylinder.compressionRatio - 1),
     travelAt: (angle) => pistonOf(angle).travel,
-    stops: valveStops.map(({ angle }) => angle),
   });
   return deepFreeze({
     definition,

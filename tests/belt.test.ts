@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type Engine, initialState, type ValveName, valveAreaAt } from '../src/engine';
 import { advance } from '../src/engine/section';
+import { foldAngle } from '../src/engine/units';
 import { mergeZones, narrowestBetween, type TickZone } from '../src/engine/valves';
 import { belted, changed, diesel, engineOf, hydrogen, isDeepFrozen, type Json, knocking, MULTI, overlapped, picker, problems, randomDefinition, randomNumbers, repeated, run, sample } from './helpers';
 
@@ -167,7 +168,7 @@ describe('当たる範囲（PHY-17・STP-15、AD-48、付録 G.3）', () => {
     expect(contactsOf(json)).toEqual(expected);
   });
 
-  it('端が弁の開閉と同じ目盛りなら、同じ数にする。0° より前の角度を折り返すと、最後の桁が、目盛りの数と違うことがある', () => {
+  it('端が弁の開閉と同じ目盛りなら、同じ数になる。0° より前の角度を折り返しただけでは、最後の桁が、目盛りの数と違うことがある（2dC-02）', () => {
     // 排気弁に当たる角度と同じところで、吸気弁が開き始めるようにする
     let differs = 0;
     for (let value = 23; value <= 25; value += 0.02) {
@@ -176,10 +177,9 @@ describe('当たる範囲（PHY-17・STP-15、AD-48、付録 G.3）', () => {
         ratio(value)(json);
         json.intake.open = open;
       }));
-      const crank = engine.valveStops.find(({ forward }) => forward === 'intake-open')?.crank;
-      if (crank !== tick) differs += 1;
-      expect(crank).toBeCloseTo(tick, 9);
-      expect(trainOf(engine).contacts[0]?.from).toEqual({ angle: crank, valves: ['exhaust'] });
+      if (foldAngle(Math.round((open + 30) * 1e6) / 1e6) !== tick) differs += 1;
+      expect(engine.valveStops.find(({ forward }) => forward === 'intake-open')?.crank).toBe(tick);
+      expect(trainOf(engine).contacts[0]?.from).toEqual({ angle: tick, valves: ['exhaust'] });
     }
     expect(differs).toBeGreaterThan(0);
   });

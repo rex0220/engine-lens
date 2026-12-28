@@ -127,10 +127,12 @@ describe('弁の流れ（PHY-02）', () => {
     expect(emptied.fuel / emptied.mass).toBeCloseTo(0.05, 12); // 燃料は、ガスと同じ割合で出ていく
   });
 
-  it('排気の側から戻るガスに、燃料は無い。圧力が高ければ、吸気の弁からも出ていく', () => {
+  it('排気の側から戻るガスは、大気と同じ 300 K で、燃料は無い（2dD-01）。圧力が高ければ、吸気の弁からも出ていく', () => {
     const back = gasOnly({ exhaustArea: 1e-5 })(filled(5e4, 500, 0.02), 0);
     expect(back.mass).toBeGreaterThan(0);
     expect(back.fuel).toBe(0);
+    expect(back.energy / back.mass / cp).toBeCloseTo(300, 9);
+    expect(AMBIENT.temperature).toBe(300);
     const out = gasOnly({ intakeArea: 1e-5 })(filled(2e5, 500, 0.02), 0);
     expect(out.mass).toBeLessThan(0);
     expect(out.fuel / out.mass).toBeCloseTo(0.02, 12);

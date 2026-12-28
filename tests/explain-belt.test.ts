@@ -303,8 +303,8 @@ describe('狭くなったすき間・ガスの出入り・早く開いた排気�
       '吸気弁がまだ閉じていないので、ガスが、差し引きで 7.9 mg、吸気側へ押し戻されました。',
       'The intake valve has not closed yet, so a net 7.9 mg of gas was pushed back into the intake.'],
     ['3 コマ早い 455°', { slip: -3 }, 43,
-      '455° で、排気弁が、ずれの無いときより 45° 早く、膨張の途中で開きました。圧力は、まだ 0.448 MPa あります。ここから、ピストンを押す力が抜けていきます。',
-      'At 455°, the exhaust valve opened partway through the expansion, 45° earlier than it would without the slip. The pressure is still 0.448 MPa. From here, the push on the piston fades.'],
+      '455° で、排気弁が、ずれの無いときより 45° 早く、膨張の途中で開きました。圧力は、まだ 0.448 MPa あります。ピストンを押せるガスが、ここから排気側へ出ていきます。',
+      'At 455°, the exhaust valve opened partway through the expansion, 45° earlier than it would without the slip. The pressure is still 0.448 MPa. From here, gas that could still push the piston escapes.'],
     ['3 コマ早い 705°→720°', { slip: -3 }, 60,
       '排気弁はもう閉じ、開き始めた吸気弁から、ガスが、差し引きで 13.0 mg、吸気側へ出ました。',
       'The exhaust valve has already closed, and a net 13.0 mg of gas left through the intake valve, which has begun to open.'],
@@ -399,6 +399,20 @@ describe('狭くなったすき間・ガスの出入り・早く開いた排気�
     expect(Object.keys(seen).sort()).toEqual(['drawn-back', 'let-out', 'opened-early', 'pushed-back', '低い圧力で開いた', '逆転'].sort());
   }, 60_000);
 
+  it.each<[string, Partial<Settings>]>([['進角 −10°・1,500 rpm', { advance: -10 }], ['進角 0°・3,000 rpm', { advance: 0, rpm: 3000 }]])('燃えている間に開いて、その後に圧力が上がるなら、押す力が減るとは書かない（2dD-02）。8 コマ早い、圧縮比 8、%s', (_, changes) => {
+    const watched = watch({ slip: -8, ratio: 8, ...changes }, 37);
+    const { engine, record: { state: from } } = watched.player;
+    watched.player.step();
+    const [{ angle, pressure }] = topicsOf(watched, 'opened-early') as [TopicOf<'opened-early'>];
+    const { state: next } = watched.player.record;
+    // 開いた後にガスは減っていくのに、圧力は上がる
+    const opened = trace(engine, from)!.points.find(({ state }) => state.angle === angle)!.state;
+    expect([angle, next.angle, next.chambers[0].mass < opened.chambers[0].mass * 0.99, inspect(engine, next).pressure > pressure * 1.1]).toEqual([380, 390, true, true]);
+    expect(watched.lines().join()).toMatch(/圧力は、まだ 0\.\d+ MPa あります。ピストンを押せるガスが、ここから排気側へ出ていきます。/);
+    expect(watched.lines().join()).not.toMatch(/押す力|抜け|弱ま/);
+    expect(watched.lines('en').join()).not.toMatch(/fades|the push/);
+  });
+
   it('点火なし・絞り 12.4%・3 コマの両方の向きで、「燃えた」「押す力」と書かない', () => {
     for (const slip of [3, -3]) {
       const watched = watch({ slip, spark: false, throttle: 0.124, rpm: 1500, load: 0 });
@@ -406,7 +420,7 @@ describe('狭くなったすき間・ガスの出入り・早く開いた排気�
         watched.player.step();
         const told = BELT_TOPICS.flatMap((kind) => topicsOf(watched, kind)).length;
         const text = watched.lines().slice(1, 1 + told).join('');
-        expect(text, watched.lines().join('\n')).not.toMatch(/燃え|押す力/);
+        expect(text, watched.lines().join('\n')).not.toMatch(/燃え|押す力|押せる/);
       }
     }
   });
