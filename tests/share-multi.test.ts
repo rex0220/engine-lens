@@ -11,7 +11,7 @@ import { textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { MULTI, picker, PLAIN, randomNumbers, SHARED_IDS, withState } from './helpers';
+import { MULTI, picker, PLAIN, randomNumbers, SAMPLE_IDS, withState } from './helpers';
 import { bits, built, checkRecord, opened, problem, rangesFor, read, start, swapped, valueOf, written } from './shared';
 
 // 2 気筒以上の共有 URL（SHR-01〜06、docs/architecture.md 6.7・6.9）。1 気筒と同じ決まりは share.test.ts で確かめる。
@@ -207,7 +207,7 @@ describe('2 気筒以上の、他人の作った URL の検査（SHR-02）', () 
   ])('%s', (_, text, expected) => expect(problem(text)).toBe(expected));
 
   it('並びを組み替えられない実験の `layout` は断る（UI-14）', () => {
-    for (const id of SHARED_IDS) for (const layout of LAYOUT_IDS) {
+    for (const id of SAMPLE_IDS) for (const layout of LAYOUT_IDS) {
       const isOk = canDivide(id) && layout !== settingsOf(id).layout;
       expect([id, layout, problem(`${start(id)}&set=layout:${layout}`)]).toEqual([id, layout, isOk ? 'ok' : 'unreadable']);
     }

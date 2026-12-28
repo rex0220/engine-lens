@@ -6,7 +6,7 @@ import { LANGUAGES, type Language, TEXTS } from '../../src/text';
 import * as help from '../../src/text/help';
 import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, type HelpTab, README_URLS } from '../../src/text/help';
 import { HelpDialog } from '../../src/ui/panels/HelpDialog';
-import { background, button, choose, dialog, dialogOrNull, history as records, meter, openHelp, pass, press, pressEscape, region, select, settle, show, slide, slider } from './page';
+import { background, button, choose, dialog, dialogOrNull, figure, history as records, meter, openHelp, pass, press, pressEscape, region, select, settle, show, slide, slider } from './page';
 import { deliverClose, frame, isBooked, setCost } from './setup';
 
 // 使い方の案内のボタンとダイアログ（HLP-01〜05、docs/architecture.md 5.13）。文は tests/help.test.ts。
@@ -154,6 +154,14 @@ describe('`?` のボタンと中身（HLP-01・02・05）', () => {
     select(new RegExp(`^${t.settings.names.supply}`), 'direct');
     press(t.rebuild.apply);
     visit(15);
+    // ベルトのずれの実験。当たったところ。大きい断面図の拡大の倍率も、案内と同じ
+    choose('belt-1', language);
+    for (let count = 0; count < 11; count += 1) press(t.controls.step);
+    settle();
+    press(t.figures.names.section);
+    const [, zoom] = /×(\d+)/.exec(figure(new RegExp(`^${t.figures.names.section}`)).textContent)!;
+    expect(HELP_TEXTS[language].screen[4]!.rows[0]!.join()).toContain(language === 'ja' ? `${zoom} 倍に拡大した図` : `enlarged ${zoom} times`);
+    visit(0);
     const names = new Set(JSON.stringify(HELP_TEXTS[language]).match(NAME)!.map((name) => name.slice(1, -1)));
     expect(names.size).toBeGreaterThan(50);
     expect([...names].filter((name) => !seen.has(name))).toEqual([]);
@@ -506,20 +514,61 @@ describe('「始める前に」（HLP-02・06）', () => {
 });
 
 describe('手順（HLP-06 のうち、画面の文字で分かるところ）', () => {
+  const go = (name: string): void => {
+    press(name);
+    settle();
+  };
+  /** 「前と後」の行の、前と後 */
+  const comparedIn = (language: Language) => (name: string): readonly string[] => {
+    const t = TEXTS[language];
+    press(t.tabs.names.compare);
+    const row = [...region(t.tabs.title).querySelectorAll('tr')].find(({ children }) => children[0]?.textContent === name);
+    return row === undefined ? [] : [...row.children].slice(1).map(({ textContent }) => textContent);
+  };
+
+  it.each(BOTH)('%s: ベルトのずれの 3 つの手順を、書いたとおりに押すと、書いたとおりになる', (language) => {
+    const t = TEXTS[language];
+    const steps = HELP_TEXTS[language].start.steps.slice(17).map((texts) => texts.join());
+    expect(steps).toHaveLength(3);
+    const compared = comparedIn(language);
+    const cutaway = (): SVGSVGElement => figure(new RegExp(`^${t.figures.names.section}`));
+    show();
+    if (language === 'en') press('English');
+
+    choose('belt-1', language);
+    go(t.controls.nextStroke);
+    const [, angle] = (language === 'ja' ? /排気行程の ([\d.]+°) で/ : /At ([\d.]+°) in the exhaust stroke/).exec(steps[0]!)!;
+    expect(region(t.story.title).textContent).toContain(language === 'ja' ? `${angle} で、排気弁がピストンに当たりました。` : `At ${angle}, the exhaust valve hit the piston.`);
+    expect(cutaway().querySelectorAll('[data-part="collision"]')).toHaveLength(1);
+
+    go(t.changes.action(t.changes.restart, t.settings.names.slip));
+    go(t.controls.skip(100));
+    const [hit, apart] = compared(t.valves.title);
+    expect([hit!.includes(angle!), /[\d.]+ mm/.exec(apart!)![0]]).toEqual([true, /7\.\d+ mm/.exec(steps[1]!)![0]]);
+    expect(compared(t.settings.names.slip)).toEqual([t.settings.slip(5), t.settings.slip(0)]);
+    expect(steps[1]).toContain(`[${t.settings.slip(0)}]`);
+
+    // 1 コマずつ増やす。「前」には、1 つ前のずれの結果が残る
+    const rpms = [...steps[2]!.matchAll(/[\d,]+ rpm/g)].map(([rpm]) => rpm);
+    expect(rpms).toHaveLength(3);
+    for (const teeth of [1, 2, 3]) {
+      press(t.tabs.names.rebuild);
+      select(new RegExp(`^${t.settings.names.slip}`), String(teeth));
+      press(t.rebuild.apply);
+      go(t.controls.skip(100));
+      expect(compared(t.settings.names.slip)).toEqual([t.settings.slip(teeth - 1), t.settings.slip(teeth)]);
+      expect(steps[2]).toContain(`[${t.settings.slip(teeth)}]`);
+      if (teeth < 3) expect(compared(t.compare.speed)).toEqual([rpms[teeth - 1], rpms[teeth]]);
+    }
+    const [none, reversed] = compared(t.compare.zero.name);
+    const [, cycle] = (language === 'ja' ? /([\d]+) サイクル目の圧縮/ : /compression of cycle (\d+)/).exec(steps[2]!)!;
+    expect([none, reversed!.includes(t.story.cycle.nth(cycle!)), reversed!.toLowerCase()]).toEqual([t.compare.zero.none, true, expect.stringContaining(language === 'ja' ? '逆転' : 'revers')]);
+  });
+
   it.each(BOTH)('%s: 水素の 3 つの手順を、書いたとおりに押すと、書いたとおりになる', (language) => {
     const t = TEXTS[language];
-    const steps = HELP_TEXTS[language].start.steps.slice(14).map((texts) => texts.join());
-    expect(steps).toHaveLength(3);
-    const go = (name: string): void => {
-      press(name);
-      settle();
-    };
-    /** 「前と後」の行の、前と後 */
-    const compared = (name: string): readonly string[] => {
-      press(t.tabs.names.compare);
-      const row = [...region(t.tabs.title).querySelectorAll('tr')].find(({ children }) => children[0]?.textContent === name);
-      return row === undefined ? [] : [...row.children].slice(1).map(({ textContent }) => textContent);
-    };
+    const steps = HELP_TEXTS[language].start.steps.slice(14, 17).map((texts) => texts.join());
+    const compared = comparedIn(language);
     const story = (): string => region(t.story.title).textContent;
     const milligrams = (text: string): number => Number(/([\d.]+) mg/.exec(text)![1]);
     show();

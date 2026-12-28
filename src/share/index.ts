@@ -4,7 +4,7 @@ import { type Build, buildEngine, canDivide, controlKeysOf, differing, type Sett
 import { isLayoutId } from './layout';
 import { FIGURES, figuresFor, FIRST_LOOK, type Look, TABS, WAVES } from './look';
 
-// 共有 URL の `#` の後ろ（docs/architecture.md 5.12・6.7・7.7・8.7、SHR-01〜06）。
+// 共有 URL の `#` の後ろ（docs/architecture.md 5.12・6.7・7.7・8.7・9.7、SHR-01〜06）。
 //
 // 同じ記録と見え方からは、いつも同じ文字ができる。読むときは、他人が作ったものとして検査する。
 
@@ -23,8 +23,6 @@ export type ShareProblem = 'unreadable' | 'newer' | 'unknown-sample' | 'out-of-r
 export type ShareResult = { readonly ok: true; readonly shared: Shared } | { readonly ok: false; readonly problem: ShareProblem };
 
 const VERSION = '1';
-/** ベルトのずれの実験は、まだ URL にできない（9.10 の 4） */
-const isUnsupported = (sample: SampleId): boolean => sample === 'belt-1';
 /** これより長い文字は読まず、書かない（SHR-06） */
 export const MAX_LENGTH = 2000;
 /** 書く順 */
@@ -144,7 +142,6 @@ function readChoice<T extends string>(text: string | undefined, choices: readonl
  * 2,000 文字を超えるときは、直前の記録が無いものとして書く（SHR-04・SHR-06）。
  */
 export function encodeShare({ sample, settings, engine, opening: { state, before }, look }: Shared): string | null {
-  if (isUnsupported(sample)) return null;
   if ([state, before].some((each) => each !== undefined && restoreState(engine, each) === null)) return null;
   const now = writeState(engine, state);
   /** 省けるものは空 */
@@ -185,7 +182,7 @@ export function decodeShare(text: string): ShareResult {
   if ([...values.keys()].some((key) => !(KEYS as readonly string[]).includes(key))) return no('unreadable');
   const sample = values.get('e');
   if (sample === undefined) return no('unreadable');
-  if (!isSampleId(sample) || isUnsupported(sample)) return no('unknown-sample');
+  if (!isSampleId(sample)) return no('unknown-sample');
   const set = values.get('set');
   const settings = set === undefined ? settingsOf(sample) : readSettings(set, sample);
   if (settings === null) return no('unreadable');

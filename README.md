@@ -10,21 +10,22 @@ Engine Lens is a set of gasoline, diesel and hydrogen engines that run in your b
 
 ## What you can do
 
-- **Go forward and back.** `Step` turns the crank to the next 15° mark and `Step Back` returns it, with every value exactly as it was. `Next stroke` goes to the next top or bottom dead center, and `Run` keeps the engine moving at 1/10 to 1/200 of real speed. `Step` and `Next stroke` end early if the crank stops or reverses on the way. The history slider jumps to any of the last 100,000 records.
+- **Go forward and back.** `Step` turns the crank to the next 15° mark and `Step Back` returns it, with every value exactly as it was. `Next stroke` goes to the next top or bottom dead center, and `Run` keeps the engine moving at 1/10 to 1/200 of real speed. `Step` and `Next stroke` end early if the crank stops or reverses, or if a valve hits the piston, on the way. The history slider jumps to any of the last 100,000 records.
 - **Read what happened.** With each move, a short text built from the calculated values tells you how the pressure changed, how much the gas pushed, and how much friction and load used up. When the crank reverses or stops, it also says which stroke lost the energy.
 - **Compare four figures.** The cutaway, the waveform (net torque, pressure, temperature or speed), the view of all cylinders and the PV diagram always show the same moment. `All cylinders` appears with two or more cylinders and shows which stroke each one is in.
 - **Divide it into cylinders.** Run the same displacement as one cylinder or as an inline two, four or six. Select a cylinder, and the explanation, the cutaway and the PV diagram follow it. Change the `Cylinder layout` to see what happens to the speed fluctuation and to the force that shakes the mount.
 - **See fuel ignite by itself.** In the `Knocking` experiment, the mixture that the flame has not reached ignites by itself. In the two diesel experiments, the cutaway and the waveform show the delay from the injection of the fuel to its ignition. Change the octane number or the compression ratio, and it may not happen at all.
 - **Burn hydrogen.** In the two hydrogen experiments, choose whether the hydrogen mixes with the air in the intake pipe or is injected straight into the cylinder. That changes how much air gets in, and whether the mixture ignites during the intake and causes a `Backfire`.
+- **Let the belt slip.** In the `Belt slip` experiment, move the timing belt that drives the valves one tooth at a time. The cutaway enlarges the clearance between the valves and the piston. With a large slip, a valve hits the piston. Even a slip that does not makes the engine run differently.
 - **Change things on the way.** Adjust the throttle, the load and the spark advance, or switch the spark off. On a diesel engine, change how much fuel is injected and when.
 - **Rebuild and compare.** Change the flywheel inertia, the compression ratio, the counterweight and more, restart, and see the results before and after side by side. Values that differ from the standard are always listed, and you can restore them one by one.
-- **Return to the moment that matters.** `Just before` takes you back to the record right before the engine stopped, reversed, fired its spark, knocked, ignited during the intake and so on.
+- **Return to the moment that matters.** `Just before` takes you back to the record right before the engine stopped, reversed, fired its spark, knocked, ignited during the intake, hit a valve with the piston and so on.
 - **Share a moment.** `Copy URL` makes a link that opens the same engine at the same angle, in the same view. If there is an earlier record when you copy it, the link includes the one just before, so you can press `Step Back` once. When the link would be too long, it holds only the current state.
 - **Read the guide.** `?` in the top right opens a guide with first steps, an explanation of the screen, what the parts do and engine terms. The engine keeps running while you read.
 
 The interface is in English and Japanese.
 
-## Thirteen experiments
+## Fourteen experiments
 
 | Experiment | What to look for |
 |---|---|
@@ -34,6 +35,7 @@ The interface is in English and Japanese.
 | Spark too early | The gas burns before the piston reaches the top, and the crank turns backward |
 | Balancer shaft | The shaft cancels the first-order shaking. The second order remains |
 | Knocking | At a compression ratio of 13 with the throttle fully open, the 8.5% that the flame has not reached ignites by itself at 379.8°, and the pressure jumps. With an octane number of 100, it does not happen |
+| Belt slip | With the belt that drives the valves 5 teeth late, the piston hits the exhaust valve, which is still open, at 704.98°, right after the start. With no slip, they do not hit, and the engine keeps running. At a compression ratio of 8, not even 8 teeth make them hit |
 | Inline twin | The two pistons move up and down together and fire in turn, 360° apart. Some first-order shaking remains |
 | Inline four | While the selected cylinder compresses its gas, another cylinder is expanding and adds energy |
 | Inline six | An expansion stroke starts every 120°, so they overlap. The cylinders cancel each other’s shaking, both first and second order |
@@ -52,6 +54,8 @@ The interface is in English and Japanese.
 
 ![Backfire: on the left a cutaway where the mixture has ignited at the hot spot with the intake valve open, and 7.8 mg of gas goes back into the intake pipe, on the right an explanation of the ignition and the rise in pressure, a pressure waveform that jumps partway through the intake, the PV diagram, and a table with the energy of each stroke, the share of hydrogen and the gas that went back](docs/images/backfire-en.png)
 
+![Belt slip: on the left a cutaway where the piston has hit the open exhaust valve, marked with a ×, and an enlarged view of the hit, on the right an explanation of why it hit, the net torque waveform, the PV diagram, and a table with the energy of each stroke, the valve lift and the clearance](docs/images/collision-en.png)
+
 ## What is real and what is not
 
 - The motion and the numbers on screen are calculated from the mass and energy of the gas in the cylinder and the torques on the crank.
@@ -67,10 +71,14 @@ The interface is in English and Japanese.
 - Hydrogen is always mixed with just enough air to burn it, 34.3 times its mass, with none to spare. Real engines often use a leaner mixture. A leaner mixture also burns at a different speed, which would need more placeholders, so you cannot change it here.
 - With direct injection, all the hydrogen is assumed to be injected at once, at the moment the intake valve closes.
 - The hydrogen experiments do not calculate flames spreading through the intake pipe, ignition that comes too early after the intake valve closes, hydrogen knock, the hot spot getting hotter each time the mixture burns, or the low pressure in the intake pipe when the throttle is partly closed. In a real engine, ignition that comes too early can happen with direct injection too.
+- In the belt slip experiment, 1 tooth of the belt is assumed to be 15° of crank angle, and a valve moves down by 9 mm when it is open the widest. Closed valves are flush with the roof of the combustion chamber, and the top of the piston is flat. These values and shapes are all **placeholders**.
+- Some real engines have pockets in the piston or a larger combustion chamber, so that the valves cannot hit. Here, only the slip and the compression ratio decide whether they do. How many teeth it takes is the answer for these assumed shapes only, so do not use it to inspect or repair a real engine.
+- The force of the hit, the bending of the valve, what happens afterward, a belt that slips while the engine is running, valves that lag behind the cam at high speed, and the tilt of the valves are not calculated.
+- Gas that comes back from the exhaust side because the valves are out of time is assumed to hold no fuel and to be at 527 ℃ (800 K). The mixture is assumed to burn at the same speed even when a lot of burnt gas remains, and the pressure in the intake pipe is not calculated. As a result, with the throttle almost closed, late valves make the engine run faster, perhaps more so than in a real engine.
 - There is no governor, which holds the speed of a real diesel engine. The speed drops under load.
-- In the cutaway, the thicknesses of the parts, how far the valves move, the sizes of the flywheel and the weights, and the position of the balancer shaft are schematic. So is the spacing of the cylinders in the view of all cylinders. The spray, flame, knock and backflow marks and the places of the hot spot and the injection nozzle are schematic too, and where ignition starts is not calculated.
+- In the cutaway, the thicknesses of the parts, the sizes of the flywheel and the weights, and the position of the balancer shaft are schematic. So is the spacing of the cylinders in the view of all cylinders, and so is how far the valves move, except in the belt slip experiment. The spray, flame, knock and backflow marks and the places of the hot spot and the injection nozzle are schematic too, and where ignition starts is not calculated.
 - Shaking is shown only as an arrow and numbers for the force on the mount. The engine itself does not shake.
-- For now, there are only four-stroke gasoline, diesel and hydrogen engines. The gasoline engines come with one cylinder or an inline two, four or six. The diesel engines, the hydrogen engines and the knocking experiment have a single cylinder only. The other gasoline experiments do not calculate knock.
+- For now, there are only four-stroke gasoline, diesel and hydrogen engines. The gasoline engines come with one cylinder or an inline two, four or six. The diesel engines, the hydrogen engines and the knocking and belt slip experiments have a single cylinder only. Of the gasoline experiments, only `Knocking` calculates knock. Only `Belt slip` calculates the clearance between the valves and the piston.
 
 Everything runs in your browser. The state and settings of the engine are never sent to a server. The browser remembers only your choice of language. It has been tested with Chrome on macOS.
 

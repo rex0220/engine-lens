@@ -31,9 +31,12 @@ export const helpEn: HelpTexts = {
       ['Choose [Backfire] under [Experiment] and press [10 cycles]', 'This engine burns hydrogen. While the intake valve is still open, the mixture touching the hot spot ignites, and burning gas goes back into the intake. Press [Backfire] next to [Just before] three times, then [Step], to see this happen. The mixture ignites at 122.5°, and 8.8 mg of gas goes back.'],
       ['Set [Fuel delivery] in [Rebuild] to [Direct injection], press [Restart with these values], then press [10 cycles] again', 'The engine now draws in only air, and the hydrogen is injected into the cylinder after the intake valve has closed. There is nothing to burn in the air it draws in, so nothing ignites during the intake as long as the spark is on. Choose [Before/after] and compare the [Backfire] row. In the [After] column, it is [None].'],
       ['Press [Restore and restart] for the [Fuel delivery] and then for the [Hot spot temperature] in [Changed from the standard], then press [10 cycles] again', 'The engine is back to [Port injection], but the hot spot goes down from 600 ℃ to 400 ℃, so the mixture no longer ignites during the intake. In [Before/after], the [Air at intake closing] is less than with [Direct injection]. The hydrogen takes up space and keeps that much air out.'],
+      ['Choose [Belt slip] under [Experiment] and press [Next stroke]', 'This is a gasoline engine again. The belt that drives the valves has slipped, and they run 5 teeth late. At 704.98° in the exhaust stroke, the rising piston hits the exhaust valve, which has not closed yet, and the run ends there. In the [Cutaway], a red × marks the valve that was hit.'],
+      ['Press [Restore and restart] for the [Belt slip] in [Changed from the standard], then press [100 cycles]', 'The engine is back to [No slip]. The valves do not hit the piston, and the engine keeps running. Choose [Before/after]: the [Valves and piston] row shows the angle of the hit next to the smallest clearance, 7.00 mm.'],
+      ['Set [Belt slip] in [Rebuild] to [1 tooth late], press [Restart with these values], then press [100 cycles] again. Go on to [2 teeth late] and [3 teeth late] in the same way', 'In [Before/after], 1 tooth only takes the [Average speed] from 1,560 rpm to 1,556 rpm, but 2 teeth bring it down to 1,207 rpm. With 3 teeth, the crank is pushed back in the compression of cycle 53 and reverses. The clearance shrinks with each tooth, too: 0.73 mm is left at 4 teeth, and at 5 teeth the valve hits.'],
     ],
     experiments: {
-      heading: 'What to look for in the thirteen experiments',
+      heading: 'What to look for in the fourteen experiments',
       rows: [
         ['[Standard idle]', 'A single-cylinder engine turning slowly with the throttle almost closed. The other gasoline experiments change some of its values.', 'Look for: from the start to the end of a stroke, the energy rises only in the expansion stroke and falls in the other three. The table in [Values] shows it for each stroke.'],
         ['[Light flywheel]', 'The flywheel has one tenth of the standard inertia.', 'Look for: in the first compression, the crank gets only as far as 327.8° before it is pushed back, and the spark has not fired yet.'],
@@ -41,6 +44,7 @@ export const helpEn: HelpTexts = {
         ['[Spark too early]', 'The same as [Kick start], but with a spark advance of 40° instead of 10°.', 'Look for: the gas burns while the piston is still moving up, so the crank is pushed back hard and turns backward.'],
         ['[Balancer shaft]', 'An engine turning at 3,000 rpm, with a balancer shaft to reduce the shaking.', 'Look for: choose [Vibration], and you see that the first-order shaking is gone while the second order remains. Restore the balancer shaft in [Changed from the standard] and run again to see the shaking without it.'],
         ['[Knocking]', 'An engine with the compression ratio raised to 13, the throttle fully open and a load on the crank. The octane number of the gasoline is 90.', 'Look for: at 379.8° in cycle 1, the 8.5% of the mixture that the flame has not reached ignites by itself. The pressure jumps from 5.80 MPa to 6.01 MPa. Set [Octane number] to 100 in [Rebuild], and this does not happen.'],
+        ['[Belt slip]', 'An engine whose timing belt, which drives the valves, has slipped by 5 teeth, so the valves run late. It passes the start of the exhaust stroke at 1,500 rpm, with the throttle fully open and a load on the crank.', 'Look for: right after the start, at 704.98° in cycle 1, the exhaust valve hits the piston. How many teeth it takes depends on the compression ratio. Set [Compression ratio] to 16 in [Rebuild], and 3 teeth are enough. Set it to 8, and not even the largest slip of 8 teeth makes them hit.'],
         ['[Inline twin]', 'The displacement of [Standard idle] divided equally between two small cylinders. The two pistons move up and down together, and the cylinders fire in turn, 360° apart.', 'Look for: the pistons move together, so some first-order shaking remains in [Vibration]. Set [Cylinder layout] in [Rebuild] to [Inline twin (180°)], and the first-order shaking is gone, but a [First-order couple] appears instead.'],
         ['[Inline four]', 'The same displacement divided among four cylinders. Every 180°, one of them starts its expansion stroke.', 'Look for: while the selected cylinder compresses its gas, another cylinder is expanding and adds energy. The table in [Values] shows them separately, as [This cyl.] and [Other cyl.].'],
         ['[Inline six]', 'The same displacement divided among six cylinders. They fire every 120°, so the next cylinder starts to expand before the one before it has finished.', 'Look for: choose [Vibration], and you see that the cylinders cancel each other’s shaking, both first and second order.'],
@@ -49,7 +53,7 @@ export const helpEn: HelpTexts = {
         ['[Hydrogen idle]', 'An engine that burns hydrogen and turns slowly. The hydrogen mixes with the air in the intake pipe before it is drawn in. The spark fires 5° before top dead center.', 'Look for: in cycle 1, the [Air at intake closing] in [Values] is 42.3 mg. Set [Fuel delivery] to [Direct injection] in [Rebuild], and it goes up to 51.2 mg, because the hydrogen no longer takes up space that the air could fill.'],
         ['[Backfire]', 'A hydrogen engine with the throttle fully open and a load on the crank. The hot spot is at 600 ℃, hotter than the 400 ℃ of [Hydrogen idle].', 'Look for: at 31.2° in cycle 1, the mixture ignites although the intake valve is open, and 7.8 mg of gas goes back into the intake by 45°. This keeps happening, the engine gives no power, and it stops in cycle 13. Set [Fuel delivery] to [Direct injection], and it does not happen as long as the spark is on.'],
       ],
-      note: 'The dimensions, the friction and other values, and the spacing of the cylinders, are placeholders of a realistic order of magnitude. How easily the engine knocks is set with a placeholder too. So are the burning speed of hydrogen and the temperature of the hot spot. They do not reproduce a real engine.',
+      note: 'The dimensions, the friction and other values, and the spacing of the cylinders, are placeholders of a realistic order of magnitude. How easily the engine knocks is set with a placeholder too. So are the burning speed of hydrogen and the temperature of the hot spot. The angle of a belt tooth, the valve lift and the shapes of the valves and the piston are assumed as well. They do not reproduce a real engine.',
     },
     notes: [
       'The engine does not stop while this help is open. Close it to try a step, then open it again to go on from where you were.',
@@ -67,7 +71,7 @@ export const helpEn: HelpTexts = {
         ['[All cylinders]', 'Appears with two or more cylinders. The upper part shows all of them from the side, with the height of each piston and its current stroke. The lower part lists one cycle for each cylinder. Across is the crank angle, the vertical line is the current angle, and ▼ marks the spark. Click a cylinder to select it.'],
         ['[PV diagram]', 'Across is the volume of the gas, and up is its pressure. The line goes round once per cycle. The higher the expansion line runs above the compression line, the more work the gas gives. The area between the exhaust and intake lines is the opposite: work used to replace the gas.'],
       ],
-      note: 'Choose one figure to see it large. As many of the others as fit appear small (not on a narrow screen). In the cutaway, the thicknesses of the parts, how far the valves move, the sizes of the flywheel and the weights, and the position of the balancer shaft are schematic. So is the spacing of the cylinders in [All cylinders].',
+      note: 'Choose one figure to see it large. As many of the others as fit appear small (not on a narrow screen). In the cutaway, the thicknesses of the parts, the sizes of the flywheel and the weights, and the position of the balancer shaft are schematic. So is the spacing of the cylinders in [All cylinders], and so is how far the valves move, except in [Belt slip].',
     },
     {
       heading: 'Values',
@@ -100,6 +104,16 @@ export const helpEn: HelpTexts = {
       ],
       note: 'The places and the shapes of the marks are schematic. [Backfire] appears only when 0.1 mg of gas or more goes back in a single section. Flames spreading through the intake pipe, ignition that comes too early after the intake valve closes, and hydrogen knock are not calculated. In a real engine, ignition that comes too early can happen with [Direct injection] too.',
     },
+    {
+      heading: 'In the belt slip experiment',
+      rows: [
+        ['[Cutaway]', 'When it is large, a view to the left shows the space between a valve and the piston, enlarged 3 times. It shows the valve with the smaller clearance. Below it are the lift of the valve and the length of the clearance. The clearance is drawn in yellow, and it becomes a wide band when it is under 3 mm. A red × marks a valve that hit, and you see [Collision] in place of [Clearance].'],
+        ['[Waveform]', 'The marks along the top that show when the valves are open move by the amount of the slip. When a valve hits, a [Collision] mark appears at that angle.'],
+        ['[Values]', 'Under [Valves and piston], you see the [Intake lift] and the [Exhaust lift], the [Clearance] and the [Narrowest in this section].'],
+        ['[Before/after]', 'A [Valves and piston] row appears. You can compare whether a valve hit, and the angle of the hit or the smallest clearance in the last 720°.'],
+      ],
+      note: 'The motion of the valves and the clearance follow the calculation. The force of the hit, the bending of the valve, what happens afterward, and a belt that slips while the engine is running are not calculated.',
+    },
   ],
   moving: [
     {
@@ -111,13 +125,14 @@ export const helpEn: HelpTexts = {
         ['[Speed]', 'How fast [Run] goes: 1/10, 1/50 or 1/200 of real speed.'],
         ['[10 cycles], [100 cycles]', 'Calculates them all at once and shows only the result. If the speed reaches zero, it ends there. Press [Stop] to end it earlier.'],
       ],
+      note: 'In [Belt slip], it also ends where a valve hits the piston. The engine cannot go past that point, even if you change a control. Go back with [Step Back], or change the slip in [Rebuild] and begin from the start.',
     },
     {
       heading: 'Going back',
       rows: [
         ['[Step Back]', 'Undoes the last move or the last change of a control.'],
         ['[History]', 'Move the slider to go to an earlier record.'],
-        ['[Just before]', 'Press [Stop], [Reversal] or [Spark] to go back to just before the section where it happened. Then press [Step] to see that moment again. With two or more cylinders, [Spark] means the spark of the selected one. The knocking experiment also has [Knock], which finds auto-ignition before the spark too. The hydrogen experiments also have [Backfire], which finds ignition during the intake even when no gas went back. Diesel engines have [Ignition] in place of [Spark].'],
+        ['[Just before]', 'Press [Stop], [Reversal] or [Spark] to go back to just before the section where it happened. Then press [Step] to see that moment again. With two or more cylinders, [Spark] means the spark of the selected one. The knocking experiment also has [Knock], which finds auto-ignition before the spark too. The hydrogen experiments also have [Backfire], which finds ignition during the intake even when no gas went back. The belt slip experiment also has [Collision]. Diesel engines have [Ignition] in place of [Spark].'],
         ['After going back', '[Step] and [Run] follow the records that are still there. At a record where you changed a control, the angle stays the same and only the control changes. If you change a control after going back, the later records are lost and the engine goes on from that point.'],
       ],
       note: 'The newest 100,000 records are kept. That is about 2,000 cycles.',
@@ -166,6 +181,8 @@ export const helpEn: HelpTexts = {
         ['Spark plug', 'Sets fire to the gas with a spark. It is between the two valves in the cutaway.'],
         ['Injection nozzle', 'In a diesel engine, sprays the fuel into the cylinder as a fine mist. Like the spark plug, it is between the two valves in the cutaway. In the hydrogen experiments, it injects hydrogen. In the intake pipe, it lets the hydrogen in together with the air. In the cylinder, it adds the hydrogen after the intake valve has closed.'],
         ['[Exhaust] valve', 'Lets out the burnt gas. It is at the upper right of the cutaway. Hot gas flows past it, so it tends to get hot.'],
+        ['Cam', 'A turning part with a bump on it. The bump pushes the valve down to open it, and after it has passed, a spring closes the valve. A cam turns once while the crank turns twice. It is not drawn in the cutaway.'],
+        ['Timing belt', 'A belt with teeth that passes the rotation of the crank on to the cams. The teeth stay in mesh, so the valves always open at the same angles. It is not drawn in the cutaway.'],
       ],
     },
     {
@@ -229,6 +246,18 @@ export const helpEn: HelpTexts = {
         ['Hot spot', 'A place in the cylinder that is hot enough to ignite the mixture. Here, it is only on the exhaust valve, and running the engine does not change its temperature. You can set the [Hot spot temperature] from 200 ℃ to 900 ℃. While the mixture touches it, the [Hot-spot ignition progress] goes up, and at 100% the mixture ignites.'],
       ],
       note: 'The ignition delay at the hot spot comes from a formula fitted to experiments. It depends only on the temperature. The measured values scatter around it by a factor of about 2.4.',
+    },
+    {
+      heading: 'Belt slip',
+      rows: [
+        ['[Belt slip]', 'The teeth of the timing belt jump out of place. All the angles where the valves open and close become later, or earlier, by the same amount. Here, the angle of the spark does not change.'],
+        ['Tooth', 'The slip is counted in teeth of the belt. Here, 1 tooth is 15° of crank angle. You can choose from 8 teeth early to 8 teeth late.'],
+        ['Valve lift', 'How far a valve has moved down from where it is closed. Here, it is 9 mm when the valve is open the widest.'],
+        ['[Clearance]', 'The distance between the bottom of a valve and the top of the piston. The higher the compression ratio, the closer the piston comes to the roof at top dead center, and the smaller the clearance.'],
+        ['[Collision]', 'The piston, close to top dead center, hits an open valve. In a real engine, this often bends the valve. Some engines have pockets in the piston or a larger combustion chamber, so that they cannot hit.'],
+        ['Slip and power', 'At a low speed with the throttle open, the engine loses more and more power as the slip grows to 2 or 3 teeth. When the valves are late, some of the gas that was drawn in is pushed back into the intake at the start of compression. When they are early, the exhaust valve opens while the gas could still push the piston. With the throttle kept almost closed, the opposite happens: the later the valves, the higher the speed.'],
+      ],
+      note: 'The angle of 1 tooth, the valve lift and the shapes (closed valves flush with the roof and a flat piston) are assumed. How many teeth it takes to hit is the answer for these shapes only. Do not use it to inspect or repair a real engine.',
     },
     {
       heading: 'Torque and energy',

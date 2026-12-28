@@ -8,7 +8,7 @@ import { createRecent } from '../../src/ui/model/recent';
 import { widthOf } from '../../src/ui/panels/chart';
 import { Cutaway } from '../../src/ui/panels/Cutaway';
 import { WaveChart } from '../../src/ui/panels/WaveChart';
-import { BELT, SAMPLE_IDS, SHARED_IDS, withState } from '../helpers';
+import { BELT, SAMPLE_IDS, withState } from '../helpers';
 import { choose, figure, history, meter, part, press, reason, region, select, settle, show, slide } from './page';
 import { setCalm } from './setup';
 
@@ -53,7 +53,6 @@ describe('組み替え（UI-08・UI-14、9.4）', () => {
       expect([id, slipOrNull() !== null, parts('closeup').length, region('断面図').textContent.includes(TEXTS.ja.cutaway.belt.note), region('断面図').textContent.includes(TEXTS.ja.cutaway.note)]).toEqual([id, isBelt, Number(isBelt), isBelt, !isBelt]);
       if (!isBelt) expect(label()).not.toMatch(/すき間|衝突/);
     }
-    expect(SHARED_IDS).toHaveLength(SAMPLE_IDS.length - 1);
   });
 
   it('選ぶ欄は、いちばん早いほうから遅れるほうへ、17 個。始め方の「回転中から」は、排気の初め。どちらの言語でも', () => {

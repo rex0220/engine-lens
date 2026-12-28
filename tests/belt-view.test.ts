@@ -2,14 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { type Engine, initialState, inspect, type State, trace } from '../src/engine';
 import { collisionMarksIn, collisionOf, hasEnded, narrowerOf } from '../src/explain';
 import { MODELS } from '../src/samples';
-import { decodeShare, encodeShare } from '../src/share';
 import { BUILD_KEYS, build, buildEngine, type Settings, settingsOf, SLIPS } from '../src/share/experiment';
 import { clearanceText, type Language, LANGUAGES, TEXTS, writeSetting } from '../src/text';
 import { bodyOf, LIFT, poseOf } from '../src/ui/model/cutaway';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { BELT, belted, engineOf, type Json, overlapped, sample, SAMPLE_IDS, SHARED_IDS, withState } from './helpers';
+import { BELT, belted, engineOf, type Json, overlapped, sample, SAMPLE_IDS, withState } from './helpers';
 
 // ベルトのずれの実験（9.4）と、図と再生が読むもの（9.2・9.5、UI-19）。画面は tests/ui/belt.test.tsx。
 
@@ -57,18 +56,11 @@ describe('ベルトのずれを見る実験（DEF-15、設計書 9.4）', () => 
     expect([names('en')[0], names('en')[7], names('en')[8], names('en')[9], names('en')[13]]).toEqual(['8 teeth early', '1 tooth early', 'No slip', '1 tooth late', '5 teeth late']);
     for (const language of Object.keys(LANGUAGES) as Language[]) expect(new Set(names(language)).size).toBe(SLIPS.length);
   });
-
-  it('共有 URL は、まだ作らず、開かない（9.10 の 4 で無くす）', () => {
-    const { settings, engine } = build(BELT);
-    const look = { figure: 'section', wave: 'torque', tab: 'details', cylinder: 0 } as const;
-    expect(encodeShare({ sample: BELT, settings, engine, opening: { state: initialState(engine) }, look } as unknown as Parameters<typeof encodeShare>[0])).toBeNull();
-    expect(decodeShare(`v=1&e=${BELT}`)).toEqual({ ok: false, problem: 'unknown-sample' });
-  });
 });
 
 describe('図に出すものの読み取り（UI-19、9.5）', () => {
   it('ほかの実験では、何も読まない', () => {
-    for (const id of SHARED_IDS) {
+    for (const id of SAMPLE_IDS.filter((each) => each !== BELT)) {
       const { engine } = build(id);
       const state = initialState(engine);
       expect([id, narrowerOf(engine, state), collisionOf(engine, state), collisionMarksIn(engine, state)]).toEqual([id, null, null, []]);

@@ -1,17 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { type State } from '../src/engine';
+import { CYCLE, type State } from '../src/engine';
 import { isOpenAt } from '../src/engine/ignition';
+import { collisionOf } from '../src/explain';
 import { decodeShare } from '../src/share';
 import { LAYOUT_IDS } from '../src/share/layout';
 import { TEXTS, tellStory } from '../src/text';
 import { openText, textOf } from '../src/ui/model/opened';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { HYDROGEN, IGNITED, isBalanced, move } from './helpers';
+import { BELT, HYDROGEN, IGNITED, isBalanced, move } from './helpers';
 
-// 別の CPU で作った共有 URL を開く（TST-04、SHR-01・SHR-04、docs/architecture.md 5.15・6.9・7.9・8.9）。
+// 別の CPU で作った共有 URL を開く（TST-04、SHR-01・SHR-04、docs/architecture.md 5.15・6.9・7.9・8.9・9.9）。
 // 一覧は scripts/write-urls.mjs が作る。公開した後は書き直さない。ここが通らなくなったら、公開した URL も開けなくなっている。
 
 /** 1 行: `#` の後ろの文字、直前の記録からの進み方、その区間のできごと。気筒の番号（1 から数える）は、v1.1.0 から書いてある */
@@ -39,7 +40,7 @@ function listOf(cpu: string, version = ''): List {
   return { cpu, head, lines: lines.map(lineOf) };
 }
 const USUAL_KINDS = ['bottom-dead-center', 'burn-end', 'exhaust-close', 'exhaust-open', 'intake-close', 'intake-open', 'reversed', 'spark', 'stopped', 'top-dead-center'];
-/** 1 気筒の状態の値は 15 個。気筒が 1 つ増えるごとに 6 個増える。自然着火を計算する実験では、ガソリンが 17 個、軽油が 18 個。水素は 18 個。
+/** 1 気筒の状態の値は 15 個。気筒が 1 つ増えるごとに 6 個増える。自然着火を計算する実験では、ガソリンが 17 個、軽油が 18 個。水素は 18 個。ベルトのずれは 15 個のまま。
  * `apart` は、2 つの CPU の値の差（割合）の上限。水素は、火が何度も付くうちに、最後の桁の丸めの差が、残った燃料のような小さい量で 1.5e-8 まで広がる。
  * 開くときに許す差（1e-6）よりは小さい（docs/architecture.md 付録 F.11） */
 const LISTS = [
@@ -47,6 +48,7 @@ const LISTS = [
   { version: 'v1.1.0', arm64: listOf('arm64', 'v1.1.0-'), x64: listOf('x64', 'v1.1.0-'), least: 200, values: 9000, compared: 2500, controls: 50, apart: 1e-9, kinds: USUAL_KINDS },
   { version: 'v1.2.0', arm64: listOf('arm64', 'v1.2.0-'), x64: listOf('x64', 'v1.2.0-'), least: 200, values: 8000, compared: 2500, controls: 40, apart: 1e-9, kinds: [...USUAL_KINDS, 'ignition', 'injection', 'knock'].sort() },
   { version: 'v1.3.0', arm64: listOf('arm64', 'v1.3.0-'), x64: listOf('x64', 'v1.3.0-'), least: 200, values: 8000, compared: 2500, controls: 25, apart: 1e-7, kinds: [...USUAL_KINDS, 'injection', 'intake-ignition'].sort() },
+  { version: 'v1.4.0', arm64: listOf('arm64', 'v1.4.0-'), x64: listOf('x64', 'v1.4.0-'), least: 250, values: 8000, compared: 2300, controls: 60, apart: 1e-9, kinds: [...USUAL_KINDS, 'collision'].sort() },
 ] as const;
 /** URL に書く順の値。そのときに無いものは -1 */
 const numbersOf = ({ cycle, angle, omega, time, cycleEnergy, chambers, controls }: State): readonly number[] => [
@@ -177,4 +179,32 @@ it('v1.3.0 の一覧に、2 つの実験と、入れ方と、水素のすべて�
     'port: 閉・炎あり・0・none', 'port: 閉・炎あり・0・returning', 'port: 閉・炎なし・0・returning', 'port: 閉・炎なし・0・settled', 'port: 1 つの区間に何度も', 'port: 180° で進みの途中', 'port: intake-ignition',
     'direct: injection', 'direct: intake-ignition', 'direct: 開・炎なし・途中・none', 'direct: 開・炎あり・0・returning', 'direct: 開・炎あり・0・returning・逆向き', 'direct: 閉・炎なし・0・settled', 'direct: 閉・炎あり・0・none',
   ]) expect(cases).toContain(each);
+});
+
+it('v1.4.0 の一覧に、2 つの弁、2 つの向き、浅く当たるもの、ちょうど 0° で当たるもの、当たった後の操作がある（TST-04、9.9）', () => {
+  const { arm64, x64 } = LISTS[4];
+  /** 当たる角度と、当たった弁と、向き。当たった後の操作の記録も、同じ角度のまま */
+  const crashesIn = ({ lines }: List) => lines.flatMap(({ text, cause }) => {
+    const result = decodeShare(text);
+    if (!result.ok) throw new Error(`${result.problem}: ${text}`);
+    const { sample, settings: { slip, ratio }, engine, opening: { state } } = result.shared;
+    expect(sample).toBe(BELT);
+    const collision = collisionOf(engine, state);
+    return collision === null ? [] : [{ slip, ratio, cause, angle: state.angle, written: collision.angle, valves: collision.valves.join(), isBackward: collision.isBackward, width: (engine.valveTrain!.contacts[0]!.to.angle - engine.valveTrain!.contacts[0]!.from.angle + CYCLE) % CYCLE }];
+  });
+  const crashes = crashesIn(arm64);
+  // 端の角度は、格子にそろえるので、2 つの CPU で同じになる（9.3）
+  expect(crashesIn(x64)).toEqual(crashes);
+  const hits = crashes.filter(({ cause }) => cause === 'section');
+  expect(hits).toHaveLength(12);
+  // どれも、当たった後に 2 回操作している
+  expect(crashes.filter(({ cause }) => cause === 'control')).toHaveLength(2 * hits.length);
+  expect(new Set(hits.map(({ valves, isBackward }) => `${valves}${isBackward ? '・逆向き' : ''}`))).toEqual(new Set(['exhaust', 'intake', 'exhaust・逆向き']));
+  expect(hits.filter(({ angle }) => angle === 0).map(({ slip, ratio, written, valves }) => [slip, ratio, written, valves])).toEqual([[-5, 9.58483698, 720, 'intake']]);
+  // 浅く当たるもの。遅れる向きと、早まる向き
+  const shallow = hits.filter(({ width }) => width < 2).map(({ slip, ratio }) => [slip, ratio]);
+  for (const [slip, ratio] of [[2, 22.968597737], [5, 9.2899299603], [7, 8.2222222215]] as const) for (const side of [1, -1]) expect(shallow).toContainEqual([side * slip, ratio]);
+  // 当たらないものも、ずれ無しから 8 コマまである
+  const slips = new Set(arm64.lines.map(({ text }) => decodeShare(text)).flatMap((result) => (result.ok ? [result.shared.settings.slip] : [])));
+  expect([...slips].sort((a, b) => a! - b!)).toEqual([-8, -7, -5, -3, -2, -1, 0, 1, 2, 4, 5, 7, 8]);
 });
