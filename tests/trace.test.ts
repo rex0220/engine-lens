@@ -3,7 +3,7 @@ import { type Engine, initialState, inspect, isHydrogen, type Point, shake, type
 import { advance, type StepLimits } from '../src/engine/section';
 import { crankAngle, cylinderAngle } from '../src/engine/cylinders';
 import { pressureOf } from '../src/engine/gas';
-import { changed, engineOf, isDeepFrozen, type Json, run, sample, SAMPLE_IDS, totalAngle, withState } from './helpers';
+import { BELT, changed, engineOf, isDeepFrozen, type Json, run, sample, SAMPLE_IDS, totalAngle, withState } from './helpers';
 
 /** 始めから、進めなくなるまで（多くても `most` 区間）の、各区間の途中の値。 */
 function traces(engine: Engine, most: number): { from: State; traced: Trace }[] {
@@ -39,7 +39,8 @@ describe('1 区間の途中の値（UI-05、AD-20）', () => {
   it.each(SAMPLE_IDS)('%s: 結果は advance() とビットまで同じで、点は進む向きに並ぶ', (id) => {
     const engine = engineOf(sample(id));
     const found = traces(engine, 300);
-    expect(found.length).toBeGreaterThan(20);
+    // ベルトのずれの実験は、11 区間目で弁が当たって終わる（付録 G.3）
+    expect(found.length).toBeGreaterThan(id === BELT ? 10 : 20);
     for (const { from, traced } of found) {
       const { next, events, balance, returned, points, elapsed } = traced;
       expect(JSON.stringify({ type: 'moved', next, events, balance, returned })).toBe(JSON.stringify(advance(engine, from)));

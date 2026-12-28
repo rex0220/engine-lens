@@ -1,5 +1,5 @@
 import type { Stroke } from '../engine';
-import { type Change, type Cost, type Delay, type Extent, type Gain, type Headline, isBackfire, type JustLit, LEAST_BACKFIRE, type Seat, type Story, type StrokeAccount, type Topic } from '../explain';
+import { type Change, type Cost, type Delay, type Extent, type Gain, type Headline, isBackfire, type JustLit, LEAST_BACKFIRE, type Seat, type Story, type StrokeAccount, type Topic, type ValveGap } from '../explain';
 import * as f from './format';
 import type { Text } from './index';
 
@@ -117,6 +117,15 @@ function latelyText(lately: JustLit | null, { story: t, gap }: Text): string {
 export function returnedText(kilograms: number, { story: t }: Text): string {
   if (kilograms === 0) return f.NO_MASS;
   return isBackfire(kilograms) ? f.mass(kilograms) : t.less(f.mass(LEAST_BACKFIRE));
+}
+
+/** 書ける、いちばん狭いすき間（m） */
+const LEAST_CLEARANCE = 1e-5;
+/** 弁とピストンのすき間（9.5）。0.00 mm と書くのは、当たっている弁だけ。当たっていなければ、計算の誤差で 0 以下になっていても「0.01 mm 未満」 */
+export function clearanceText({ clearance, isHit }: Pick<ValveGap, 'clearance' | 'isHit'>, { valves: t }: Text): string {
+  if (isHit) return f.millimeters(0);
+  const written = f.millimeters(clearance);
+  return clearance > 0 && /[1-9]/.test(written) ? written : t.under(f.millimeters(LEAST_CLEARANCE));
 }
 
 /** 吸気中に付いた火の、圧力と、戻ったガスのこと（8.6）。上がったかどうかは、書いた桁で決める */

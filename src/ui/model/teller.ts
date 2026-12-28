@@ -1,4 +1,4 @@
-import { explain, explainRun, type Story } from '../../explain';
+import { explain, explainRun, hasEnded, type Story } from '../../explain';
 import type { Player } from './player';
 import type { Recent, Section } from './recent';
 
@@ -22,7 +22,7 @@ export function createTeller(player: Player, recent: Recent, first = 0): Teller 
   let cylinder = first;
   /** 記録 1 件の解説の控え。見る気筒を替えたら捨てる */
   let kept: { readonly record: Player['record']; readonly halt: Player['halt']; readonly story: Story } | null = null;
-  /** `Run` の間に書いた解説。書いてあることが変わったかどうかを、`key` で比べる。`zero` は、逆転か停止の解説なら、その記録の番号 */
+  /** `Run` の間に書いた解説。書いてあることが変わったかどうかを、`key` で比べる。`zero` は、逆転か停止か衝突の解説なら、その記録の番号 */
   let written: { readonly story: Story; readonly key: string; readonly zero: number | null } | null = null;
   /** `written` を書いてからの秒数 */
   let age = 0;
@@ -85,8 +85,8 @@ export function createTeller(player: Player, recent: Recent, first = 0): Teller 
       // 「視差効果を減らす」を切り替えると、図は、区間の終わりから途中へ戻ることがある。追いつくまで、書き換えない（1S-02）
       if (position < before) return;
       seen = position;
-      // 逆転は、前の解説を出したばかりでも、すぐ書く
-      const zero = sectionsTo(position, shown.position).filter((section) => section.position > before && section.next.omega === 0).at(-1);
+      // 逆転と衝突は、前の解説を出したばかりでも、すぐ書く
+      const zero = sectionsTo(position, shown.position).filter((section) => section.position > before && hasEnded(player.engine, section.next)).at(-1);
       if (zero !== undefined) {
         written = { story: tell(zero.position, shown.position), key: `zero ${zero.position}`, zero: zero.position };
         age = 0;

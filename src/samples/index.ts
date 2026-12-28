@@ -1,5 +1,6 @@
 import backfire1 from './backfire-1.json';
 import balancer1 from './balancer-1.json';
+import belt1 from './belt-1.json';
 import dieselCold1 from './diesel-cold-1.json';
 import dieselIdle1 from './diesel-idle-1.json';
 import earlySpark1 from './early-spark-1.json';
@@ -10,7 +11,7 @@ import knock1 from './knock-1.json';
 import lightFlywheel1 from './light-flywheel-1.json';
 
 /**
- * 見本の ID と、定義と、気筒の並び（画面では「実験」と呼ぶ。設計書 5.4・6.4・7.4・8.4）。定義は、どれも 1 気筒で書く（AD-28）。
+ * 見本の ID と、定義と、気筒の並び（画面では「実験」と呼ぶ。設計書 5.4・6.4・7.4・8.4・9.4）。定義は、どれも 1 気筒で書く（AD-28）。
  * 共有 URL に ID が入るので、公開した後は、ファイルの中身も並びも変えない。直すときは `idle-2` のように足す（SHR-01）。
  */
 export const SAMPLES = Object.freeze({
@@ -27,6 +28,7 @@ export const SAMPLES = Object.freeze({
   'diesel-cold-1': { definition: dieselCold1, layout: '1' },
   'hydrogen-idle-1': { definition: hydrogenIdle1, layout: '1' },
   'backfire-1': { definition: backfire1, layout: '1' },
+  'belt-1': { definition: belt1, layout: '1' },
 } as const);
 export type SampleId = keyof typeof SAMPLES;
 export const SAMPLE_IDS = Object.freeze(Object.keys(SAMPLES) as SampleId[]);

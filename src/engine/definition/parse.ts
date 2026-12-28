@@ -62,9 +62,11 @@ const OCTANE = between(80, 100);
 const WALL = between(0, 250);
 /** 熱い所の温度（℃）（AD-42） */
 const HOT_SPOT = between(200, 900);
+/** ベルトのずれの、いちばん大きいもの（コマ）。早まる向きも、遅れる向きも同じ */
+export const MOST_SLIP = 8;
 /** ベルトのずれと、弁の揚程（9.3） */
 const BELT: Readonly<Record<keyof BeltDefinition, Range>> = {
-  slip: { accepts: (value) => Number.isInteger(value) && Math.abs(value) <= 8, expected: '-8 以上 8 以下の整数' },
+  slip: { accepts: (value) => Number.isInteger(value) && Math.abs(value) <= MOST_SLIP, expected: `-${MOST_SLIP} 以上 ${MOST_SLIP} 以下の整数` },
   lift: between(1, 15),
 };
 /** 画面で組み替えられる数の範囲（設計書 5.11）。往復する部品の質量は、全気筒の合計（6.4）。 */

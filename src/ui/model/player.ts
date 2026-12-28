@@ -1,8 +1,9 @@
 import { type ControlChanges, type ControlKey, controlOf, createSession, CYCLE, type Engine, type Halt, type HistoryRecord, initialState, type Opening, type State, trace } from '../../engine';
+import { collisionOf, hasEnded } from '../../explain';
 import { createLandmarks, type Landmark } from './landmarks';
 import { elapsedOf, type Leg, type Shown, shownIn, travelled } from './reel';
 
-// 再生（docs/architecture.md 5.5）。過ぎた秒数を受け取って進める。時計も DOM も使わない。
+// 再生（docs/architecture.md 5.5・9.2）。過ぎた秒数を受け取って進める。時計も DOM も使わない。
 //
 // 操作すると、記録はすぐ `session.current` へ進み、図だけが後から追いつく（AD-19）。
 
@@ -235,6 +236,11 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       rest -= left;
       spent = 0;
       legs = legs.slice(1);
+      // 弁がピストンに当たった区間を見せ終えた。次へ進もうとすると、進めないわけを書いてしまう（9.2）
+      if (motion === 'run' && collisionOf(engine, session.current.state) !== null) {
+        settle();
+        return;
+      }
     }
     if (motion === 'follow' && legs.length === 0) settle();
     carry = rest;
@@ -246,7 +252,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       halt = session.step();
       const { cause, state } = session.current;
       if (halt === null && cause.type === 'section') skipping.done += travelled(from, state);
-      if (halt !== null || skipping.done >= skipping.whole || (cause.type === 'section' && state.omega === 0)) {
+      if (halt !== null || skipping.done >= skipping.whole || (cause.type === 'section' && hasEnded(engine, state))) {
         settle();
         return;
       }

@@ -1,4 +1,4 @@
-import type { ControlKey, FailureReason, Stroke } from '../engine';
+import type { ControlKey, FailureReason, Stroke, ValveName } from '../engine';
 import type { Cost, Gain, Ignition, IgnitionMark, Milestone, Passing, Remaining, Wait } from '../explain';
 import type { Model, SampleId } from '../samples';
 import type { ShareProblem } from '../share';
@@ -12,6 +12,7 @@ import type { AccountWords, DelayWords, SectionWords, StrokeWords, Work, WorksWo
 // 数値は、書き方をそろえるため、文字にしてから渡す。
 
 const STROKES: Readonly<Record<Stroke, string>> = { intake: '吸気', compression: '圧縮', expansion: '膨張', exhaust: '排気' };
+const VALVES: Readonly<Record<ValveName, string>> = { intake: '吸気弁', exhaust: '排気弁' };
 const strokeName = ({ stroke, isBackward }: StrokeWords): string => `${isBackward ? '逆向きの' : ''}${STROKES[stroke]}行程`;
 const COSTS: Readonly<Record<Cost, string>> = {
   compress: 'ガスを押し縮めるのに',
@@ -98,6 +99,7 @@ export const ja = {
     'diesel-cold-1': '圧縮比の足りない始動',
     'hydrogen-idle-1': '水素のアイドル',
     'backfire-1': 'バックファイア',
+    'belt-1': 'ベルトのずれ',
   } satisfies Record<SampleId, string>,
   /** 実験を選ぶ欄の分け方 */
   models: { single: '単気筒', multi: '多気筒', diesel: 'ディーゼル', hydrogen: '水素' } satisfies Record<Model, string>,
@@ -368,8 +370,8 @@ export const ja = {
     quantities: { torque: '正味トルク', pressure: '圧力', temperature: '温度', speed: '回転数' } satisfies Partial<Record<Quantity, string>>,
     withUnit: (name: string, unit: string) => `${name}（${unit}）`,
     marks: { intake: '吸気弁', exhaust: '排気弁', spark: '点火', injection: '噴射' },
-    /** 実際に火が付いた角度と、水素を噴いた角度の印。`early` は、火花より前の自然着火。`intake` は、吸気中の着火 */
-    ignitions: { ignition: '着火', early: '自然着火', knock: 'ノッキング', intake: '吸気中の着火', injection: '水素の噴射' } satisfies Record<IgnitionMark['kind'], string>,
+    /** 実際に火が付いた角度と、水素を噴いた角度と、弁がピストンに当たった角度の印。`early` は、火花より前の自然着火。`intake` は、吸気中の着火 */
+    ignitions: { ignition: '着火', early: '自然着火', knock: 'ノッキング', intake: '吸気中の着火', injection: '水素の噴射', collision: '衝突' } satisfies Record<IgnitionMark['kind'], string>,
     /** 上の名前が、印のあいだに入らないとき（8.5） */
     shortIgnitions: { intake: '着火', injection: '噴射' },
     /** 噴いた軽油が、火を待っていた間。`unlit` は、付かずに終わった */
@@ -417,6 +419,21 @@ export const ja = {
     backfire: 'バックファイア',
     hydrogen: '水素',
     amount: (name: string, mass: string) => `${name} ${mass}`,
+    /** 弁とピストン（9.5）。図の下の説明は、`note` の代わりに書く */
+    belt: {
+      note: '長さと動きは、弁とすき間も含めて計算のとおり。閉じた弁が天井とそろい、ピストンが平らなのは、仮の形。厚み、はずみ車とおもりの大きさは模式です。ごく狭いすき間は太く描くので、長さは数字で読みます。',
+      /** 読み上げの名前に足す */
+      gap: (valve: ValveName, clearance: string) => `${VALVES[valve]}のすき間 ${clearance}`,
+      hit: (valves: readonly ValveName[]) => `${valves.map((valve) => VALVES[valve]).join('と')}がピストンに衝突`,
+    },
+  },
+  /** 弁とピストン（9.5）。どの欄でも、同じ言葉で書く */
+  valves: {
+    lifts: { intake: '吸気弁の揚程', exhaust: '排気弁の揚程' } satisfies Record<ValveName, string>,
+    clearance: 'すき間',
+    /** 当たっていないのに、書ける桁では 0 になるすき間 */
+    under: (amount: string) => `${amount} ${LESS}`,
+    collision: '衝突',
   },
   /** 画面で変えられる値（5.11） */
   settings: {
@@ -428,6 +445,7 @@ export const ja = {
       wall: '壁の温度',
       supply: '燃料の入れ方',
       spot: '熱い所の温度',
+      slip: 'ベルトのずれ',
       mass: '往復する部品の質量',
       weight: '釣り合いおもり',
       shaft: 'バランサー軸',
@@ -447,8 +465,12 @@ export const ja = {
     layouts: { '1': '1 気筒', '2-360': '直列 2 気筒（360°）', '2-180': '直列 2 気筒（180°）', '4': '直列 4 気筒', '6': '直列 6 気筒' } satisfies Record<LayoutId, string>,
     from: { running: '回転中から', kick: 'キックから' } satisfies Record<Settings['from'], string>,
     supplies: { port: '吸気管への噴射', direct: '直噴' } satisfies Record<NonNullable<Settings['supply']>, string>,
+    /** ベルトのずれ。`teeth` は、正なら弁が遅れる */
+    slip: (teeth: number) => (teeth === 0 ? 'ずれなし' : `${Math.abs(teeth)} コマ${teeth > 0 ? '遅れ' : '早い'}`),
     /** 選ぶ欄に出す、くわしい書き方 */
     fromChoices: { running: '回転中から（吸気の上死点）', kick: 'キックから（圧縮の初め）' } satisfies Record<Settings['from'], string>,
+    /** 上の `running` の代わり。ベルトのずれの実験は、始める所が違う（9.3） */
+    fromExhaust: '回転中から（排気の初め）',
     spark: { on: 'オン', off: 'オフ' },
     /** 操作の値の、初めと終わり */
     start: (name: string) => `${name}の初めの値`,

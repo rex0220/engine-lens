@@ -81,6 +81,7 @@ export const en: Text = {
     'diesel-cold-1': 'Cold start, low compression',
     'hydrogen-idle-1': 'Hydrogen idle',
     'backfire-1': 'Backfire',
+    'belt-1': 'Belt slip',
   },
   models: { single: 'Single cylinder', multi: 'Multiple cylinders', diesel: 'Diesel', hydrogen: 'Hydrogen' },
   share: {
@@ -328,7 +329,7 @@ export const en: Text = {
     quantities: { torque: 'Net torque', pressure: 'Pressure', temperature: 'Temperature', speed: 'Speed' },
     withUnit: (name, unit) => `${name} (${unit})`,
     marks: { intake: 'Intake', exhaust: 'Exhaust', spark: 'Spark', injection: 'Injection' },
-    ignitions: { ignition: 'Ignition', early: 'Auto-ignition', knock: 'Knock', intake: 'Intake ignition', injection: 'Hydrogen injection' },
+    ignitions: { ignition: 'Ignition', early: 'Auto-ignition', knock: 'Knock', intake: 'Intake ignition', injection: 'Hydrogen injection', collision: 'Collision' },
     shortIgnitions: { intake: 'Lit', injection: 'Injection' },
     waits: { lit: 'Ignition delay', waiting: 'Not lit yet', unlit: 'Never lit' },
     mark: (name, angle, isPast) => `${name} at ${angle}${isPast ? ' in the previous 720°' : ''}`,
@@ -363,6 +364,17 @@ export const en: Text = {
     backfire: 'Backfire',
     hydrogen: 'Hydrogen',
     amount: (name, mass) => `${name} ${mass}`,
+    belt: {
+      note: 'Lengths and motion, including the valves, follow the calculation. A flat piston and closed valves flush with the roof are assumed. Thicknesses and the sizes of the flywheel and the weight are schematic. A very small clearance is drawn thicker, so read the numbers.',
+      gap: (valve, clearance) => `${valve} valve clearance ${clearance}`,
+      hit: (valves) => `${valves.join(' and ')} ${valves.length > 1 ? 'valves' : 'valve'} hit the piston`,
+    },
+  },
+  valves: {
+    lifts: { intake: 'Intake lift', exhaust: 'Exhaust lift' },
+    clearance: 'Clearance',
+    under: (amount) => `under ${amount}`,
+    collision: 'Collision',
   },
   settings: {
     names: {
@@ -373,6 +385,7 @@ export const en: Text = {
       wall: 'Wall temperature',
       supply: 'Fuel delivery',
       spot: 'Hot spot temperature',
+      slip: 'Belt slip',
       mass: 'Reciprocating mass',
       weight: 'Counterweight',
       shaft: 'Balancer shaft',
@@ -390,7 +403,9 @@ export const en: Text = {
     layouts: { '1': 'Single', '2-360': 'Inline twin (360°)', '2-180': 'Inline twin (180°)', '4': 'Inline four', '6': 'Inline six' },
     from: { running: 'Running', kick: 'Kick' },
     supplies: { port: 'Port injection', direct: 'Direct injection' },
+    slip: (teeth) => (teeth === 0 ? 'No slip' : `${Math.abs(teeth)} ${Math.abs(teeth) === 1 ? 'tooth' : 'teeth'} ${teeth > 0 ? 'late' : 'early'}`),
     fromChoices: { running: 'Running (top of intake)', kick: 'Kick (start of compression)' },
+    fromExhaust: 'Running (start of exhaust)',
     spark: { on: 'on', off: 'off' },
     start: (name) => `${name} at the start`,
     end: (name) => `${name} at the end`,

@@ -113,9 +113,9 @@ export function lagIn(engine: Engine, state: State, sections: readonly Between[]
   return ends.at(-1) ?? (waiting ? { kind: 'waiting', injected: waiting.angle } : { kind: isWhole ? 'none' : 'unknown' });
 }
 
-/** 波形の上に印を付けるもの。early は、ガソリンの、火花より前の自然着火。intake は、水素の、吸気中の着火。injection は、水素の直噴 */
+/** 波形の上に印を付けるもの。early は、ガソリンの、火花より前の自然着火。intake は、水素の、吸気中の着火。injection は、水素の直噴。collision は、弁とピストンの衝突（belt.ts） */
 export interface IgnitionMark {
-  readonly kind: 'ignition' | 'early' | 'knock' | 'intake' | 'injection';
+  readonly kind: 'ignition' | 'early' | 'knock' | 'intake' | 'injection' | 'collision';
   /** 選んだ気筒の角度（度） */
   readonly angle: number;
 }

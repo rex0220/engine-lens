@@ -34,6 +34,8 @@ export const pressure = (pascals: number): string => `${barePressure(pascals)} M
 export const finePressure = (pascals: number): string => `${fixed(UNITS.pressure.convert(pascals), 3)} MPa`;
 export const temperature = (kelvins: number): string => `${fixed(UNITS.temperature.convert(kelvins), 0)} ℃`;
 export const volume = (cubicMeters: number): string => `${fixed(UNITS.volume.convert(cubicMeters), 1)} cm³`;
+/** 弁の揚程と、すき間 */
+export const millimeters = (meters: number): string => `${fixed(meters * 1e3, 2)} mm`;
 /** ガスと燃料の質量 */
 export const mass = (kilograms: number): string => `${fixed(kilograms * 1e6, 1)} mg`;
 /** 1 秒あたりの質量。単位は、言葉の側で「1 秒に」を付ける */

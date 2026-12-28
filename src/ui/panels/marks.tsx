@@ -1,4 +1,4 @@
-// 図に置く、火の印（docs/architecture.md 7.5・8.5）。どれも、真ん中を原点に描く。
+// 図に置く、火と衝突の印（docs/architecture.md 7.5・8.5・9.5）。どれも、真ん中を原点に描く。
 
 interface MarkProps {
   readonly x: number;
@@ -31,5 +31,12 @@ export const Jet = (props: MarkProps) => (
   <g data-part={props.part ?? 'jet'} transform={placeOf(props)} className="fill-none" strokeLinecap="round">
     <path d="M-5 0L5 -4M-5 0H6M-5 0L5 4" className="stroke-panel" strokeWidth={4} />
     <path d="M-5 0L5 -4M-5 0H6M-5 0L5 4" className="stroke-ink" strokeWidth={1.6} />
+  </g>
+);
+/** 弁とピストンの衝突。火花の星とは、形を変える */
+export const Cross = (props: MarkProps) => (
+  <g data-part={props.part ?? 'cross'} transform={placeOf(props)} className="fill-none" strokeLinecap="round">
+    <path d="M-7 -7L7 7M7 -7L-7 7" className="stroke-ink" strokeWidth={7} />
+    <path d="M-7 -7L7 7M7 -7L-7 7" className="stroke-error" strokeWidth={4} />
   </g>
 );

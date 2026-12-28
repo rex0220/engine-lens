@@ -1,0 +1,49 @@
+{
+  "format": "engine-lens-engine",
+  "version": 1,
+  "name": "ベルトのずれ（単気筒 250 cc）",
+  "crankshaft": {
+    "inertia": 0.2,
+    "friction": 1.2,
+    "frictionPerSpeed": 0.006
+  },
+  "balancer": {
+    "counterweight": 0.5,
+    "shaft": 0
+  },
+  "cylinders": [
+    {
+      "id": "1",
+      "bore": 70,
+      "stroke": 65,
+      "rod": 120,
+      "compressionRatio": 10,
+      "reciprocatingMass": 0.25,
+      "delay": 0
+    }
+  ],
+  "intake": {
+    "open": -10,
+    "close": 220,
+    "area": 400,
+    "throttleArea": 50
+  },
+  "exhaust": {
+    "open": 500,
+    "close": 730,
+    "area": 400
+  },
+  "belt": {
+    "slip": 5,
+    "lift": 9
+  },
+  "fuel": "gasoline",
+  "start": {
+    "from": "running",
+    "rpm": 1500,
+    "throttle": 1,
+    "load": 15,
+    "advance": 10,
+    "spark": true
+  }
+}

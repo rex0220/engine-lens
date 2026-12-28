@@ -4,10 +4,10 @@ import { MODELS, type SampleId, SAMPLES } from '../src/samples';
 import { BUILD_KEYS, BUILD_RANGES, buildEngine, changesFrom, controlKeysOf, differing, isDieselSettings, type NumberKey, sampleEngine, SETTING_KEYS, type SettingKey, type Settings, settingsOf, STANDARD, standardFor } from '../src/share/experiment';
 import { LAYOUT_IDS, LAYOUTS } from '../src/share/layout';
 import { longestOf, readNumber, rangeOf, TEXTS, unitOf, writeNumber, writeSetting } from '../src/text';
-import { randomNumbers, sample, SAMPLE_IDS } from './helpers';
+import { BELT, randomNumbers, sample, SAMPLE_IDS } from './helpers';
 
-const NUMBERS = BUILD_KEYS.filter((key): key is NumberKey => key !== 'layout' && key !== 'supply' && key !== 'from');
-/** その値のある実験。オクタン価は `knock-1`、壁の温度は軽油、燃料の入れ方と熱い所の温度は水素だけ */
+const NUMBERS = BUILD_KEYS.filter((key): key is NumberKey => key !== 'layout' && key !== 'supply' && key !== 'slip' && key !== 'from');
+/** その値のある実験。オクタン価は `knock-1`、壁の温度は軽油、燃料の入れ方と熱い所の温度は水素、ベルトのずれは `belt-1` だけ */
 const holderOf = (key: SettingKey): SampleId => SAMPLE_IDS.find((id) => key in settingsOf(id))!;
 const built = (id: (typeof SAMPLE_IDS)[number], changes: Partial<Settings>): Engine => {
   const result = buildEngine(id, { ...settingsOf(id), ...changes });
@@ -18,7 +18,7 @@ const built = (id: (typeof SAMPLE_IDS)[number], changes: Partial<Settings>): Eng
 const valuesOf = ({ crankshaft, balancer, cylinders: [cylinder], start, ...rest }: EngineDefinition) => ({
   inertia: crankshaft.inertia, ratio: cylinder!.compressionRatio, mass: cylinder!.reciprocatingMass, weight: balancer.counterweight, shaft: balancer.shaft, ...start,
   ...('octane' in rest ? { octane: rest.octane } : {}), ...('wallTemperature' in rest ? { wall: rest.wallTemperature } : {}),
-  ...('hotSpot' in rest ? { supply: rest.supply, spot: rest.hotSpot } : {}),
+  ...('hotSpot' in rest ? { supply: rest.supply, spot: rest.hotSpot } : {}), ...('belt' in rest ? { slip: rest.belt!.slip } : {}),
 });
 const nameless = (definition: EngineDefinition): EngineDefinition => ({ ...definition, name: '' });
 
@@ -27,13 +27,13 @@ describe('画面で変えられる値（UI-08、AD-24）', () => {
     for (const id of SAMPLE_IDS) {
       const { definition: json, layout } = SAMPLES[id];
       const [{ compressionRatio: ratio, reciprocatingMass: mass }] = json.cylinders as [(typeof json.cylinders)[number]];
-      const { octane, wallTemperature: wall, supply, hotSpot: spot } = json as { octane?: number; wallTemperature?: number; supply?: string; hotSpot?: number };
-      expect(settingsOf(id), id).toEqual({ layout, inertia: json.crankshaft.inertia, weight: json.balancer.counterweight, shaft: json.balancer.shaft, ratio, mass, octane, wall, supply, spot, ...json.start });
+      const { octane, wallTemperature: wall, supply, hotSpot: spot, belt } = json as { octane?: number; wallTemperature?: number; supply?: string; hotSpot?: number; belt?: { slip: number } };
+      expect(settingsOf(id), id).toEqual({ layout, inertia: json.crankshaft.inertia, weight: json.balancer.counterweight, shaft: json.balancer.shaft, ratio, mass, octane, wall, supply, spot, slip: belt?.slip, ...json.start });
       // 無い値は、`undefined` でなく、項目も無い
       expect(Object.values(settingsOf(id))).not.toContain(undefined);
     }
     expect(MODELS.multi.map((id) => [id, settingsOf(id)])).toEqual([['twin-1', '2-360'], ['four-1', '4'], ['six-1', '6']].map(([id, layout]) => [id, { ...STANDARD, layout }]));
-    expect(MODELS.single.map((id) => settingsOf(id).layout)).toEqual(['1', '1', '1', '1', '1', '1']);
+    expect(MODELS.single.map((id) => settingsOf(id).layout)).toEqual(MODELS.single.map(() => '1'));
   });
 
   it.each(SAMPLE_IDS)('%s: 標準と違うところは、すべて組み替えの一覧にある。標準に値を当てはめると、同じ定義になる', (id) => {
@@ -42,15 +42,18 @@ describe('画面で変えられる値（UI-08、AD-24）', () => {
     const usual = isDieselSettings(settings) ? 'diesel-idle-1' : MODELS.hydrogen.includes(id) ? 'hydrogen-idle-1' : 'idle-1';
     // その実験にある値だけを、標準に戻す。オクタン価の標準は 100（AD-36）
     const standard = Object.fromEntries(Object.entries(standardFor(settings)).filter(([key]) => key in settings));
-    expect(nameless(built(usual, settings).definition)).toEqual(nameless(engine.definition));
+    // ベルトは、標準のアイドルには無い。揚程は組み替えられないので、比べる側に足す（9.4）
+    const { slip, ...rest } = settings;
+    const belt = (now: number): object => (id === BELT ? { belt: { lift: 9, slip: now } } : {});
+    expect({ ...nameless(built(usual, rest).definition), ...belt(slip!) }).toEqual(nameless(engine.definition));
     expect(built(id, {}).definition).toEqual(engine.definition);
-    expect(nameless(built(id, standard).definition)).toEqual({ ...nameless(sampleEngine(usual).definition), ...(id === 'knock-1' ? { octane: 100 } : {}) });
+    expect(nameless(built(id, standard).definition)).toEqual({ ...nameless(sampleEngine(usual).definition), ...(id === 'knock-1' ? { octane: 100 } : {}), ...belt(0) });
   });
 
   it('1 つの値を変えると、定義のその値だけが変わる。見本の JSON は変わらない', () => {
     const before = JSON.stringify(SAMPLES);
     const other: Required<Settings> = {
-      layout: '1', inertia: 0.21, ratio: 12, octane: 95, wall: 90, supply: 'direct', spot: 555, mass: 0.3, weight: 0.6, shaft: 0.7, from: 'kick', rpm: 1234,
+      layout: '1', inertia: 0.21, ratio: 12, octane: 95, wall: 90, supply: 'direct', spot: 555, slip: -3, mass: 0.3, weight: 0.6, shaft: 0.7, from: 'kick', rpm: 1234,
       throttle: 0.9, amount: 0.7, load: 3, advance: -5, spark: false, injection: false,
     };
     for (const key of SETTING_KEYS) {
@@ -93,6 +96,8 @@ describe('画面で変えられる値（UI-08、AD-24）', () => {
     expect(list('hydrogen-idle-1')).toEqual([]);
     expect(list('backfire-1')).toEqual(['setting inertia', 'setting spot', 'setting rpm', 'control throttle', 'control load']);
     expect(list('hydrogen-idle-1', { advance: 10 })).toEqual(['control advance']);
+    // ベルトのずれは、標準のアイドルに無いので、ずれなしと比べる（AD-51）
+    expect(list('belt-1')).toEqual(['setting inertia', 'setting slip', 'setting rpm', 'control throttle', 'control load']);
     expect(list('diesel-idle-1', { amount: 0.5, advance: 15, injection: false })).toEqual(['control amount', 'control advance', 'control injection']);
     // 進角だけを標準に戻しても、初めの値は違ったまま。Reset すると 40° に戻る
     expect(list('early-spark-1', { advance: 10 })).toEqual(['setting from', 'setting rpm', 'control throttle', 'start advance']);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createSession, type Engine, initialState, inspect, type Opening, restoreState, type State, withControls } from '../src/engine';
 import { advance, MAX_OMEGA } from '../src/engine/section';
 import { kineticEnergy } from '../src/engine/state';
-import { changed, checkRoundTrip, copied, engineOf, isDeepFrozen, type Json, links, move, open, picker, randomDefinition, randomNumbers, sample, SAMPLE_IDS, untilZero, withState } from './helpers';
+import { BELT, changed, checkRoundTrip, copied, engineOf, isDeepFrozen, type Json, links, move, open, picker, randomDefinition, randomNumbers, sample, SAMPLE_IDS, untilZero, withState } from './helpers';
 
 const idle = engineOf(sample('idle-1'));
 const light = engineOf(sample('light-flywheel-1'));
@@ -17,7 +17,8 @@ describe('渡された状態の検査（SHR-02、設計書 5.3）', () => {
       states.push(session.current.state);
       if (i % 90 === 50 && session.control({ load: i % 4, [isDiesel ? 'amount' : 'throttle']: 0.2 + i / 1000 })) states.push(session.current.state);
     }
-    expect(checkRoundTrip(session.engine, states)).toBeGreaterThan(20);
+    // ベルトのずれの実験は、11 区間目で弁が当たって終わる（付録 G.3）
+    expect(checkRoundTrip(session.engine, states)).toBeGreaterThan(id === BELT ? 11 : 20);
   });
 
   it.each([1, 2])('種 %d: でたらめな定義と操作で作られる状態も、すべて通ってつながる', (seed) => {

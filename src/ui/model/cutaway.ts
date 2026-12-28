@@ -1,7 +1,7 @@
-import { type Chamber, cylinderAngle, type Engine, type State, valveAreaAt } from '../../engine';
+import { type Chamber, cylinderAngle, type Engine, type State, valveAreaAt, type ValveName } from '../../engine';
 import { SAMPLES } from '../../samples';
 
-// 断面図の形（docs/architecture.md 5.7・6.5）。長さは mm。原点はクランクの中心で、x は右、y は下が正。
+// 断面図の形（docs/architecture.md 5.7・6.5・9.5）。長さは mm。原点はクランクの中心で、x は右、y は下が正。
 //
 // ピストン・コンロッド・クランクの位置と、すき間の高さは、定義の寸法と計算の値で決まる。
 // 部品の厚みは模式で、内径 70 mm（1 気筒の見本のすべて）に合わせてある。2 気筒以上では、小さい気筒を、同じ内径まで拡大して描く。
@@ -19,8 +19,10 @@ const COUNTERWEIGHT = 58;
 const SHAFT_WEIGHT = 24;
 /** 圧縮比の下限（3.2）。燃焼室の天井が、いちばん高くなる */
 export const LOWEST_RATIO = 4;
-/** 弁のいちばん大きい動き */
+/** 弁のいちばん大きい動き。揚程の無い定義で使う、模式の値 */
 export const LIFT = 9;
+/** 弁の形。下の面の真ん中を原点に描く */
+export const VALVE = 'M-13 0h26l-9 -6h-3v-46h-2v46h-3z';
 const MARGIN = 4;
 
 /** 角度 `angle`（度。0 が上で、正転の向きに増える）へ、中心から `distance` のところ */
@@ -89,18 +91,21 @@ export interface Pose {
 }
 
 export function poseOf(engine: Engine, state: State, cylinder = 0): Pose {
-  const { definition, reciprocating: { radius, pistonAt }, chambers } = engine;
+  const { definition, reciprocating: { radius, pistonAt }, chambers, valveTrain } = engine;
   const chamber = chambers[cylinder] as Chamber;
   const angle = cylinderAngle(state.angle, chamber.delay);
   const enlargement = enlargementOf(engine);
   const rod = definition.cylinders[0]?.rod ?? 0;
+  /** ベルトのずれの実験では、定義の揚程で描く（9.5） */
+  const liftOf = (valve: ValveName): number =>
+    valveTrain === null ? (LIFT * valveAreaAt(chamber[valve], angle)) / chamber[valve].area : valveTrain.liftAt(valve, angle) * 1000;
   const wrist = -(radius * 1000 + rod - pistonAt(angle).travel * 1000) * enlargement;
   return {
     angle,
     pin: polar(angle, radius * 1000 * enlargement),
     wrist,
     crown: wrist - CROWN,
-    intake: (LIFT * valveAreaAt(chamber.intake, angle)) / chamber.intake.area,
-    exhaust: (LIFT * valveAreaAt(chamber.exhaust, angle)) / chamber.exhaust.area,
+    intake: liftOf('intake'),
+    exhaust: liftOf('exhaust'),
   };
 }

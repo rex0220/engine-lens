@@ -16,7 +16,7 @@ import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, README_URLS } from 
 import { createComparer, type Outcome } from '../src/ui/model/compare';
 import { type Opened, openText, textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player, SKIPS, SLOWNESSES } from '../src/ui/model/player';
-import { HYDROGEN, IGNITED, PLAIN, SINGLES } from './helpers';
+import { HYDROGEN, IGNITED, PLAIN, SHARED_IDS, SINGLES } from './helpers';
 
 // 使い方の案内の文と決まり（HLP-02・05）と、README・LICENSE（REL-02）。docs/architecture.md 5.13。ダイアログは tests/ui/help.test.tsx。
 
@@ -161,10 +161,10 @@ const screenOf = (section: number, row: number): Pick => (texts) => texts.screen
 const screen = (row: number): Pick => screenOf(0, row);
 const part = (section: number, row: number): Pick => (texts) => texts.parts[section]!.rows[row]!.join();
 const word = (section: number, row: number): Pick => (texts) => texts.words[section]!.rows[row]!.join();
-/** 選ぶ欄と同じ順の、すべての実験（UI-14）。案内も README も、この順に並べる */
-const ALL = [...MODELS.single, ...MODELS.multi, ...MODELS.diesel, ...MODELS.hydrogen];
+/** 選ぶ欄と同じ順の、ベルトのずれのほかの実験（UI-14）。案内も README も、この順に並べる */
+const ALL = [...MODELS.single, ...MODELS.multi, ...MODELS.diesel, ...MODELS.hydrogen].filter((id) => SHARED_IDS.includes(id));
 /** 1 気筒のガソリンで、自然着火を計算しない実験 */
-const USUAL_SINGLES = SINGLES.filter((id) => !IGNITED.includes(id));
+const USUAL_SINGLES = SINGLES.filter((id) => PLAIN.includes(id));
 /** 英語の、数の言葉 */
 const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen'];
 const TIMES = ['never', 'once', 'twice'];
@@ -471,7 +471,7 @@ describe('案内の中身（HLP-02）', () => {
 
     '多気筒の 3 つの実験の見どころ（DEF-09・10、PHY-10）': () => {
       const row = (index: number): Pick => (texts) => texts.start.experiments.rows[index]!.join();
-      expect([ALL.length, new Set(ALL)]).toEqual([SAMPLE_IDS.length, new Set(SAMPLE_IDS)]);
+      expect([ALL.length, new Set(ALL)]).toEqual([SHARED_IDS.length, new Set(SHARED_IDS)]);
       expectWords((texts) => texts.start.experiments.heading, [`${ALL.length} の実験`], [`${NUMBERS[ALL.length]} experiments`]);
       expect(playerOf('idle-1').engine.chambers).toHaveLength(1);
       expectWords(row(0), ['1 気筒のエンジン'], ['A single-cylinder engine']);

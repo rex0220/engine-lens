@@ -6,7 +6,7 @@ import { type SampleId } from '../src/samples';
 import { sampleEngine } from '../src/share/experiment';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent, type Section } from '../src/ui/model/recent';
-import { move, SAMPLE_IDS, withState } from './helpers';
+import { BELT, move, SAMPLE_IDS, withState } from './helpers';
 
 function sectionsOf(player: Player, cylinder = 0): readonly Section[] {
   const { near, far } = createRecent(player).at(player.record.position, cylinder);
@@ -48,7 +48,8 @@ describe('行程ごとの収支（GEN-04、AD-23）', () => {
     const { engine, sections } = after(id, 90);
     engine.chambers.forEach((_, cylinder) => {
       const accounts = accountsOf(engine, sections, cylinder);
-      expect(accounts.length).toBeGreaterThan(2);
+      // ベルトのずれの実験は、初めの排気行程のうちに、弁が当たって終わる（付録 G.3）
+      expect(accounts.length).toBeGreaterThan(id === BELT ? 0 : 2);
       accounts.forEach(({ before, gas, others, resistance, after: rest }, i) => {
         expect(others === null).toBe(engine.chambers.length === 1);
         const scale = before + Math.abs(gas) + Math.abs(others ?? 0) + resistance + rest;

@@ -16,8 +16,12 @@ export const SINGLES = MODELS.single;
 export const IGNITED: readonly SampleId[] = ['knock-1', ...MODELS.diesel];
 /** 水素の実験（8.4） */
 export const HYDROGEN = MODELS.hydrogen;
-/** 自然着火も、熱い所での着火も計算しない実験。v1.1.0 までに公開したもので、値も見え方も変えない（SHR-05） */
-export const PLAIN = SAMPLE_IDS.filter((id) => !IGNITED.includes(id) && !HYDROGEN.includes(id));
+/** ベルトのずれの実験（9.4） */
+export const BELT: SampleId = 'belt-1';
+/** 共有 URL にでき、案内と README に載せた実験。ベルトのずれは、まだ入れない（設計書 9.10 の 4 で無くす） */
+export const SHARED_IDS: readonly SampleId[] = SAMPLE_IDS.filter((id) => id !== BELT);
+/** 自然着火も、熱い所での着火も、弁とピストンのすき間も計算しない実験。v1.1.0 までに公開したもので、値も見え方も変えない（SHR-05） */
+export const PLAIN: readonly SampleId[] = SHARED_IDS.filter((id) => !IGNITED.includes(id) && !HYDROGEN.includes(id));
 /** 見本の定義 JSON。2 気筒以上なら、分けた後のもの。呼ぶたびに新しい値なので、書き換えてよい。 */
 export function sample(id: SampleId): Json {
   const { definition, layout } = SAMPLES[id];

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { type Controls, CYCLE, type Engine, isDiesel, isHydrogen, isIgnitionOn, type State } from '../../engine';
-import { cylinderCycle, happenedIn, hydrogenMarksIn, type IgnitionMark, marksIn, passedIn, type Wait, waitsIn } from '../../explain';
+import { type Chamber, type Controls, CYCLE, type Engine, isDiesel, isHydrogen, isIgnitionOn, type State } from '../../engine';
+import { collisionMarksIn, collisionOf, cylinderCycle, happenedIn, hydrogenMarksIn, type IgnitionMark, marksIn, passedIn, type Wait, waitsIn } from '../../explain';
 import type { Text } from '../../text';
 import { degrees, UNITS } from '../../text/format';
 import type { Size } from '../hooks/use-size';
@@ -10,15 +10,17 @@ import { type Sample, sampleOf, type Span } from '../model/recent';
 import type { Shown } from '../model/reel';
 import { type Area, Chart, FONT, gutterFor, Here, isPlain, Levels, rowsIn, scale, widthOf } from './chart';
 import { GAS, withCylinder } from './Cutaway';
-import { EdgedFlame, Jet, Jolt } from './marks';
+import { Cross, EdgedFlame, Jet, Jolt } from './marks';
 
 /** 縦の目盛りの幅の下限（画面に出す単位） */
 const LEAST_SPAN: Readonly<Record<Wave, number>> = { torque: 1, pressure: 0.01, temperature: 10, speed: 10 };
 const STROKE_NAMES = ['intake', 'compression', 'expansion', 'exhaust'] as const;
 /** 弁と点火の印の、1 行の高さ */
 const LANE = 14;
-/** 印の行の数。自然着火か、熱い所での着火を計算する実験では、実際に火が付いた角度の行を足す（7.5・8.5） */
-const lanesOf = ({ ignitionDelay }: Engine): number => (ignitionDelay === null ? 3 : 4);
+/** 起きたことの印の行があるか。自然着火か、熱い所での着火か、弁とピストンの衝突を計算する実験だけ（7.5・8.5・9.5） */
+const hasNews = ({ ignitionDelay, valveTrain }: Engine): boolean => ignitionDelay !== null || valveTrain !== null;
+/** 印の行の数 */
+const lanesOf = (engine: Engine): number => (hasNews(engine) ? 4 : 3);
 const laneAt = (engine: Engine, top: number, row: number): number => top - 9 - LANE * (lanesOf(engine) - 0.5 - row);
 
 /** 行程の区切りと名前、角度の目盛り。 */
@@ -48,9 +50,8 @@ function Strokes({ area: { left, right, top, bottom }, x, isPlain: plain, text }
   );
 }
 
-/** 弁の開いている範囲と、点火か噴射の角度（5.8・7.5）。 */
-function Marks({ engine, controls, area: { left, top }, x, text }: { readonly engine: Engine; readonly controls: Controls; readonly area: Area; readonly x: (angle: number) => number; readonly text: Text }) {
-  const { definition } = engine;
+/** 弁の開いている範囲と、点火か噴射の角度（5.8・7.5）。ベルトがずれていれば、弁の範囲は、ずらした後のもの（9.5）。 */
+function Marks({ engine, chamber, controls, area: { left, top }, x, text }: { readonly engine: Engine; readonly chamber: Chamber; readonly controls: Controls; readonly area: Area; readonly x: (angle: number) => number; readonly text: Text }) {
   const t = text.wave.marks;
   const lane = (row: number): number => laneAt(engine, top, row);
   const at = 360 - controls.advance;
@@ -63,7 +64,7 @@ function Marks({ engine, controls, area: { left, top }, x, text }: { readonly en
           </text>
           {/* 0° をまたいで開いているものは、両端に分かれる */}
           {[-CYCLE, 0, CYCLE].map((shift) => {
-            const [from, to] = [Math.max(definition[side].open + shift, 0), Math.min(definition[side].close + shift, CYCLE)];
+            const [from, to] = [Math.max(chamber[side].open + shift, 0), Math.min(chamber[side].close + shift, CYCLE)];
             return from < to ? <path key={shift} data-part={`${side}-open`} d={`M${x(from)} ${lane(row)}H${x(to)}`} stroke={GAS[side]} strokeWidth={5} /> : null;
           })}
         </g>
@@ -99,7 +100,7 @@ function nameOf(marks: readonly MarkAt[], isApart: boolean, left: number, right:
   }
   return null;
 }
-/** 実際に火が付いた角度と、水素を噴いた角度（7.5・8.5）。名前は、いちばん新しいものだけに添える。前の 720° のものは薄くする。 */
+/** 実際に火が付いた角度と、水素を噴いた角度と、弁がピストンに当たった角度（7.5・8.5・9.5）。名前は、いちばん新しいものだけに添える。前の 720° のものは薄くする。 */
 function Ignitions({ near, far, isApart, y, area: { left, right }, x, text }: IgnitionMarks & { readonly isApart: boolean; readonly y: number; readonly area: Area; readonly x: (angle: number) => number; readonly text: Text }) {
   const all = [...far, ...near];
   const named = nameOf(all.map(({ kind, angle }) => ({ kind, x: x(angle) })), isApart, left, right + 6, text);
@@ -109,6 +110,8 @@ function Ignitions({ near, far, isApart, y, area: { left, right }, x, text }: Ig
         <g key={i} opacity={i < far.length ? 0.45 : 1}>
           {kind === 'knock' ? (
             <Jolt x={x(angle)} y={y} part="knock-angle" />
+          ) : kind === 'collision' ? (
+            <Cross x={x(angle)} y={y} scale={0.7} part="collision-angle" />
           ) : kind === 'injection' ? (
             <Jet x={x(angle)} y={y} part="injection-angle" />
           ) : (
@@ -205,11 +208,11 @@ interface WaveChartProps {
   readonly text: Text;
 }
 
-/** 波形（UI-05・UI-13・UI-17・UI-18）。横軸は、選んだ気筒の角度で、いつも 0〜720°。 */
+/** 波形（UI-05・UI-13・UI-17・UI-18・UI-19）。横軸は、選んだ気筒の角度で、いつも 0〜720°。 */
 export function WaveChart({ engine, shown, span, cylinder, wave, size, isSmall, text }: WaveChartProps) {
   const { state, elapsed } = shown;
   const last = span.near.at(-1);
-  const now = sampleOf(engine, last?.cycle ?? cylinderCycle(engine, state, cylinder), state, elapsed ?? 0, cylinder);
+  const now = sampleOf(engine, last?.cycle ?? collisionOf(engine, state)?.cycle ?? cylinderCycle(engine, state, cylinder), state, elapsed ?? 0, cylinder);
   const still = elapsed === null ? state : null;
   const plain = isPlain(size, isSmall);
   // いま見せている区間のほかは、区間が替わるか、操作するまで変わらない
@@ -220,6 +223,7 @@ export function WaveChart({ engine, shown, span, cylinder, wave, size, isSmall, 
   /** 水素では、吸気中の着火と直噴の印が、離れて並ぶことがある */
   const isApart = isHydrogen(engine);
   const marksOf = (): IgnitionMarks => {
+    if (engine.valveTrain !== null) return { far: [], near: collisionMarksIn(engine, state) };
     // 見せている途中の区間からは、もう起きたことだけ
     const { ignition, knock } = happenedIn(shown, cylinder);
     const passed = isApart ? passedIn(engine, shown, cylinder) : [ignition, knock].filter((event) => event !== null);
@@ -229,7 +233,7 @@ export function WaveChart({ engine, shown, span, cylinder, wave, size, isSmall, 
     return { far: read(eventsIn(span.far), cylinder), near: read([...eventsIn(earlier), ...latest], cylinder) };
   };
   const waits = isDiesel(engine) && wave === 'pressure' && part !== null ? waitsIn([...earlier, part].flatMap(({ samples }) => samples)) : [];
-  const marks = plain || engine.ignitionDelay === null ? null : marksOf();
+  const marks = plain || !hasNews(engine) ? null : marksOf();
   const label = text.figures.named(text.figures.names.wave, waveName(engine, cylinder, wave, text));
   const here = { x: x(now.angle), y: y(UNITS[wave].convert(now[wave])) };
   return (
@@ -238,7 +242,7 @@ export function WaveChart({ engine, shown, span, cylinder, wave, size, isSmall, 
       <Levels ticks={ticks} y={y} area={area} />
       <Waits waits={waits} area={area} x={x} isPlain={plain} text={text} />
       {marks === null ? null : <Ignitions {...marks} isApart={isApart} y={laneAt(engine, area.top, 3)} area={area} x={x} text={text} />}
-      {plain ? null : <Marks engine={engine} controls={state.controls} area={area} x={x} text={text} />}
+      {plain ? null : <Marks engine={engine} chamber={engine.chambers[cylinder] as Chamber} controls={state.controls} area={area} x={x} text={text} />}
       <g data-part="fill" opacity={0.3}>
         {lines.map(({ above, below }, i) => (
           <g key={i}>

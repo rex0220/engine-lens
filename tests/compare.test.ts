@@ -7,7 +7,7 @@ import { type Comparer, createComparer, differencesBetween, type Outcome } from 
 import { openStart, openText, textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player, type PlayerOptions } from '../src/ui/model/player';
 import { averageOf, createRecent, lastCycleOf } from '../src/ui/model/recent';
-import { coldDiesel, diesel, engineOf, type Json, knocking, move, SAMPLE_IDS, totalAngle } from './helpers';
+import { BELT, coldDiesel, diesel, engineOf, type Json, knocking, move, SAMPLE_IDS, totalAngle } from './helpers';
 
 const always = (): boolean => true;
 function settle(player: Player): void {
@@ -327,7 +327,9 @@ describe('回転の揺れと、偶力と、止まった所（UI-15、6.6）', ()
       advance(player.engine, from, undefined, ({ state }) => speeds.push(Math.abs(state.omega)));
     }
     const mean = ((sum * Math.PI) / 180) / (player.recordAt(player.latest).state.time - player.recordAt(first).state.time);
-    if (Math.min(...speeds) === 0) return expect(swing).toBeNull();
+    // 720° に届く前に、速さが 0 になるか、弁が当たって、まとめて進めるのが終わる実験（付録 G.3）
+    expect(sum < 720).toBe(['light-flywheel-1', 'early-spark-1', BELT].includes(id));
+    if (sum < 720 || Math.min(...speeds) === 0) return expect(swing).toBeNull();
     expect(swing! / ((Math.max(...speeds) - Math.min(...speeds)) / mean)).toBeCloseTo(1, 9);
     expect(average.degrees).toBe(sum);
   });

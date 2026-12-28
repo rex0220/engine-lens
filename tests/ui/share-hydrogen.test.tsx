@@ -6,7 +6,7 @@ import { FIRST_LOOK, type Look } from '../../src/share/look';
 import { TEXTS } from '../../src/text';
 import { textOf } from '../../src/ui/model/opened';
 import { createPlayer } from '../../src/ui/model/player';
-import { HYDROGEN, SAMPLE_IDS } from '../helpers';
+import { HYDROGEN, SHARED_IDS } from '../helpers';
 import { built } from '../shared';
 import { choose, figure, history as records, meter, press, region, select, settle, show, slide, slider } from './page';
 
@@ -160,13 +160,13 @@ describe('操作と URL の往復（2cB-07、STP-12、UI-08）', () => {
 
   it('短い URL は、どの実験でも、その初めを開く。水素に無い値のある URL は、画面をそのままにして知らせる（SHR-02）', () => {
     show();
-    for (const id of SAMPLE_IDS) {
+    for (const id of SHARED_IDS) {
       goTo(`v=1&e=${id}`);
       expect([sample(), records(), notice()]).toEqual([id, '0 / 0', null]);
     }
     for (const [id, item] of [['backfire-1', 'octane:95'], ['backfire-1', 'wall:50'], ['idle-1', 'spot:500'], ['knock-1', 'supply:direct']] as const) {
       goTo(`v=1&e=${id}&set=${item}`);
-      expect([item, sample(), notice()?.includes(ja.share.problems.unreadable)]).toEqual([item, SAMPLE_IDS.at(-1), true]);
+      expect([item, sample(), notice()?.includes(ja.share.problems.unreadable)]).toEqual([item, SHARED_IDS.at(-1), true]);
     }
     select(/^実験/, 'hydrogen-idle-1');
     expect(notice()).toBeNull();

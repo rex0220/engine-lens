@@ -1,4 +1,5 @@
 // 解説と「値」の欄に書く値（docs/architecture.md 5.9・6.6）。文は src/text/ が作る。
+export { collisionMarksIn, collisionOf, hasEnded, narrowerOf, type ValveGap } from './belt';
 export { angleIn, cylinderCycle } from './cylinder';
 export { explain, explainRun, type Ignition, ignitionOf, type Passage, type Told } from './explain';
 export { type Backfire, backfireIn, type Charge, chargeIn, hydrogenMarksIn, type HydrogenNews, isBackfire, LEAST_BACKFIRE, newsIn, passedIn, returnedIn } from './hydrogen';

@@ -2,7 +2,7 @@
 //
 // 純粋な TypeScript だけを置く。React・DOM・ブラウザーの API・時計・乱数を使わない（要件 ENG-01・ENG-02）。
 export type * from './definition/types';
-export { FORMAT, parseEngine, type ParseResult, RANGES, VERSION } from './definition/parse';
+export { FORMAT, MOST_SLIP, parseEngine, type ParseResult, RANGES, VERSION } from './definition/parse';
 export type { Span } from './definition/ranges';
 export { type Chamber, type Engine, isDiesel, isHydrogen } from './definition/compile';
 export { crankAngle, cylinderAngle, mapCylinders, type PerCylinder } from './cylinders';
