@@ -65,9 +65,6 @@ export interface HydrogenNews {
   readonly spark: { readonly duration: number; readonly isReal: boolean } | null;
 }
 
-/** 弁の閉じた点を探すときに、同じとみなす角度の差（度）。気筒の角度は、クランクの角度から引いて求めるため */
-const SAME = 1e-6;
-
 /** 途中の値から、水素のことを読む。できごとの起きた所の点は、間引かれずに必ずある（8.3）。水素でなければ null */
 export function newsIn(engine: Engine, { points, events, returned, next }: Trace, cylinder: number): HydrogenNews | null {
   const mass = returned[cylinder] ?? null;
@@ -91,8 +88,10 @@ export function newsIn(engine: Engine, { points, events, returned, next }: Trace
     // 逆に回っているときの「閉じる」は、開く角度のほう
     if (closed === undefined || end < start) return null;
     const injected = eventOf(events, 'injection', cylinder);
-    // 噴いたときは、同じ時刻に並ぶ、噴く直前と直後の 2 つの点の、後のほう。角度の近さで選ぶと、すぐ後の区間の終わりと取り違える（2cC-01）
-    const at = injected === null ? lastOf((_, state) => Math.abs(angleIn(engine, state, cylinder) - closed.angle) < SAME) : states.findIndex((state, i) => state.time === states[i - 1]?.time && fuelAt(i) > fuelAt(i - 1));
+    const gaps = states.map((state) => Math.abs(angleIn(engine, state, cylinder) - closed.angle));
+    // 噴いたときは、同じ時刻に並ぶ、噴く直前と直後の 2 つの点の、後のほう。無ければ、閉じた角度にいちばん近い点の、後のほう。
+    // 「ほぼ同じ角度の、最後の点」を選ぶと、すぐ後の区間の終わりと取り違える（2cC-01・2cS-01）
+    const at = injected === null ? gaps.lastIndexOf(Math.min(...gaps)) : states.findIndex((state, i) => state.time === states[i - 1]?.time && fuelAt(i) > fuelAt(i - 1));
     const { pressure, hydrogen } = read(at);
     return {
       air: hydrogen?.air ?? 0,

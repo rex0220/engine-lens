@@ -253,6 +253,22 @@ describe('吸気弁が閉じたときと、火花の文（8.6、2cB-02・2cB-03�
     expect([charge.injection?.from, charge.injection?.to]).toEqual(pairs[1]!.map((state) => pressureIn(watched, state)));
   });
 
+  it('噴射の無いときの空気の量と水素の割合は、閉じた後も燃えていても、弁の閉じた瞬間の値（2cS-01）', () => {
+    for (const close of [195.000001, 209.9, 209.999998, 209.999999, 210, 210.000001, 220]) {
+      const player = createPlayer(engineOf(backfire((json) => { json.intake.close = close; })));
+      const closed = (): EngineEvent | undefined => player.record.events.find(({ kind }) => kind === 'intake-close');
+      while (closed() === undefined) player.step();
+      const watched = watching(player);
+      const { points } = tracedOf(watched);
+      const airAt = (state: State) => { const { air, share } = inspect(player.engine, state).hydrogen!; return [air, share]; };
+      const at = points.filter(({ state }) => state.angle === close).at(-1)!;
+      const { charge } = topicOf(watched, 'charged');
+      expect([close, charge.isLit, charge.injection, charge.air, charge.share]).toEqual([close, true, null, ...airAt(at.state)]);
+      // 区間の終わりの直前で閉じた例では、終わりの値と違う。同じなら、取り違えても分からない
+      if (close === 209.999999) expect(airAt(points.at(-1)!.state)[0]).toBeLessThan(charge.air);
+    }
+  });
+
   it('440〜700 ℃ の、どの温度でも、言うことが中身と合う', () => {
     const seen: string[] = [];
     for (let spot = 440; spot <= 700; spot += 10) {
