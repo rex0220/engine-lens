@@ -354,6 +354,7 @@ export const ja = {
       'intake-ignition': '吸気中の着火',
       reversed: '逆転',
       stopped: '停止',
+      collision: '衝突',
     } satisfies Record<Remaining['kind'], string>,
   },
   figures: {

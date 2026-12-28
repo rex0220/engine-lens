@@ -366,7 +366,7 @@ export function explain(engine: Engine, { record: { cause, state }, before, sect
   const angle = angleIn(engine, state, cylinder);
   const seat = seatOf(engine, cylinder);
   const urgent: Topic[] = [];
-  if (halt !== null && halt !== 'stopped') urgent.push({ kind: 'failed', reason: halt });
+  if (halt !== null && halt !== 'stopped' && halt !== 'collided') urgent.push({ kind: 'failed', reason: halt });
   else if (stopped) urgent.push({ kind: 'held', gas: Math.abs(torque.gas), limit: engine.friction + controls.load });
 
   if (cause.type === 'section' && sections.length > 0) return tellSection(engine, sections, urgent, cylinder);

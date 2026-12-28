@@ -75,6 +75,24 @@ export const backfire = (change: (json: Json) => void = () => {}): Json =>
     change(json);
   });
 
+/** ベルトがずれた実験の値（設計書 9.4 の `belt-1`）。`slip` は、正なら弁が遅れる向き */
+export const belted = (slip = 5, change: (json: Json) => void = () => {}): Json =>
+  changed('idle-1', (json) => {
+    json.belt = { slip, lift: 9 };
+    json.crankshaft.inertia = 0.2;
+    Object.assign(json.start, { rpm: 1500, throttle: 1, load: 15 });
+    change(json);
+  });
+/** 2 つの弁が、同じ角度で終わる弁の時期（付録 G.3）。ずれ 0 でも、揚程 15 mm なら当たる */
+export const overlapped = (slip: number, lift: number, change: (json: Json) => void = () => {}): Json =>
+  belted(slip, (json) => {
+    json.belt.lift = lift;
+    json.cylinders[0].compressionRatio = 25;
+    Object.assign(json.intake, { open: -60, close: 150 });
+    Object.assign(json.exhaust, { open: 570, close: 780 });
+    change(json);
+  });
+
 /** 2 気筒以上の並び */
 export const MULTI = LAYOUT_IDS.filter((name) => name !== '1');
 
@@ -126,7 +144,7 @@ export function run(engine: Engine, from: State, until: (state: State) => boolea
     if (count > ENOUGH) throw new Error(`${ENOUGH} 区間進めても終わらない`);
     const result = advance(engine, state, limits);
     if (result.type !== 'moved') {
-      halt = result.type === 'stopped' ? 'stopped' : result.reason;
+      halt = result.type === 'failed' ? result.reason : result.type;
       break;
     }
     const near = totalAngle(state);
@@ -329,7 +347,7 @@ export function outcome(engine: Engine) {
     if (count > ENOUGH) throw new Error(`${ENOUGH} 区間進めても終わらない`);
     const result = advance(engine, state);
     if (result.type !== 'moved') {
-      end = result.type === 'stopped' ? '止まった' : result.reason;
+      end = result.type === 'stopped' ? '止まった' : result.type === 'failed' ? result.reason : result.type;
       break;
     }
     state = result.next;

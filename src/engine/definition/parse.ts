@@ -3,6 +3,7 @@ import { compileEngine, type Engine } from './compile';
 import { between, DIESEL_CONTROLS, GASOLINE_CONTROLS, type Range, type Span } from './ranges';
 import type {
   BalancerDefinition,
+  BeltDefinition,
   CrankshaftDefinition,
   CylinderDefinition,
   Diagnostic,
@@ -61,6 +62,11 @@ const OCTANE = between(80, 100);
 const WALL = between(0, 250);
 /** 熱い所の温度（℃）（AD-42） */
 const HOT_SPOT = between(200, 900);
+/** ベルトのずれと、弁の揚程（9.3） */
+const BELT: Readonly<Record<keyof BeltDefinition, Range>> = {
+  slip: { accepts: (value) => Number.isInteger(value) && Math.abs(value) <= 8, expected: '-8 以上 8 以下の整数' },
+  lift: between(1, 15),
+};
 /** 画面で組み替えられる数の範囲（設計書 5.11）。往復する部品の質量は、全気筒の合計（6.4）。 */
 export const RANGES = Object.freeze({
   inertia: CRANKSHAFT.inertia,
@@ -93,7 +99,7 @@ const DELAYS: readonly (readonly number[])[] = [[0], [0, 360], [0, 180], [0, 540
 
 /** 燃料によって、書けないことのある項目と、書ける燃料（DEF-12〜14） */
 const OWNERS: ReadonlyMap<string, string> = new Map([
-  ['octane', 'ガソリン'],
+  ...['octane', 'belt'].map((where) => [where, 'ガソリン'] as const),
   ...['intake.throttleArea', 'start.throttle', 'start.spark'].map((where) => [where, 'ガソリンと水素'] as const),
   ...['supply', 'hotSpot'].map((where) => [where, '水素'] as const),
   ...['wallTemperature', 'start.amount', 'start.injection'].map((where) => [where, '軽油'] as const),
@@ -103,7 +109,7 @@ const isFields = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const keysOf = <T extends object>(ranges: T): (keyof T & string)[] => Object.keys(ranges) as (keyof T & string)[];
 
-/** 形と値は正しいが、まだ動かせないところ（DEF-08・DEF-09・DEF-11〜14、設計書 6.3・7.3・8.3）。 */
+/** 形と値は正しいが、まだ動かせないところ（DEF-08・DEF-09・DEF-11〜15、設計書 6.3・7.3・8.3・9.3）。 */
 function unsupportedIn({ balancer, cylinders, start, ...definition }: EngineDefinition): readonly Diagnostic[] {
   const found: Diagnostic[] = [];
   const report = (where: string, message: string): void => void found.push({ kind: 'unsupported', where, message });
@@ -117,6 +123,8 @@ function unsupportedIn({ balancer, cylinders, start, ...definition }: EngineDefi
   if (cylinders.length > 1 && start.from !== 'running') report('start.from', '気筒が 2 つ以上のエンジンは、まだキックでは始められません。');
   if (cylinders.length > 1 && balancer.shaft !== 0) report('balancer.shaft', '気筒が 2 つ以上のエンジンには、まだバランサー軸を付けられません。');
   if (cylinders.length > 1 && 'octane' in definition) report('octane', '気筒が 2 つ以上のエンジンでは、まだノッキングを計算できません。');
+  if (cylinders.length > 1 && 'belt' in definition) report('belt', '気筒が 2 つ以上のエンジンでは、まだベルトのずれを計算できません。');
+  if ('octane' in definition && 'belt' in definition) report('belt', 'ノッキングとベルトのずれは、まだ一緒に計算できません。');
   if (cylinders.length > 1 && definition.fuel === 'diesel') report('fuel', '気筒が 2 つ以上のエンジンには、まだ軽油を使えません。');
   if (cylinders.length > 1 && definition.fuel === 'hydrogen') report('fuel', '気筒が 2 つ以上のエンジンには、まだ水素を使えません。');
   return found;
@@ -198,7 +206,7 @@ export function parseEngine(input: unknown): ParseResult {
     top,
     '',
     ['format', 'version', 'name', 'crankshaft', 'balancer', 'cylinders', 'intake', 'exhaust', 'fuel', 'start', ...own],
-    isDiesel || isHydrogen ? [] : ['octane'],
+    isDiesel || isHydrogen ? [] : ['octane', 'belt'],
   );
   const name = read(top, '', 'name', isText(100), '1〜100 文字の文字列');
   const crankshaft = readNumbers(section('crankshaft', keysOf(CRANKSHAFT)), 'crankshaft', CRANKSHAFT);
@@ -209,6 +217,7 @@ export function parseEngine(input: unknown): ParseResult {
   const fuel = read(top, '', 'fuel', (v): v is FuelName => FUELS.some((known) => known === v), `${FUELS.map((known) => `"${known}"`).join('・')} のどれか`);
 
   const octane = isDiesel || isHydrogen ? undefined : readNumber(top, '', 'octane', OCTANE);
+  const belt = isDiesel || isHydrogen || !Object.hasOwn(top, 'belt') ? undefined : readNumbers(section('belt', keysOf(BELT)), 'belt', BELT);
   const wallTemperature = isDiesel ? readNumber(top, '', 'wallTemperature', WALL) : undefined;
   const supply = isHydrogen ? read(top, '', 'supply', (v): v is SupplyName => SUPPLIES.some((known) => known === v), '"port" か "direct" ') : undefined;
   const hotSpot = isHydrogen ? readNumber(top, '', 'hotSpot', HOT_SPOT) : undefined;
@@ -266,6 +275,7 @@ export function parseEngine(input: unknown): ParseResult {
   const definition = {
     name, crankshaft, balancer, cylinders, intake, exhaust, fuel,
     ...(octane === undefined ? {} : { octane }), // 書いていなければ、項目も作らない。公開した定義の形を変えないため（SHR-05）
+    ...(belt === undefined ? {} : { belt }),
     ...(wallTemperature === undefined ? {} : { wallTemperature }),
     ...(isHydrogen ? { supply, hotSpot } : {}),
     start,

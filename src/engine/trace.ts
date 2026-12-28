@@ -4,6 +4,7 @@ import { pressureOf } from './gas';
 import { advance, type Balance, type EngineEvent, type Point, type Visit } from './section';
 import type { State } from './state';
 import { CYCLE } from './units';
+import { hitOf, type Narrowest, narrowestBetween } from './valves';
 import { shake } from './vibration';
 
 /** 混合気に自然に火が付いて、一気に燃えたときの、圧力の上がり方（Pa）（PHY-12）。 */
@@ -35,12 +36,24 @@ export interface Trace {
   /** いちばん速いときと遅いときの、回転の速さの大きさ（rad/s）。回転の揺れに使う（UI-15） */
   readonly fastest: number;
   readonly slowest: number;
+  /** 弁とピストンのすき間が、いちばん狭くなったところ（PHY-17）。定義に `belt` が無ければ null */
+  readonly narrowest: Narrowest | null;
 }
 
 /** 途中の値を残す間隔（度） */
 const SPACING = 1;
 
 const travelled = (from: State, to: State): number => Math.abs((to.cycle - from.cycle) * CYCLE + to.angle - from.angle);
+
+/** 区間の中で、弁とピストンのすき間がいちばん狭くなったところ。`next` で当たっていれば、当たった弁の 0（9.3） */
+function narrowestIn(engine: Engine, state: State, next: State): Narrowest | null {
+  if (engine.valveTrain === null) return null;
+  // 0° は、正転で着いたときと、逆転で出たときは、720° と読む
+  const start = state.angle === 0 && next.cycle < state.cycle ? CYCLE : state.angle;
+  const end = next.angle === 0 && next.cycle > state.cycle ? CYCLE : next.angle;
+  const [valve] = hitOf(engine, next)?.valves ?? [];
+  return Object.freeze(valve === undefined ? narrowestBetween(engine.valveTrain, start, end) : { valve, angle: end, clearance: 0 });
+}
 
 /** `advance()` と同じ区間を計算し、途中の値も返す（AD-20）。進めなければ null。 */
 export function trace(engine: Engine, state: State): Trace | null {
@@ -110,5 +123,6 @@ export function trace(engine: Engine, state: State): Trace | null {
     strongestShake,
     fastest,
     slowest,
+    narrowest: narrowestIn(engine, state, next),
   });
 }

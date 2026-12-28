@@ -4,6 +4,7 @@ import { isSameState, linkBetween } from './restore';
 import { advance, type EngineEvent, type FailureReason } from './section';
 import { initialState } from './start';
 import { changesBetween, type ControlChanges, cylinderOf, type State, withControls } from './state';
+import { hitOf } from './valves';
 
 /** その記録ができた理由。`changes` は、実際に変わった操作の値。 */
 export type Cause =
@@ -23,8 +24,8 @@ export interface HistoryRecord {
   readonly events: readonly EngineEvent[];
 }
 
-/** 進めなかった理由。止まっているか、計算できない */
-export type Halt = 'stopped' | FailureReason;
+/** 進めなかった理由。止まっているか、弁がピストンに当たっているか、計算できない */
+export type Halt = 'stopped' | 'collided' | FailureReason;
 
 /** 履歴と、いまの位置（設計書 3.6）。 */
 export interface Session {
@@ -41,7 +42,7 @@ export interface Session {
   /** 次の記録へ移る。最新位置では 1 区間計算する。進めなければ何も変えず、理由を返す */
   step(): Halt | null;
   /**
-   * 選んだ気筒（0 から数える）の、次の上死点か下死点、または速さが 0 になるまで、`step()` を繰り返す（STP-11）。
+   * 選んだ気筒（0 から数える）の、次の上死点か下死点、または速さが 0 になるか弁がピストンに当たるまで、`step()` を繰り返す（STP-11・STP-15）。
    * 進めなくなれば、その理由を返す。無い番号なら例外
    */
   nextStroke(cylinder?: number): Halt | null;
@@ -123,7 +124,7 @@ export function createSession(engine: Engine, options: SessionOptions = {}): Ses
       return null;
     }
     const result = advance(engine, record(position).state);
-    if (result.type === 'stopped') return 'stopped';
+    if (result.type === 'stopped' || result.type === 'collided') return result.type;
     if (result.type === 'failed') return result.reason;
     append(SECTION, result.next, result.events);
     return null;
@@ -149,7 +150,7 @@ export function createSession(engine: Engine, options: SessionOptions = {}): Ses
         const halt = step();
         if (halt !== null) return halt;
         const { cause, state } = record(position);
-        if (cause.type === 'section' && (cylinderAngle(state.angle, delay) % 180 === 0 || state.omega === 0)) return null;
+        if (cause.type === 'section' && (cylinderAngle(state.angle, delay) % 180 === 0 || state.omega === 0 || hitOf(engine, state) !== null)) return null;
       }
     },
     stepBack() {

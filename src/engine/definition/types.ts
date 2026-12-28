@@ -69,7 +69,10 @@ export interface DieselControls extends CommonControls {
 export type Controls = GasolineControls | DieselControls;
 
 interface StartPoint {
-  /** `running` は吸気の上死点で燃え残りのガスから、`kick` は圧縮の始まる下死点で、吸い込んだばかりのガスから始める（DEF-06） */
+  /**
+   * `running` は吸気の上死点で燃え残りのガスから、`kick` は圧縮の始まる下死点で、吸い込んだばかりのガスから始める（DEF-06）。
+   * `belt` のある定義の `running` は、排気の始まる下死点から（DEF-15、AD-50）
+   */
   readonly from: 'running' | 'kick';
   readonly rpm: number;
 }
@@ -83,10 +86,19 @@ interface CommonDefinition {
   readonly cylinders: readonly CylinderDefinition[];
   readonly exhaust: ValveDefinition;
 }
+/** タイミングベルトのずれと、弁の揚程（DEF-15）。 */
+export interface BeltDefinition {
+  /** ずれ（コマ）。整数で、1 コマはクランクの 15°。正は、弁が遅れる向き */
+  readonly slip: number;
+  /** 弁の揚程の、いちばん大きい値（mm）。吸気弁と排気弁で同じ */
+  readonly lift: number;
+}
 export interface GasolineDefinition extends CommonDefinition {
   readonly fuel: 'gasoline';
   /** オクタン価。書かなければ、ノッキングを計算しない（DEF-12、SHR-05） */
   readonly octane?: number;
+  /** 書かなければ、弁とピストンのすき間も、衝突も計算しない（SHR-05）。弁の時期は、ずれの無いときのものを書く */
+  readonly belt?: BeltDefinition;
   readonly intake: IntakeDefinition;
   readonly start: StartPoint & GasolineControls;
 }

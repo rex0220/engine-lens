@@ -23,7 +23,7 @@ describe('多気筒の、範囲の中のでたらめな定義と操作（ENG-07�
         if (random() < 0.05) state = withState(state, { controls: { ...state.controls, throttle: pick(0, 1), load: random() < 0.5 ? 0 : pick(0, 1000), spark: random() < 0.8 } });
         const result = advance(engine, state);
         if (result.type !== 'moved') {
-          end = result.type === 'stopped' ? 'stopped' : result.reason;
+          end = result.type === 'failed' ? result.reason : result.type;
           if (end === 'out-of-range' && Math.abs(rpmOf(state)) < 15_000) throw new Error(context());
           break;
         }

@@ -13,7 +13,7 @@ describe('釣り合いの近く（PHY-05〜07、付録 A.7）', () => {
     for (let i = 0; i < 4; i += 1) {
       const result = advance(engine, state, limits);
       if (result.type === 'failed') return { path, failed: true };
-      if (result.type === 'stopped') break;
+      if (result.type !== 'moved') break;
       if (!isBalanced(result.balance)) throw new Error(`収支が合わない: ${JSON.stringify(result.balance)}`);
       state = result.next;
       path.push({ time: state.time - from.time, angle: state.cycle * 720 + state.angle, zero: state.omega === 0 });

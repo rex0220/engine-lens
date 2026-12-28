@@ -7,6 +7,7 @@ import { advance, type EngineEvent, MAX_OMEGA, NOTCH, sparkAngle } from './secti
 import type { Cause } from './session';
 import { areAllowed, type ChamberState, changesBetween, freezeState, isStopped, kineticEnergy, type Lit, type State } from './state';
 import { CYCLE } from './units';
+import { contactAngles, hitOf, isReachable } from './valves';
 
 /** 気筒の中身の数。無いものは負にして、あるときと区別する。数でない値は、そのまま並べて、後で断る。 */
 function contentNumbers({ mass, energy, fuel, burn, autoignition, hydrogen }: ChamberState): readonly number[] {
@@ -104,7 +105,8 @@ export function restoreState(engine: Engine, value: State): State | null {
 
   if (!Number.isInteger(cycle) || !isWithin(cycle, -1e9, 1e9) || !isWithin(time, 0, 1e6)) return null;
   if (angle < 0 || angle >= CYCLE || Math.abs(omega) > MAX_OMEGA) return null;
-  if (omega !== 0 && angle % NOTCH !== 0) return null; // 目盛りの外の状態は、速さが 0 のものだけ
+  // 目盛りの外の状態は、速さが 0 のものと、弁がピストンに当たったものだけ
+  if ((omega !== 0 && angle % NOTCH !== 0 && hitOf(engine, value) === null) || !isReachable(engine, value)) return null;
   // 正かどうかだけでは足りない。速さ 0 の状態が通り、次の区間で「残り」が無限大になる（1R-01）
   if (!isWithin(cycleEnergy, 1e-12, kineticEnergy(engine, 0, MAX_OMEGA) * (1 + 1e-9))) return null;
   if (!engine.chambers.every((chamber, i) => isPossible(engine, chamber, value, chambers[i] as ChamberState))) return null;
@@ -141,9 +143,14 @@ const TOLERANCE = 1e-6;
 const isNear = (a: number, b: number, scale: number): boolean => Math.abs(a - b) <= TOLERANCE * scale;
 
 /** 角度が合うか（1R-04）。差を許すのは、どちらも、途中で速さが 0 になった角度のときだけ。 */
-function anglesAgree({ chambers, valveStops }: Engine, controls: Controls, a: number, b: number): boolean {
+function anglesAgree(engine: Engine, controls: Controls, a: number, b: number): boolean {
   if (a === b) return true;
-  const stops = [...valveStops.map(({ crank }) => crank), ...chambers.map(({ delay }) => crankAngle(sparkAngle(controls), delay))];
+  const { chambers, valveStops } = engine;
+  const stops = [
+    ...valveStops.map(({ crank }) => crank),
+    ...chambers.map(({ delay }) => crankAngle(sparkAngle(controls), delay)),
+    ...contactAngles(engine),
+  ];
   const isStop = (angle: number): boolean => angle % NOTCH === 0 || stops.includes(angle);
   // 停留点の手前からやり直すと、同じできごとが 2 回起きる（1A-03）
   if (isStop(a) || isStop(b)) return false;

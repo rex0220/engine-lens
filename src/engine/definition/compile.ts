@@ -3,6 +3,7 @@ import { crankAngle, mapCylinders, type PerCylinder } from '../cylinders';
 import { DIESEL_OIL, type FuelProperties, GASOLINE, GASOLINE_WITH_OCTANE, type GasProperties, HYDROGEN_DIRECT, HYDROGEN_PORT, type Valve, WORKING_GAS } from '../gas';
 import { dieselDelay, gasolineDelay, hydrogenDelay, type IgnitionDelay } from '../ignition';
 import { foldAngle, snapAngle, ZERO_CELSIUS } from '../units';
+import { createValveTrain, type ValveTrain } from '../valves';
 import type { CylinderDefinition, EngineDefinition, ValveDefinition } from './types';
 
 /** ある角度での、作動室の形。角度はラジアンで微分する。 */
@@ -68,6 +69,8 @@ export interface Engine {
   readonly chambers: PerCylinder<Chamber>;
   /** すべての気筒の、弁の開閉 */
   readonly valveStops: readonly ValveStop[];
+  /** 弁とピストンの位置と、当たる角度（PHY-17）。定義に `belt` が無ければ null（SHR-05） */
+  readonly valveTrain: ValveTrain | null;
   readonly reciprocating: Reciprocating;
 }
 
@@ -76,9 +79,12 @@ const MM2 = 1e-6;
 /** 気筒の間隔の、内径に対する割合。内径 70 mm で 80 mm。仮の値（AD-30） */
 const SPACING = 8 / 7;
 
-/** 弁の角度は格子にそろえ、流れの計算と、できごとの角度の両方で使う（AD-14）。 */
-const compileValve = ({ open, close, area }: ValveDefinition): Valve =>
-  Object.freeze({ open: snapAngle(open), close: snapAngle(close), area: area * MM2 });
+/** ベルトの歯 1 つぶんのずれ（クランクの角度、度）。クランク側の歯車を 24 枚とした、仮の値（要件 0 章の「コマ」） */
+const TOOTH = 15;
+
+/** 弁の角度は格子にそろえ、流れの計算と、できごとの角度の両方で使う（AD-14）。`shift` は、ベルトのずれで遅れる角度（PHY-16）。 */
+const compileValve = ({ open, close, area }: ValveDefinition, shift: number): Valve =>
+  Object.freeze({ open: snapAngle(open + shift), close: snapAngle(close + shift), area: area * MM2 });
 
 const radiusOf = ({ stroke }: CylinderDefinition): number => (stroke * MM) / 2;
 
@@ -129,9 +135,12 @@ function ignitionDelayOf(definition: EngineDefinition): IgnitionDelay | null {
 export function compileEngine(definition: EngineDefinition): Engine {
   const [cylinder, ...others] = definition.cylinders;
   if (cylinder === undefined) throw new Error('気筒がありません');
-  const intake = compileValve(definition.intake);
-  const exhaust = compileValve(definition.exhaust);
+  const belt = definition.fuel === 'gasoline' ? (definition.belt ?? null) : null;
+  const shift = belt === null ? 0 : belt.slip * TOOTH;
+  const intake = compileValve(definition.intake, shift);
+  const exhaust = compileValve(definition.exhaust, shift);
   const radius = radiusOf(cylinder);
+  const pistonOf = (angle: number): Piston => pistonAt(radius, cylinder.rod * MM, angle);
   const throttleArea = definition.fuel === 'diesel' ? null : definition.intake.throttleArea * MM2;
   const chambers = mapCylinders([cylinder, ...others], (each): Chamber => ({ delay: each.delay, shapeAt: cylinderShape(each), intake, throttleArea, exhaust }));
   const valveStops = [
@@ -140,6 +149,13 @@ export function compileEngine(definition: EngineDefinition): Engine {
     { angle: foldAngle(exhaust.open), forward: 'exhaust-open', backward: 'exhaust-close' },
     { angle: foldAngle(exhaust.close), forward: 'exhaust-close', backward: 'exhaust-open' },
   ] as const;
+  const valveTrain = belt === null ? null : createValveTrain({
+    valves: { intake, exhaust },
+    lift: belt.lift * MM,
+    gap: (cylinder.stroke * MM) / (cylinder.compressionRatio - 1),
+    travelAt: (angle) => pistonOf(angle).travel,
+    stops: valveStops.map(({ angle }) => angle),
+  });
   return deepFreeze({
     definition,
     ...definition.crankshaft,
@@ -148,10 +164,11 @@ export function compileEngine(definition: EngineDefinition): Engine {
     ignitionDelay: ignitionDelayOf(definition),
     chambers,
     valveStops: chambers.flatMap(({ delay }, index) => valveStops.map((stop) => ({ cylinder: index, crank: crankAngle(stop.angle, delay), ...stop }))),
+    valveTrain,
     reciprocating: {
       mass: cylinder.reciprocatingMass,
       radius,
-      pistonAt: (angle) => pistonAt(radius, cylinder.rod * MM, angle),
+      pistonAt: pistonOf,
       spacing: cylinder.bore * MM * SPACING,
       ...definition.balancer,
     },

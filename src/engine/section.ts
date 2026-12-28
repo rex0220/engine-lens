@@ -10,6 +10,7 @@ import {
 } from './motion';
 import { type ChamberState, freezeState, gasTorque, type Injected, isStopped, kineticEnergy, type Lit, type State } from './state';
 import { CYCLE, foldAngle, RADIANS_PER_DEGREE, RADIANS_PER_SECOND_PER_RPM, snapAngle } from './units';
+import { contactAngles, hitAt, hitOf, type ValveName } from './valves';
 
 /** 1 区間の目盛り（度） */
 export const NOTCH = 15;
@@ -26,7 +27,9 @@ type Happening =
   /** 吸気弁が開いている間に、熱い所で水素に火が付いた。`hydrogen` は、そのときの、水素の体積の割合（PHY-15） */
   | { readonly kind: 'intake-ignition'; readonly hydrogen: number }
   /** 速さが 0 になった。`reversed` なら次は逆へ回り出し、`stopped` なら向きは変えない */
-  | { readonly kind: 'reversed' | 'stopped' };
+  | { readonly kind: 'reversed' | 'stopped' }
+  /** 弁がピストンに当たった（STP-15）。区間のいちばん後のできごとで、この後は進まない。速さが同時に 0 になっても、出るのはこれだけ */
+  | { readonly kind: 'collision'; readonly valves: readonly ValveName[] };
 /** 起きたことと、その角度（度。0 以上 720 未満）（STP-09）。 */
 export type EngineEvent = Happening & {
   /** 気筒の角度。`cylinder` が null なら、クランクの角度 */
@@ -81,6 +84,8 @@ export type Advance =
     readonly returned: PerCylinder<number | null>;
   }
   | { readonly type: 'stopped' }
+  /** 弁がピストンに当たっている。操作を変えても、進まない（STP-15） */
+  | { readonly type: 'collided' }
   | { readonly type: 'failed'; readonly reason: FailureReason };
 
 /** 1 刻みの上限。角度（度）と時間（秒）。刻みは 2 つずつ組で進める */
@@ -113,22 +118,25 @@ interface Stop {
 }
 
 /** 進む向きの、次の目盛りまでにある停留点。すべての気筒のものを 1 列に並べる（AD-26）。始点は含めず、終点は含める。 */
-function stopsFrom({ chambers, valveStops }: Engine, controls: Controls, from: number, direction: Direction): readonly Stop[] {
+function stopsFrom(engine: Engine, controls: Controls, from: number, direction: Direction): readonly Stop[] {
+  const { chambers, valveStops } = engine;
   const end = direction > 0 ? (Math.floor(from / NOTCH) + 1) * NOTCH : (Math.ceil(from / NOTCH) - 1) * NOTCH;
   const last: Stop = { angle: end, events: [] };
   const stops = [last];
-  const add = (crank: number, event: StopEvent): void => {
+  const add = (crank: number, ...events: StopEvent[]): void => {
     const angle = crank === 0 && direction > 0 ? CYCLE : crank; // 正転で着く 0° は、このサイクルの 720°
     if (direction * (angle - from) <= 0 || direction * (end - angle) < 0) return;
     const same = stops.find((stop) => stop.angle === angle);
-    if (same === undefined) stops.push({ angle, events: [event] });
-    else same.events.push(event);
+    if (same === undefined) stops.push({ angle, events });
+    else same.events.push(...events);
   };
   chambers.forEach(({ delay }, cylinder) => {
     const angle = foldAngle(end - delay); // 遅れは 15° の倍数なので、上死点と下死点は、どの気筒でも目盛りに乗る
     if (angle % 180 === 0) last.events.push({ kind: angle % 360 === 0 ? 'top-dead-center' : 'bottom-dead-center', cylinder, angle });
   });
   for (const { cylinder, angle, crank, forward, backward } of valveStops) add(crank, { kind: direction > 0 ? forward : backward, cylinder, angle });
+  // 弁がピストンに当たる角度にも、ちょうど着く。着けるのは、外から進んできた側の端だけ（AD-48）
+  for (const angle of contactAngles(engine)) add(angle);
   if (direction > 0) {
     const angle = sparkAngle(controls);
     chambers.forEach(({ delay }, cylinder) => add(crankAngle(angle, delay), { kind: 'spark-angle', cylinder, angle }));
@@ -260,6 +268,7 @@ function balanceOf(engine: Engine, start: Moment, end: Moment): Balance {
 }
 
 const STOPPED: Advance = Object.freeze({ type: 'stopped' });
+const COLLIDED: Advance = Object.freeze({ type: 'collided' });
 const failed = (reason: FailureReason): Advance => Object.freeze({ type: 'failed', reason });
 
 /** 区間の途中で、採用が決まった 1 点（AD-20）。 */
@@ -272,10 +281,11 @@ export interface Point {
 export type Visit = (point: Point, news: readonly EngineEvent[]) => void;
 
 /**
- * 次の 15° の目盛りか、途中で速さが 0 になる瞬間まで進める（STP-01、設計書 3.5）。
+ * 次の 15° の目盛りか、途中で速さが 0 になるか弁がピストンに当たる瞬間まで進める（STP-01・STP-15、設計書 3.5・9.3）。
  * `visit` を渡すと、刻み 1 組の終わりを順に知らせる（設計書 5.3）。渡しても、結果は変わらない。
  */
 export function advance(engine: Engine, state: State, limits: StepLimits = STANDARD_LIMITS, visit?: Visit): Advance {
+  if (hitOf(engine, state) !== null) return COLLIDED;
   if (isStopped(engine, state)) return STOPPED;
   const { controls } = state;
   const count = engine.chambers.length;
@@ -336,6 +346,7 @@ export function advance(engine: Engine, state: State, limits: StepLimits = STAND
     });
   };
 
+  let hasHit = false;
   let steps = 0;
   let longest = Infinity;
   let elapsed = 0;
@@ -475,11 +486,14 @@ export function advance(engine: Engine, state: State, limits: StepLimits = STAND
       }
     }
     if (stop.angle === CYCLE && omega > 0) cycleEnergy = kineticEnergy(engine, stop.angle, omega);
-    if (omega === 0) break;
+    const hit = hitAt(engine, foldAngle(stop.angle), omega);
+    hasHit = hit !== null;
+    if (hit !== null) happen({ kind: 'collision', valves: hit.valves }, stop.angle, 0);
+    if (hasHit || omega === 0) break;
   }
 
   const next = stateNow();
   visit?.({ elapsed, state: next }, events.slice(told));
-  if (next.omega === 0) happen({ kind: !isStopped(engine, next) && direction * gasTorque(engine, next) < 0 ? 'reversed' : 'stopped' }, next.angle, null);
+  if (next.omega === 0 && !hasHit) happen({ kind: !isStopped(engine, next) && direction * gasTorque(engine, next) < 0 ? 'reversed' : 'stopped' }, next.angle, null);
   return Object.freeze({ type: 'moved', next, events: Object.freeze(events), balance: balanceOf(engine, start, now), returned: Object.freeze(mapCylinders(engine.chambers, (_, i) => returned[i] ?? null)) });
 }

@@ -108,12 +108,14 @@ export interface Valve {
   readonly close: number;
   readonly area: number;
 }
-/** その角度での、弁の有効な面積（m²）。開閉の間を sin² でつなぐ。 */
-export function valveAreaAt({ open, close, area }: Valve, angle: number): number {
+/** その角度での、弁の開き。0〜1。開閉の間を sin² でつなぐ。通り道の面積も揚程も、これに比例する（AD-47） */
+export function openingAt({ open, close }: Valve, angle: number): number {
   const since = foldAngle(angle - open);
   const duration = close - open;
-  return since < duration ? area * Math.sin((Math.PI * since) / duration) ** 2 : 0;
+  return since < duration ? Math.sin((Math.PI * since) / duration) ** 2 : 0;
 }
+/** その角度での、弁の有効な面積（m²）。 */
+export const valveAreaAt = (valve: Valve, angle: number): number => valve.area * openingAt(valve, angle);
 /** 弁と絞りが直列に並ぶときの、有効な面積。 */
 export const inSeries = (a: number, b: number): number => (a > 0 && b > 0 ? (a * b) / Math.hypot(a, b) : 0);
 

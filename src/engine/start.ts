@@ -45,7 +45,8 @@ function turned(engine: Engine, chamber: Chamber, from: State): ChamberState | n
 function start(engine: Engine): State | null {
   const { from, rpm, ...controls } = engine.definition.start;
   const isRunning = from === 'running';
-  const angle = isRunning ? 0 : 180;
+  // 弁とピストンの当たる範囲は、ほとんどが 0° を含む。下死点なら、どの定義でも範囲の外（AD-50）
+  const angle = isRunning ? (engine.valveTrain === null ? 0 : 540) : 180;
   const omega = rpm * RADIANS_PER_SECOND_PER_RPM;
   const [chamber] = engine.chambers;
   const first = isRunning ? filled(engine, chamber, angle, RESIDUAL_TEMPERATURE, 0, 1) : fresh(engine, chamber, angle);

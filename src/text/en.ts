@@ -315,6 +315,7 @@ export const en: Text = {
       'intake-ignition': 'ignition during intake',
       reversed: 'reversal',
       stopped: 'stop',
+      collision: 'collision',
     },
   },
   figures: {
