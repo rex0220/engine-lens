@@ -9,7 +9,7 @@ import { type Closing, createComparer, type Outcome } from '../../src/ui/model/c
 import { createPlayer } from '../../src/ui/model/player';
 import { createRecent } from '../../src/ui/model/recent';
 import { ComparePanel } from '../../src/ui/panels/ComparePanel';
-import { HYDROGEN, IGNITED, PLAIN, SAMPLE_IDS } from '../helpers';
+import { HYDROGEN, PLAIN, SAMPLE_IDS } from '../helpers';
 import { button, choose, figure, history, meter, press, region, settle, show } from './page';
 import { frame } from './setup';
 
@@ -37,14 +37,11 @@ function rebuild({ supply, spot }: { readonly supply?: 'port' | 'direct'; readon
 }
 
 describe('値の欄の「水素」の組（UI-18、8.5）', () => {
-  it('水素の実験だけに出す。計算していないことは、終わりに 1 行だけ書き、ほかの実験の行は変えない（SHR-05、2cA-08）', () => {
+  it('水素の実験だけに出す（SHR-05、2cA-08）。計算していないことの 1 行は belt-values.test.tsx', () => {
     show();
     for (const id of SAMPLE_IDS) {
       choose(id);
-      const isHydrogen = HYDROGEN.includes(id);
-      const lines = [ja.values.hydrogen.omitted, ja.values.ignition.omitted].map((line) => within(values()).queryAllByText(line).length);
-      expect([id, group() !== null, lines]).toEqual([id, isHydrogen, [isHydrogen ? 1 : 0, IGNITED.includes(id) || isHydrogen ? 0 : 1]]);
-      if (isHydrogen) expect(values().textContent.endsWith(ja.values.hydrogen.omitted)).toBe(true);
+      expect([id, group() !== null]).toEqual([id, HYDROGEN.includes(id)]);
     }
   });
 
@@ -362,7 +359,7 @@ describe('英語の画面（UI-04）', () => {
         expect([supply, i, within(panel).getByRole('region', { name: en.values.hydrogen.title }).textContent, region(en.story.title).textContent]).toEqual([supply, i, expect.not.stringMatching(JAPANESE), expect.not.stringMatching(JAPANESE)]);
       }
       expect(button('Backfire').disabled).toBe(supply === 'direct');
-      expect(panel.textContent).toContain(en.values.hydrogen.omitted);
+      expect(panel.textContent).toContain(en.values.omitted.hydrogen);
       press(en.tabs.names.compare);
       expect(panel.textContent).toContain(en.compare.charge.name);
       expect(panel.textContent).not.toMatch(JAPANESE);

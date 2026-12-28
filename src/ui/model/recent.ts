@@ -1,5 +1,5 @@
 import { type ChamberState, CYCLE, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeBetween, trace, type Trace } from '../../engine';
-import { angleIn, cylinderCycle, eventOf, type IgnitionPhase, newsIn, type Passage, phaseOf } from '../../explain';
+import { angleIn, cylinderCycle, eventOf, type IgnitionPhase, newsIn, type Passage, phaseOf, valveNewsIn } from '../../explain';
 import type { Player } from './player';
 import { travelled } from './reel';
 
@@ -110,6 +110,7 @@ function readSection(engine: Engine, { position, from, result }: Traced, cylinde
     surge: result.surges[cylinder] ?? null,
     air: airIn(engine, result, cylinder),
     hydrogen: newsIn(engine, result, cylinder),
+    valves: valveNewsIn(engine, result),
     cycle,
     stroke: strokeBetween(first?.angle ?? 0, last?.angle ?? 0),
     samples,

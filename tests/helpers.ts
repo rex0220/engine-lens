@@ -87,6 +87,19 @@ export const belted = (slip = 5, change: (json: Json) => void = () => {}): Json 
     Object.assign(json.start, { rpm: 1500, throttle: 1, load: 15 });
     change(json);
   });
+/** ちょうど 0° で当たるもの（付録 G.3）。5 コマ早い */
+export const hittingAtZero = (change: (json: Json) => void = () => {}): Json =>
+  belted(-5, (json) => {
+    json.cylinders[0].compressionRatio = 9.58483698;
+    change(json);
+  });
+/** 逆転した後に、当たる範囲の終わりの側から当たるもの（付録 G.6）。4 コマ遅れ */
+export const backingIn = (): Json =>
+  belted(4, (json) => {
+    json.cylinders[0].compressionRatio = 14;
+    json.crankshaft.inertia = 0.02;
+    Object.assign(json.start, { from: 'kick', rpm: 400, advance: 45, load: 0 });
+  });
 /** 2 つの弁が、同じ角度で終わる弁の時期（付録 G.3）。ずれ 0 でも、揚程 15 mm なら当たる */
 export const overlapped = (slip: number, lift: number, change: (json: Json) => void = () => {}): Json =>
   belted(slip, (json) => {
@@ -171,6 +184,21 @@ export function untilHalt(session: Session): Halt {
 /** 速さが 0 になるまで進めた状態。 */
 export const untilZero = (engine: Engine, from = initialState(engine)): State => run(engine, from, ({ omega }) => omega === 0).state;
 
+/** 当たる角度で、速さがちょうど 0 になる初めの回転数を、二分法で探す（付録 G.6） */
+export function barely(make: (rpm: number) => Json) {
+  let [low, high] = [150, 1500];
+  for (let i = 0; i < 100; i += 1) {
+    const rpm = (low + high) / 2;
+    const engine = engineOf(make(rpm));
+    const { state } = run(engine, initialState(engine), (each) => each.omega === 0 || engine.valveTrain!.contacts.some(({ from }) => from.angle === each.angle));
+    const isThere = state.angle === engine.valveTrain!.contacts[0]?.from.angle;
+    if (isThere && state.omega === 0) return { engine, rpm };
+    if (isThere) high = rpm;
+    else low = rpm;
+  }
+  throw new Error('見つからない');
+}
+
 /** 状態の一部を書き換える。`chamber` は、`cylinder` 番目（0 から数える）の気筒の中身。 */
 export const withState = (state: State, changes: Partial<Omit<State, 'chambers'>>, chamber: Partial<ChamberState> = {}, cylinder = 0): State =>
   freezeState({ ...state, ...changes, chambers: mapCylinders(state.chambers, (content, i) => (i === cylinder ? { ...content, ...chamber } : content)) });
@@ -242,11 +270,13 @@ export function integrate(rate: RateOf, from: Moment, duration: number, steps: n
 
 /** 解説の見出しか話題に書いた、見ている気筒のできごとの種類。できごとの行と合わせて、必ず 1 回ずつ出る */
 export function toldEvents({ headline, topics }: Story): readonly string[] {
-  const ending = headline.kind === 'section' && headline.ending !== null ? [headline.ending] : [];
+  const ending = headline.kind === 'section' && headline.ending !== null ? [headline.ending === 'collided' ? 'collision' : headline.ending] : [];
   return topics.reduce<readonly string[]>((told, topic) => {
     switch (topic.kind) {
       case 'passed':
         return [...told, topic.event];
+      case 'opened-early':
+        return [...told, 'exhaust-open'];
       case 'spark':
       case 'knock':
         return [...told, topic.kind];
@@ -268,6 +298,11 @@ export function toldEvents({ headline, topics }: Story): readonly string[] {
     }
   }, ending);
 }
+
+/** 英語では、数でなく言葉で書くところ */
+const SPELLED = /速さ 0 から|速さが 0|ほぼ 0 で|1 つ[前目]/g;
+/** 文の中の数。2 つの言語の文が、同じ数を書いているかを比べる */
+export const numbersIn = (words: string): readonly string[] => [...(words.replace(SPELLED, '').match(/\d[\d,.]*\d|\d/g) ?? [])].sort();
 
 /** 値の中まで凍結してあるか。関数は中を見ない。 */
 export const isDeepFrozen = (value: unknown): boolean =>

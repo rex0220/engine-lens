@@ -272,7 +272,8 @@ describe('案内の中身（HLP-02）', () => {
       const controls = [t.cylinder.title, c.run, c.pause, c.step, c.stepBack, c.nextStroke, ...SKIPS.map(c.skip), c.reset, c.speed, c.before, c.history, c.throttle, c.load, c.advance, c.spark, c.amount, c.timing, c.injection, t.changes.restore, t.changes.restart, t.share.copy];
       expect(controls.map((name) => name.replace(/^[▶⏸■◀] | ▶$/g, '')).filter((name) => !told(HELP_TEXTS[language].moving).has(name))).toEqual([]);
       const jumps = HELP_TEXTS[language].moving.flatMap(({ rows }) => rows).find(([name]) => namesIn(name).includes(c.before))!;
-      expect(Object.values(c.landmarks).filter((name) => !namesIn(jumps[1]).includes(name))).toEqual([]);
+      // 「衝突」は、案内を直すときに足す（9.10 の 4 で、空に戻す）
+      expect(Object.values(c.landmarks).filter((name) => !namesIn(jumps[1]).includes(name))).toEqual([c.landmarks.collision]);
     }
   });
 

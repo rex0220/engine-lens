@@ -80,7 +80,7 @@ const MM2 = 1e-6;
 const SPACING = 8 / 7;
 
 /** ベルトの歯 1 つぶんのずれ（クランクの角度、度）。クランク側の歯車を 24 枚とした、仮の値（要件 0 章の「コマ」） */
-const TOOTH = 15;
+export const TOOTH = 15;
 
 /** 弁の角度は格子にそろえ、流れの計算と、できごとの角度の両方で使う（AD-14）。`shift` は、ベルトのずれで遅れる角度（PHY-16）。 */
 const compileValve = ({ open, close, area }: ValveDefinition, shift: number): Valve =>

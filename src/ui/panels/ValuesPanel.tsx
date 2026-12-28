@@ -1,7 +1,7 @@
-import { type ChamberState, CYCLE, inspect, isDiesel, isHydrogen } from '../../engine';
-import { accountsOf, canAutoignite, chargeIn, eventOf, knockingIn, returnedIn } from '../../explain';
-import { returnedText, type Text } from '../../text';
-import { degrees, fixed, ignitionDelay, mass, percent, progress, signed, temperature, time, torque, volume } from '../../text/format';
+import { type ChamberState, CYCLE, type Engine, inspect, isDiesel, isHydrogen } from '../../engine';
+import { accountsOf, canAutoignite, chargeIn, eventOf, knockingIn, narrowerOf, returnedIn } from '../../explain';
+import { clearanceText, returnedText, type Text } from '../../text';
+import { degrees, fineDegrees, fixed, ignitionDelay, mass, millimeters, percent, progress, signed, temperature, time, torque, volume } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import { averageOf, lastCycleOf, type Section } from '../model/recent';
@@ -72,10 +72,15 @@ function Accounts({ text, ...seen }: Seen) {
 
 /** 名前と値の 1 行。値を分けて渡すと、その間で折り返してよい。`note` は、重ねると出る説明 */
 type Row = readonly [name: string, value: string | readonly string[], note?: string];
-const Rows = ({ rows }: { readonly rows: readonly Row[] }) => (
+interface RowsProps {
+  readonly rows: readonly Row[];
+  /** 分けて渡した値の行を、欄の幅いっぱいに置くか。名前も値も長く、列に入れると、どちらも細かく折り返すため（9.5） */
+  readonly isWide?: boolean;
+}
+const Rows = ({ rows, isWide = false }: RowsProps) => (
   <dl className="readings mt-1">
     {rows.map(([name, value, note]) => (
-      <div key={name} title={note} className="flex justify-between gap-2 border-b border-raised">
+      <div key={name} title={note} className={`flex justify-between gap-2 border-b border-raised${isWide && typeof value !== 'string' ? ' col-span-full break-keep' : ''}`}>
         <dt className="text-muted">{name}</dt>
         {typeof value === 'string' ? (
           <dd className="font-mono whitespace-nowrap tabular-nums">{value}</dd>
@@ -168,6 +173,38 @@ function Hydrogen({ text, ...seen }: Seen) {
   );
 }
 
+/** 弁とピストンの組（9.5）。ベルトのずれの実験だけに出す。 */
+function Valves({ text, ...seen }: Seen) {
+  const { player: { engine, shown: { state } } } = seen;
+  const { valves: t, values: { ignition: { nothing }, valves: notes } } = text;
+  const { valves } = inspect(engine, state);
+  const gap = narrowerOf(engine, state);
+  if (valves === null || gap === null) return null;
+  // いちばん狭いすき間は、見せ終えた区間だけから読む
+  const narrowest = finishedOf(seen).at(-1)?.valves?.narrowest;
+  // 英語は長いので、「0.00 mm」と「(collision)」の間でも折り返す
+  const write = (each: { readonly clearance: number; readonly isHit: boolean }): readonly string[] => [clearanceText(each, text), ...(each.isHit ? [t.collided] : [])];
+  const rows: readonly Row[] = [
+    [t.lifts.intake, millimeters(valves.intake.lift)],
+    [t.lifts.exhaust, millimeters(valves.exhaust.lift)],
+    [t.clearance, [...write(gap), t.names(valves.collision?.valves ?? [gap.valve])], notes.clearanceNote],
+    [notes.narrowest, narrowest === undefined ? [nothing] : [...write(narrowest), t.names(narrowest.valves), (narrowest.isHit ? fineDegrees : degrees)(narrowest.angle)], notes.narrowestNote],
+  ];
+  return (
+    <section aria-label={t.title} className="mt-1">
+      <h3 className="font-semibold text-muted">{t.title}</h3>
+      <Rows rows={rows} isWide />
+    </section>
+  );
+}
+
+/** その実験で、計算していないこと（SHR-05、9.5） */
+const omissionOf = (engine: Engine): keyof Text['values']['omitted'] => {
+  if (engine.valveTrain !== null) return 'belt';
+  if (isHydrogen(engine)) return 'hydrogen';
+  return canAutoignite(engine) ? 'ignition' : 'gasoline';
+};
+
 interface ValuesPanelProps {
   readonly handle: PlayerHandle;
   readonly experiment: ExperimentHandle;
@@ -181,9 +218,7 @@ interface ValuesPanelProps {
 /** 値の欄（5.10・6.6）。 */
 export function ValuesPanel({ handle, experiment, tab, cylinder, onTab, text }: ValuesPanelProps) {
   const { title, names } = text.tabs;
-  /** 自然着火を計算する実験か。計算しない実験では、そのことを終わりに 1 行で書く（SHR-05、8.5） */
-  const hasIgnition = canAutoignite(handle.player.engine);
-  const hasHydrogen = isHydrogen(handle.player.engine);
+  const { engine } = handle.player;
   const draw = () => {
     if (tab === 'rebuild') return <RebuildPanel {...handle} {...experiment} text={text} />;
     if (tab === 'compare') return <ComparePanel {...handle} {...experiment} text={text} />;
@@ -191,10 +226,11 @@ export function ValuesPanel({ handle, experiment, tab, cylinder, onTab, text }: 
     return (
       <div className="text-xs">
         <Accounts {...handle} cylinder={cylinder} text={text} />
-        {hasIgnition ? <Ignition {...handle} cylinder={cylinder} text={text} /> : null}
-        {hasHydrogen ? <Hydrogen {...handle} cylinder={cylinder} text={text} /> : null}
+        {canAutoignite(engine) ? <Ignition {...handle} cylinder={cylinder} text={text} /> : null}
+        {isHydrogen(engine) ? <Hydrogen {...handle} cylinder={cylinder} text={text} /> : null}
+        <Valves {...handle} cylinder={cylinder} text={text} />
         <Readings {...handle} cylinder={cylinder} text={text} />
-        {hasIgnition ? null : <p className="mt-1 text-muted">{text.values[hasHydrogen ? 'hydrogen' : 'ignition'].omitted}</p>}
+        <p className="mt-1 text-muted">{text.values.omitted[omissionOf(engine)]}</p>
       </div>
     );
   };

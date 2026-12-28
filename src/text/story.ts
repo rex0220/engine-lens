@@ -1,4 +1,4 @@
-import type { Stroke } from '../engine';
+import type { Stroke, ValveName } from '../engine';
 import { type Change, type Cost, type Delay, type Extent, type Gain, type Headline, isBackfire, type JustLit, LEAST_BACKFIRE, type Seat, type Story, type StrokeAccount, type Topic, type ValveGap } from '../explain';
 import * as f from './format';
 import type { Text } from './index';
@@ -18,7 +18,21 @@ export interface SectionWords extends StrokeWords {
   readonly end: string;
   readonly isBurning: boolean;
   readonly isWaiting: boolean;
-  readonly ending: 'reversed' | 'stopped' | null;
+  readonly ending: Extract<Headline, { kind: 'section' }>['ending'];
+}
+/** 弁がピストンに当たったことに書くこと（9.6） */
+export interface HitWords {
+  readonly angle: string;
+  readonly valves: readonly ValveName[];
+  readonly isBackward: boolean;
+  readonly lift: string;
+  /** ピストンの、上死点からの距離。書いた桁で 0 なら null */
+  readonly depth: string | null;
+  /** ピストンが、上死点ちょうどにあるか */
+  readonly isTop: boolean;
+  readonly isRising: boolean;
+  readonly slip: number;
+  readonly why: Extract<Topic, { kind: 'hit' }>['why'];
 }
 /** 着火の遅れに書くこと。`angle` は、噴いた所から先へ進んだ角度。逆向きに回って付いたか、噴いた所より手前で付いたら null（2bR-02） */
 export interface DelayWords {
@@ -85,6 +99,12 @@ function tellHeadline(headline: Headline, seat: Seat | null, text: Text): string
       return t.headline[headline.kind](seat === null ? angle : t.angleOf(seat.number, angle));
     }
   }
+}
+
+/** 弁がピストンに当たったこと（9.6） */
+function hitText({ angle, lift, depth, ...words }: Extract<Topic, { kind: 'hit' }>, { story: { belt: t }, gap }: Text): string {
+  const written = f.millimeters(depth);
+  return [t.hit({ ...words, angle: f.fineDegrees(angle), lift: f.millimeters(lift), depth: /[1-9]/.test(written) ? written : null, isTop: angle % 360 === 0 }), t.omitted.hit].join(gap);
 }
 
 export const delayWords = ({ angle, age }: Delay): DelayWords => ({ angle: angle === null || angle <= 0 ? null : f.degrees(angle), time: f.ignitionDelay(age) });
@@ -171,6 +191,16 @@ function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
       return t.failed[topic.reason];
     case 'held':
       return t.held(f.strength(topic.gas), f.strength(topic.limit), isTotal);
+    case 'blocked':
+      return t.belt.blocked(topic.canGoBack);
+    case 'hit':
+      return hitText(topic, text);
+    case 'narrow':
+      return t.belt.narrow(f.degrees(topic.angle), topic.valve, clearanceText({ clearance: topic.clearance, isHit: false }, text));
+    case 'flow':
+      return t.belt.flow[topic.way](f.mass(topic.mass));
+    case 'opened-early':
+      return t.belt.openedEarly(f.degrees(topic.angle), f.degrees(topic.lead), f.finePressure(topic.pressure));
     case 'account': {
       const { account, extent, isPrevious } = topic;
       const { start, end, before, after, gas, way, isNet, others, resistance } = account;
@@ -264,10 +294,12 @@ function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
       return t.governor;
     case 'assumed':
       return `${t.hydrogen.assumed}${gap}${t.hydrogen.omitted}`;
+    case 'belt':
+      return [t.belt.slip(topic.slip), t.belt.tooth(f.degrees(topic.tooth)), t.belt.assumed, t.belt.omitted.start].join(gap);
     case 'guide':
       return t.guide;
     case 'latest':
-      return t.latest[topic.event](placeName(topic.cycle, seat, text), f.degrees(topic.angle));
+      return t.latest[topic.event](placeName(topic.cycle, seat, text), (topic.event === 'collision' ? f.fineDegrees : f.degrees)(topic.angle));
     case 'first-stroke':
       return t.firstStroke;
   }

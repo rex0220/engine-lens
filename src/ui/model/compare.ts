@@ -1,10 +1,10 @@
-import { type ControlKey, controlOf, type Controls, CYCLE, isDiesel, isHydrogen, RADIANS_PER_SECOND_PER_RPM, type Shake, shakeOrders, type State, type Stroke, strokeBetween } from '../../engine';
-import { type Backfire, backfireIn, canAutoignite, type Charge, chargeIn, cycleOf, endsOf, type Ignition, ignitionOf, type Knocking, knockingIn, type Lag, lagIn } from '../../explain';
+import { type Collision, type ControlKey, controlOf, type Controls, CYCLE, type EventKind, isDiesel, isHydrogen, RADIANS_PER_SECOND_PER_RPM, type Shake, shakeOrders, type State, type Stroke, strokeBetween } from '../../engine';
+import { type Backfire, backfireIn, canAutoignite, type Charge, chargeIn, collisionOf, cycleOf, endsOf, type Ignition, ignitionOf, type Knocking, knockingIn, type Lag, lagIn, type ValveNews } from '../../explain';
 import { CONTROL_KEYS, differing, type SettingKey, type Settings } from '../../share/experiment';
 import type { Player } from './player';
 import { type Average, averageOf, createRecent, type Section } from './recent';
 
-// 組み替えの前と後（docs/architecture.md 5.11・6.6）。どちらも、履歴のいちばん新しい記録の値とする。
+// 組み替えの前と後（docs/architecture.md 5.11・6.6・9.5）。どちらも、履歴のいちばん新しい記録の値とする。
 
 /**
  * 行程と角度を読む気筒。見ている気筒を替えても、気筒の数の違う「前」と比べても同じになるように、いつも 1 番とする（2aB-03）。
@@ -14,7 +14,8 @@ const FIRST = 0;
 
 /** 初めて速さが 0 になったところ。行程・角度・点火の前か後かは、1 番の気筒のもの。 */
 export interface Zero {
-  readonly kind: 'reversed' | 'stopped';
+  /** collided は、弁がピストンに当たるのと同時に 0 になった */
+  readonly kind: 'reversed' | 'stopped' | 'collided';
   /** 区間のあるサイクル */
   readonly cycle: number;
   readonly stroke: Stroke;
@@ -30,6 +31,12 @@ export type Closing =
   /** `rate` は、1 秒あたりに入った空気（kg/s）。720° に届かないか、途中で速さが 0 になったか、その吸気で火が付いていれば null */
   | { readonly kind: 'closed'; readonly charge: Charge; readonly rate: number | null }
   | { readonly kind: 'open' | 'unknown' };
+
+/** 弁とピストン（9.5）。apart は、当たっていない。unknown は、記録が 720° に届かない */
+export type Contact =
+  | ({ readonly kind: 'hit' } & Collision)
+  | ({ readonly kind: 'apart' } & Pick<ValveNews['narrowest'], 'valves' | 'clearance'>)
+  | { readonly kind: 'unknown' };
 
 /** 動かした結果。 */
 export interface Outcome {
@@ -62,6 +69,8 @@ export interface Outcome {
   /** 同じ範囲の、吸気弁が閉じたときの空気と、バックファイア（8.5）。水素でなければ null */
   readonly closing: Closing | null;
   readonly backfire: Backfire | null;
+  /** 弁とピストンが当たったか。当たっていなければ、同じ範囲の、いちばん狭いすき間。計算しない実験なら null */
+  readonly contact: Contact | null;
 }
 
 /** 比べる値の違い。`end` は、終わりの操作の値の違い */
@@ -74,8 +83,9 @@ function zeroAt(player: Player, position: number): Zero {
   const { state: from } = player.recordAt(position - 1);
   const { state: next, events } = player.recordAt(position);
   const [start, end] = endsOf(player.engine, { from, next }, FIRST);
+  const has = (wanted: EventKind): boolean => events.some(({ kind }) => kind === wanted);
   return {
-    kind: events.some(({ kind }) => kind === 'reversed') ? 'reversed' : 'stopped',
+    kind: has('collision') ? 'collided' : has('reversed') ? 'reversed' : 'stopped',
     cycle: cycleOf({ from, next }),
     stroke: strokeBetween(start, end),
     angle: end,
@@ -117,6 +127,17 @@ function hydrogenIn({ engine }: Player, sections: readonly Section[], isWhole: b
   };
 }
 
+/** 弁とピストンの結果（9.5）。当たっているかは、状態から見る。当たった区間の記録が無くても、同じことが書ける */
+function contactIn({ engine }: Player, state: State, sections: readonly Section[], isWhole: boolean): Contact | null {
+  if (engine.valveTrain === null) return null;
+  const hit = collisionOf(engine, state);
+  if (hit !== null) return { kind: 'hit', ...hit };
+  const [first, ...others] = sections.flatMap(({ valves }) => valves?.narrowest ?? []);
+  if (!isWhole || first === undefined) return { kind: 'unknown' };
+  const { valves, clearance } = others.reduce((best, each) => (each.clearance < best.clearance ? each : best), first);
+  return { kind: 'apart', valves, clearance };
+}
+
 export interface Comparer {
   /** いまの結果。`Run` の間は、図が一度でも見せ終えた記録まで */
   readonly outcome: Outcome;
@@ -149,6 +170,7 @@ export function createComparer(player: Player, settings: Settings): Comparer {
         couples: couplesOf(player, average.rpm),
         ...ignitionsIn(player, state, near, isWhole),
         ...hydrogenIn(player, near, isWhole),
+        contact: contactIn(player, state, near, isWhole),
       };
     },
   };

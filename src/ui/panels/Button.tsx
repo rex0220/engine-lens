@@ -60,7 +60,7 @@ interface SegmentsProps<T> {
   readonly isTight?: boolean;
   /** 高さは変えずに、文字と左右の余白を詰めるか。4 つ並べても、操作の欄の段を増やさないため（7.5） */
   readonly isDense?: boolean;
-  /** `isDense` より、さらに左右の余白を詰めるか。英語の「Backfire」が長く、幅 1200 と 768 の窓で、段が増えるため（8.5） */
+  /** `isDense` より、さらに左右の余白を詰めるか。英語の「Backfire」「Collision」が長く、幅 1200 と 768 の窓で、段が増えるため（8.5・9.5） */
   readonly isDenser?: boolean;
 }
 

@@ -55,7 +55,7 @@ export interface Player {
   readonly slowness: Slowness;
   /** まとめて進めている間の、進んだサイクルの数（切り捨て）と、進めるサイクルの数 */
   readonly progress: { readonly done: number; readonly whole: number } | null;
-  /** 最後の操作で、進めなくなった理由 */
+  /** 最後の操作で、進めなくなった理由。当たっている状態を開いた直後も、`collided` */
   readonly halt: Halt | null;
   readonly draft: Draft | null;
   /** 時間を進める必要があるか */
@@ -115,7 +115,9 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
   let motion: Motion = 'still';
   let slowness: Slowness = 50;
   let isAnimated = true;
-  let halt: Halt | null = null;
+  let isOpened = session.record(session.oldest).cause.type === 'opened';
+  // 当たっている状態から始まるのは、共有 URL で開いたとき。初めから、進めないわけを書く（9.5）
+  let halt: Halt | null = collisionOf(engine, session.current.state) === null ? null : 'collided';
   /** これから図に見せる区間。先頭を `spent` 秒見せた */
   let legs: Leg[] = [];
   let spent = 0;
@@ -126,7 +128,6 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
   let carry = 0;
   /** 見せている区間は、`Run` で計算したばかりで、まだ見せ終えたことが無いか */
   let isFresh = false;
-  let isOpened = session.record(session.oldest).cause.type === 'opened';
   let firstControl = ((): number | null => {
     // 開いた状態の操作の値が、定義の初めの値と違えば、それより前に変えている
     const { controls } = session.record(session.oldest).state;
@@ -300,8 +301,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     },
     hasBefore: (kind, cylinder = 0) => landmarks.nearest(kind, cylinder) !== null,
     get firstZero() {
-      const zeros = [landmarks.first('stopped'), landmarks.first('reversed')].filter((position) => position !== null);
-      return zeros.length === 0 ? null : Math.min(...zeros);
+      return landmarks.firstZero();
     },
     get firstControl() {
       return firstControl;

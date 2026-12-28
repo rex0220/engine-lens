@@ -1,4 +1,4 @@
-import type { ControlKey, DieselControls, EventKind, FailureReason, GasolineControls, Stroke } from '../engine';
+import type { ControlKey, DieselControls, EventKind, FailureReason, GasolineControls, Stroke, ValveName } from '../engine';
 import type { Charge } from './hydrogen';
 import type { Delay, Unlit } from './ignition';
 import type { StrokeAccount } from './strokes';
@@ -22,8 +22,8 @@ export type Headline =
       readonly isBurning: boolean;
       /** 区間の終わりに、噴いた軽油が、まだ火を待っているか */
       readonly isWaiting: boolean;
-      /** 速さが 0 になったか */
-      readonly ending: 'reversed' | 'stopped' | null;
+      /** 速さが 0 になったか、弁がピストンに当たったか。両方なら `collided` */
+      readonly ending: 'reversed' | 'stopped' | 'collided' | null;
     }
   /** `Run` の間の、いまの行程 */
   | { readonly kind: 'stroke'; readonly cycle: number; readonly stroke: Stroke; readonly isBackward: boolean };
@@ -40,8 +40,8 @@ export type Relation = 'far-above' | 'above' | 'even' | 'below' | 'against' | 'n
 
 /** 上死点・下死点と、弁の開閉 */
 export type Passing = Exclude<EventKind, 'spark' | 'burn-end' | 'injection' | 'ignition' | 'knock' | 'intake-ignition' | 'reversed' | 'stopped' | 'collision'>;
-/** `Run` の間も書く、大きなできごと。early は、火花より前の自然着火。unlit は、噴いた軽油に火が付かずに終わったことで、角度は噴いた所。最後の 2 つは水素のもの */
-export type Milestone = 'spark' | 'injection' | 'ignition' | 'early' | 'knock' | 'unlit' | 'reversed' | 'stopped' | 'intake-ignition' | 'hydrogen-injection';
+/** `Run` の間も書く、大きなできごと。early は、火花より前の自然着火。unlit は、噴いた軽油に火が付かずに終わったことで、角度は噴いた所。`intake-ignition` と `hydrogen-injection` は水素のもの。collision は、弁とピストンの衝突 */
+export type Milestone = 'spark' | 'injection' | 'ignition' | 'early' | 'knock' | 'unlit' | 'reversed' | 'stopped' | 'intake-ignition' | 'hydrogen-injection' | 'collision';
 
 /** 1 区間の、勢いの出入り（J）。ガスから受け取れば正。`resistance` は、摩擦と負荷に使ったぶんで、0 以上 */
 export interface Works {
@@ -60,6 +60,30 @@ export type Topic =
   | { readonly kind: 'failed'; readonly reason: FailureReason }
   /** 止まっていて進まない。ガスのトルクの大きさと、摩擦と負荷で支えられる限度 */
   | { readonly kind: 'held'; readonly gas: number; readonly limit: number }
+  /** 弁がピストンに当たっていて進まない（9.6）。`canGoBack` は、`Step Back` で戻れる記録があるか */
+  | { readonly kind: 'blocked'; readonly canGoBack: boolean }
+  /** この区間で、弁がピストンに当たった（9.6） */
+  | {
+      readonly kind: 'hit';
+      readonly angle: number;
+      readonly valves: readonly ValveName[];
+      readonly isBackward: boolean;
+      /** 弁の揚程（m）。両方の弁が当たったときも、同じ値になる */
+      readonly lift: number;
+      /** ピストンの、上死点からの距離（m）と、上死点へ向かっているか */
+      readonly depth: number;
+      readonly isRising: boolean;
+      /** ベルトのずれ（コマ）。正なら、弁が遅れる向き */
+      readonly slip: number;
+      /** `still-open` は、排気弁がまだ閉じていない。`open-early` は、吸気弁が早く開いている。`open` は、ほか。ずれていなければ null */
+      readonly why: 'still-open' | 'open-early' | 'open' | null;
+    }
+  /** 弁とピストンのすき間（m）の、いちばん狭い角度を通った */
+  | { readonly kind: 'narrow'; readonly valve: ValveName; readonly angle: number; readonly clearance: number }
+  /** ベルトがずれたために、出入りしたガス（kg）。差し引きで、0 より大きい。drawn-back は、排気側から吸い戻した。pushed-back と let-out は、吸気側へ出た */
+  | { readonly kind: 'flow'; readonly way: 'drawn-back' | 'pushed-back' | 'let-out'; readonly mass: number }
+  /** 膨張の途中で、排気弁が `lead`（度）だけ早く開いた。`pressure` は、その瞬間の圧力 */
+  | { readonly kind: 'opened-early'; readonly angle: number; readonly lead: number; readonly pressure: number }
   /** 行程の収支。`isPrevious` は、`Run` の間に、終わったばかりの行程を書くとき */
   | { readonly kind: 'account'; readonly account: StrokeAccount; readonly extent: Extent; readonly isPrevious: boolean }
   /** 行程の初めの記録が無い。`only` は、直前の 1 区間しか無い。`first` は、動かし始めたところが、行程の途中だった */
@@ -129,6 +153,8 @@ export type Topic =
   | { readonly kind: 'governor' }
   /** 水素の実験の始まりに添える、仮の値と、計算していないこと（8.6） */
   | { readonly kind: 'assumed' }
+  /** ベルトのずれの実験の始まりに添える、ずれと、仮の値と、計算していないこと（9.6）。`tooth` は、1 コマの角度 */
+  | { readonly kind: 'belt'; readonly slip: number; readonly tooth: number }
   /** 始まりに添える、使い方 */
   | { readonly kind: 'guide' }
   /** `Run` の間の、直近の大きなできごと */

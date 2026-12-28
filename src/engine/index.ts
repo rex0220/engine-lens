@@ -4,7 +4,7 @@
 export type * from './definition/types';
 export { FORMAT, MOST_SLIP, parseEngine, type ParseResult, RANGES, VERSION } from './definition/parse';
 export type { Span } from './definition/ranges';
-export { type Chamber, type Engine, isDiesel, isHydrogen } from './definition/compile';
+export { type Chamber, type Engine, isDiesel, isHydrogen, TOOTH } from './definition/compile';
 export { crankAngle, cylinderAngle, mapCylinders, type PerCylinder } from './cylinders';
 export { AMBIENT, valveAreaAt } from './gas';
 export { type Autoignition, type ChamberState, type ControlChanges, type ControlKey, controlOf, type Hydrogen, type Injected, isIgnitionOn, type Lit, type State, withControls } from './state';

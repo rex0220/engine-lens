@@ -49,7 +49,8 @@ const sample = (): string => screen.getByRole<HTMLSelectElement>('combobox', { n
 const story = (): string => region('解説').textContent;
 const values = (): string => region('値の欄').textContent;
 /** 値の欄の値。URL には直前の 1 区間しか無いので、もっと前の記録から求めるものは除く */
-const { charge, returned, omitted } = ja.values.hydrogen;
+const { charge, returned } = ja.values.hydrogen;
+const omitted = ja.values.omitted.hydrogen;
 const readings = (): readonly string[] =>
   [...region('値の欄').querySelectorAll('dt')].filter(({ textContent }) => ![charge, returned].includes(textContent)).map((each) => `${each.textContent} ${each.nextElementSibling!.textContent}`);
 /** 履歴の数のほかの、見えるもの */

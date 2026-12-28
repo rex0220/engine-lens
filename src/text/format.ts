@@ -26,6 +26,8 @@ export function signed(value: number, n: number): string {
 
 /** 角度。目盛りの上なら小数を書かない（375°、327.8°） */
 export const degrees = (angle: number): string => `${fixed(angle, Number.isInteger(angle) ? 0 : 1)}°`;
+/** 桁を増やした角度。弁がピストンに当たった角度に使う（9.5） */
+export const fineDegrees = (angle: number): string => `${fixed(angle, Number.isInteger(angle) ? 0 : 2)}°`;
 export const speed = (rpm: number): string => `${fixed(rpm, 0)} rpm`;
 /** 単位を付けない圧力。「0.59 から 1.20 MPa」のように、2 つ並べるときに使う */
 export const barePressure = (pascals: number): string => fixed(UNITS.pressure.convert(pascals), 2);

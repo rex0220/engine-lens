@@ -5,7 +5,7 @@ import { build, sampleEngine, settingsOf } from '../src/share/experiment';
 import { type Landmark, landmarksOf } from '../src/ui/model/landmarks';
 import { createPlayer, KEY_SECONDS, type Player, type PlayerOptions, SLOWNESSES } from '../src/ui/model/player';
 import { stateAt, totalAngle } from '../src/ui/model/reel';
-import { backfire, coldDiesel, diesel, engineOf, HYDROGEN, hydrogen, knocking, randomNumbers, SAMPLE_IDS } from './helpers';
+import { backfire, BELT, coldDiesel, diesel, engineOf, HYDROGEN, hydrogen, knocking, randomNumbers, SAMPLE_IDS } from './helpers';
 
 const FRAME = 1 / 60;
 const always = (): boolean => true;
@@ -123,6 +123,24 @@ describe('Step・Step Back・次の行程（UI-02、AD-19）', () => {
     expect([player.record.position, player.latest]).toEqual([13, 13]);
     pass(player, 0.8, 0.8);
     expect(player.shown.state.angle).toBeCloseTo(90, 6);
+  });
+
+  it('初めて速さが 0 になった記録は、残っている記録の中から探す。履歴の上限で捨てたものは入れない（UI-06・STP-04）', () => {
+    const player = playerOf('light-flywheel-1', { limit: 5 });
+    let dropped = 0;
+    for (let i = 0, last: number | null = null; player.halt === null; i += 1) {
+      player.step();
+      const kept = Array.from({ length: player.latest - player.oldest + 1 }, (_, k) => player.oldest + k);
+      const first = kept.find((position) => {
+        const { events, state } = player.recordAt(position);
+        return events.length > 0 && state.omega === 0;
+      });
+      expect([i, player.firstZero]).toEqual([i, first ?? null]);
+      // いちばん古い記録は、状態だけが残り、できごとは残らない（5.3）
+      if (last !== null && last <= player.oldest) dropped += 1;
+      last = player.firstZero;
+    }
+    expect(dropped).toBeGreaterThan(1);
   });
 
   it('履歴の上限で、始めたところの記録が消えても動く', () => {
@@ -895,9 +913,9 @@ describe('ノッキングと自然着火の直前へ（STP-13、7.5、2bB-09）'
     return player;
   };
 
-  it('選べるもの: 公開済みの実験では 3 つのまま。ノッキングと水素の実験では 4 つ、軽油では、点火の代わりに自然着火', () => {
+  it('選べるもの: 公開済みの実験では 3 つのまま。ノッキング・水素・ベルトのずれの実験では 4 つ、軽油では、点火の代わりに自然着火', () => {
     for (const id of SAMPLE_IDS) {
-      const expected = id === 'knock-1' ? ['stopped', 'reversed', 'spark', 'knock'] : HYDROGEN.includes(id) ? ['stopped', 'reversed', 'spark', 'backfire'] : id.startsWith('diesel') ? ['stopped', 'reversed', 'ignition'] : ['stopped', 'reversed', 'spark'];
+      const expected = id === BELT ? ['stopped', 'reversed', 'spark', 'collision'] : id === 'knock-1' ? ['stopped', 'reversed', 'spark', 'knock'] : HYDROGEN.includes(id) ? ['stopped', 'reversed', 'spark', 'backfire'] : id.startsWith('diesel') ? ['stopped', 'reversed', 'ignition'] : ['stopped', 'reversed', 'spark'];
       expect([id, landmarksOf(sampleEngine(id))]).toEqual([id, expected]);
     }
   });

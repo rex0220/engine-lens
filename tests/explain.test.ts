@@ -310,7 +310,7 @@ describe('見出し（UI-04、1B-11）', () => {
     const tellBackward = (cycle: number): string => {
       const from = withState(started('idle-1').record.state, { cycle, angle: 600, omega: -100 });
       const { next, events, balance } = move(engine, from);
-      const section: Passage = { from, next, events, balance, highestPressure: 1e5, burn: null, surge: null, air: null, hydrogen: null };
+      const section: Passage = { from, next, events, balance, highestPressure: 1e5, burn: null, surge: null, air: null, hydrogen: null, valves: null };
       const story = explain(engine, { record: { position: 1, cause: { type: 'section' }, state: next, events }, before: null, sections: [section], halt: null }, 0);
       return tellStory(story, TEXTS.ja).headline;
     };
@@ -530,7 +530,7 @@ describe('`Run` の間の解説（UI-04）', () => {
     const backTo = (angle: number): Story => {
       const from = withState(started('idle-1').record.state, { cycle: 1, angle: angle + 15, omega: -100 });
       const { next, events, balance } = move(engine, from);
-      return explainRun(engine, [{ from, next, events, balance, highestPressure: 1e5, burn: null, surge: null, air: null, hydrogen: null }], 0)!;
+      return explainRun(engine, [{ from, next, events, balance, highestPressure: 1e5, burn: null, surge: null, air: null, hydrogen: null, valves: null }], 0)!;
     };
     expect(backTo(180).headline).toMatchObject({ cycle: 1, stroke: 'intake', isBackward: true });
     expect(backTo(0).headline).toMatchObject({ cycle: 0, stroke: 'exhaust', isBackward: true });

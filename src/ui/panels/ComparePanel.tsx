@@ -1,6 +1,6 @@
 import { LEAST_BACKFIRE } from '../../explain';
-import { cycleName, delayWords, nameSetting, type Text, writeSetting } from '../../text';
-import { degrees, finePressure, fixed, force, grams, mass, percent, pressure, progress, speed, strength } from '../../text/format';
+import { clearanceText, cycleName, delayWords, nameSetting, type Text, writeSetting } from '../../text';
+import { degrees, fineDegrees, finePressure, fixed, force, grams, mass, percent, pressure, progress, speed, strength } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import { differencesBetween, type Outcome } from '../model/compare';
@@ -9,8 +9,16 @@ import { differencesBetween, type Outcome } from '../model/compare';
 function zeroText({ zero, isCut, settings: { layout } }: Outcome, text: Text): string {
   const t = text.compare.zero;
   if (zero === null) return isCut ? t.noneKept : t.none;
+  if (zero.kind === 'collided') return t.collided(cycleName(zero.cycle, text), zero, fineDegrees(zero.angle));
   // 行程と角度は、いつも 1 番の気筒のもの（2aB-03）
   return t.at(cycleName(zero.cycle, text), layout === '1' ? null : 1, zero, degrees(zero.angle), zero.kind === 'reversed', zero.ignition === null ? null : t.ignition[zero.ignition]);
+}
+
+/** 弁とピストン（9.5）。 */
+function contactText({ contact }: Outcome, text: Text): string {
+  const { valves: t, unknown } = text.compare;
+  if (contact?.kind === 'hit') return t.hit(cycleName(contact.cycle, text), contact, fineDegrees(contact.angle), contact.valves);
+  return contact?.kind === 'apart' ? t.apart(clearanceText({ clearance: contact.clearance, isHit: false }, text), contact.valves) : unknown;
 }
 
 /** いちばん新しいノッキング（7.5）。 */
@@ -75,6 +83,7 @@ export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 
     ...(both.some(({ delay }) => delay !== null) ? [rowOf(t.delay.name, (outcome) => delayText(outcome, text))] : []),
     ...(both.some(({ closing }) => closing !== null) ? [rowOf(t.charge.name, (outcome) => closingText(outcome, text)), rowOf(t.backfire.name, (outcome) => backfireText(outcome, text))] : []),
     rowOf(t.zero.name, (outcome) => zeroText(outcome, text)),
+    ...(both.some(({ contact }) => contact !== null) ? [rowOf(text.valves.title, (outcome) => contactText(outcome, text))] : []),
     rowOf(t.speed, ({ average }) => known(average.rpm, speed)),
     rowOf(t.pressure, ({ highestPressure }) => known(highestPressure, pressure)),
     rowOf(t.swing, ({ swing }) => known(swing, (share) => percent(share, 1))),

@@ -17,7 +17,7 @@ export function StoryPanel({ player: { progress }, teller: { story }, text }: St
   }
   const { headline, topics, events } = tellStory(story, text);
   // 進めないわけだけを、読み上げで知らせる。ほかまで知らせると、動いている間、読み上げが続く（5.6）
-  const isHalted = story.topics[0]?.kind === 'held' || story.topics[0]?.kind === 'failed';
+  const isHalted = story.topics[0]?.kind === 'held' || story.topics[0]?.kind === 'blocked' || story.topics[0]?.kind === 'failed';
   const [reason, rest] = isHalted ? [topics[0], topics.slice(1)] : [undefined, topics];
   return (
     <Panel title={t.title} heading={headline} isStrong area="story" scrolls>

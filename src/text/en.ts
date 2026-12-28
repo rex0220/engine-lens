@@ -1,12 +1,14 @@
-import type { Stroke } from '../engine';
+import type { Stroke, ValveName } from '../engine';
 import type { Cost, Gain, Seat } from '../explain';
 import type { Text } from './index';
-import type { AccountWords, DelayWords, SectionWords, StrokeWords, Work, WorksWords } from './story';
+import type { AccountWords, DelayWords, HitWords, SectionWords, StrokeWords, Work, WorksWords } from './story';
 
 // 英語の文。形は ja.ts と同じで、抜けは型検査で見つかる（docs/architecture.md 5.9）。
 
 const STROKES: Readonly<Record<Stroke, string>> = { intake: 'intake', compression: 'compression', expansion: 'expansion', exhaust: 'exhaust' };
 const strokeName = ({ stroke, isBackward }: StrokeWords): string => `${isBackward ? 'backward ' : ''}${STROKES[stroke]} stroke`;
+/** 両方の弁なら「exhaust and intake valves」 */
+const valveNames = (valves: readonly ValveName[]): string => `${valves.join(' and ')} ${valves.length > 1 ? 'valves' : 'valve'}`;
 const COSTS: Readonly<Record<Cost, string>> = {
   compress: 'compressing the gas',
   'push-out': 'pushing the gas out',
@@ -19,6 +21,8 @@ const GAINS: Readonly<Record<Gain, string>> = { expand: 'the expanding gas', atm
 /** 1 つの気筒の仕事。ちょうど 0 なら、`added` や `used` とは書かない（2aR-06） */
 const did = ({ type, amount }: Work): string => ({ gain: `added ${amount}`, cost: `used ${amount}`, none: `did ${amount} of work` })[type];
 const theOthers = ({ count }: Seat): string => (count === 2 ? 'the other cylinder' : 'the other cylinders');
+/** ずれの大きさ。向きは、後ろに書く */
+const teeth = (slip: number): string => `${Math.abs(slip)} ${Math.abs(slip) === 1 ? 'tooth' : 'teeth'}`;
 /** 書くトルクが全気筒の合計なら、そう書く */
 const theGas = (isTotal: boolean): string => (isTotal ? 'the gas in all the cylinders' : 'the gas');
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -59,7 +63,20 @@ function section({ place, start, end, isBackward, isBurning, isWaiting, ending, 
   const name = STROKES[stroke];
   if (ending === 'stopped') return `${place}stopped during ${isBackward ? 'backward ' : ''}${name} ${range}`;
   if (ending === 'reversed') return `${place}${isBackward ? `turned forward again during backward ${name}` : `reversed during ${name}`} ${range}`;
+  if (ending === 'collided') return `${place}valve hit the piston during ${isBackward ? 'backward ' : ''}${name} ${range}`;
   return `${place}${isBackward ? 'turning backward through ' : ''}${name}${isBurning ? ', burning' : isWaiting ? ', not lit yet' : ''} ${range}`;
+}
+
+/** 弁がピストンに当たったこと（9.6） */
+function hit({ angle, valves, isBackward, lift, depth, isTop, slip, why }: HitWords): string {
+  const name = valveNames(valves);
+  const shifted = `The belt is ${teeth(slip)} ${slip > 0 ? 'late' : 'early'}, so the ${name}`;
+  const reason = { 'still-open': 'had not closed yet', 'open-early': 'opened that much earlier', open: `${valves.length > 1 ? 'are' : 'is'} open while the piston is near top dead center` };
+  return [
+    `At ${angle}, the ${name} hit the piston${isBackward ? ' while the crank was turning backward' : ''}.`,
+    `The valve${valves.length > 1 ? 's were' : ' was'} ${lift} open, and the piston was ${depth !== null ? `${depth} below` : isTop ? 'at' : 'almost at'} top dead center.`,
+    ...(why === null ? [] : [`${shifted} ${reason[why]}.`]),
+  ].join(' ');
 }
 
 export const en: Text = {
@@ -122,7 +139,7 @@ export const en: Text = {
     speed: 'Speed',
     speedNote: (slowness) => `1/${slowness} of real speed`,
     before: 'Just before',
-    landmarks: { stopped: 'Stop', reversed: 'Reversal', spark: 'Spark', knock: 'Knock', ignition: 'Ignition', backfire: 'Backfire' },
+    landmarks: { stopped: 'Stop', reversed: 'Reversal', spark: 'Spark', knock: 'Knock', ignition: 'Ignition', backfire: 'Backfire', collision: 'Collision' },
     beforeNotes: {
       stopped: 'Returns to just before the section where it stopped.',
       reversed: 'Returns to just before the section where it reversed.',
@@ -130,6 +147,7 @@ export const en: Text = {
       knock: 'Returns to just before the section where the engine knocked. It also finds auto-ignition before the spark.',
       ignition: 'Returns to just before the section where the fuel ignited.',
       backfire: 'Returns to just before the section where the mixture ignited during the intake. It also finds ignitions that sent no gas back.',
+      collision: 'Returns to just before the section where a valve hit the piston.',
     },
     beforeSpark: (n) => `Returns to just before the section where the spark fired in cylinder ${n}.`,
     history: 'History',
@@ -232,6 +250,21 @@ export const en: Text = {
       assumed: 'The temperature of the hot spot is an assumed value.',
       omitted: 'Flames spreading through the intake pipe, and ignition that comes too early after the intake valve closes, are not calculated.',
     },
+    belt: {
+      slip: (slip) => (slip === 0 ? 'The belt has not slipped.' : `The belt is ${teeth(slip)} ${slip > 0 ? 'late' : 'early'}.`),
+      tooth: (angle) => `1 tooth is ${angle} of crank rotation.`,
+      assumed: 'The angle of a tooth, the valve lift, and the shapes (closed valves flush with the roof, a flat piston) are assumed.',
+      omitted: { start: 'The force of a collision and the motion after it are not calculated.', hit: 'The force of the collision and the motion after it are not calculated.' },
+      hit,
+      blocked: (canGoBack) => `A valve is touching the piston, so the crank cannot move. Changing the controls does not help. ${canGoBack ? 'Press “◀ Step Back”, or change' : 'Change'} the belt slip under “Rebuild” and start again.`,
+      narrow: (angle, valve, clearance) => `At ${angle} in this section, the clearance between the ${valve} valve and the piston narrowed to ${clearance}.`,
+      flow: {
+        'drawn-back': (mass) => `The intake valve has not opened yet, so a net ${mass} of gas was drawn back in through the exhaust valve, which is still open.`,
+        'pushed-back': (mass) => `The intake valve has not closed yet, so a net ${mass} of gas was pushed back into the intake.`,
+        'let-out': (mass) => `The exhaust valve has already closed, and a net ${mass} of gas left through the intake valve, which has begun to open.`,
+      },
+      openedEarly: (angle, lead, pressure) => `At ${angle}, the exhaust valve opened partway through the expansion, ${lead} earlier than it would without the slip. The pressure is still ${pressure}. From here, the push on the piston fades.`,
+    },
     unlit: {
       exhausted: (progress) => `The injected fuel never ignited. The ignition progress reached only ${progress}, and the fuel leaves unburned with the exhaust.`,
       turned: 'The crank turned back to 180°, where the compression begins, so the wait for ignition is over. The injected fuel remains unburned.',
@@ -294,6 +327,7 @@ export const en: Text = {
       stopped: (place, angle) => `Latest stop: ${place}at ${angle}.`,
       'intake-ignition': (place, angle) => `Latest ignition during intake: ${place}at ${angle}.`,
       'hydrogen-injection': (place, angle) => `Latest hydrogen injection: ${place}at ${angle}.`,
+      collision: (place, angle) => `Latest collision: ${place}at ${angle}.`,
     },
     firstStroke: 'This is the first stroke since you set it moving.',
     less: (amount) => `less than ${amount}`,
@@ -367,14 +401,17 @@ export const en: Text = {
     belt: {
       note: 'Lengths and motion, including the valves, follow the calculation. A flat piston and closed valves flush with the roof are assumed. Thicknesses and the sizes of the flywheel and the weight are schematic. A very small clearance is drawn thicker, so read the numbers.',
       gap: (valve, clearance) => `${valve} valve clearance ${clearance}`,
-      hit: (valves) => `${valves.join(' and ')} ${valves.length > 1 ? 'valves' : 'valve'} hit the piston`,
+      hit: (valves) => `${valveNames(valves)} hit the piston`,
     },
   },
   valves: {
+    title: 'Valves and piston',
+    names: valveNames,
     lifts: { intake: 'Intake lift', exhaust: 'Exhaust lift' },
     clearance: 'Clearance',
     under: (amount) => `under ${amount}`,
     collision: 'Collision',
+    collided: '(collision)',
   },
   settings: {
     names: {
@@ -403,7 +440,7 @@ export const en: Text = {
     layouts: { '1': 'Single', '2-360': 'Inline twin (360°)', '2-180': 'Inline twin (180°)', '4': 'Inline four', '6': 'Inline six' },
     from: { running: 'Running', kick: 'Kick' },
     supplies: { port: 'Port injection', direct: 'Direct injection' },
-    slip: (teeth) => (teeth === 0 ? 'No slip' : `${Math.abs(teeth)} ${Math.abs(teeth) === 1 ? 'tooth' : 'teeth'} ${teeth > 0 ? 'late' : 'early'}`),
+    slip: (slip) => (slip === 0 ? 'No slip' : `${teeth(slip)} ${slip > 0 ? 'late' : 'early'}`),
     fromChoices: { running: 'Running (top of intake)', kick: 'Kick (start of compression)' },
     fromExhaust: 'Running (start of exhaust)',
     spark: { on: 'on', off: 'off' },
@@ -467,7 +504,6 @@ export const en: Text = {
       injected: 'Fuel injected',
       injectedNote: 'The actual amount of the latest injection in the last 720°',
       nothing: '—',
-      omitted: 'This experiment does not calculate knock.',
     },
     hydrogen: {
       title: 'Hydrogen',
@@ -481,7 +517,17 @@ export const en: Text = {
       progressNote: 'At 100%, it ignites. It advances only while the intake valve is open.',
       returned: 'Gas sent back by fire',
       returnedNote: 'Total gas that went back into the intake in the last 720° because of ignition during the intake',
-      omitted: 'This experiment does not calculate hydrogen knock, or ignition that comes too early after the intake valve closes.',
+    },
+    valves: {
+      clearanceNote: 'Between the piston and whichever valve is closer to it',
+      narrowest: 'Narrowest in this section',
+      narrowestNote: 'Where the clearance was narrowest in the latest section shown to its end',
+    },
+    omitted: {
+      gasoline: 'This experiment does not calculate knock, or the clearance between the valves and the piston.',
+      ignition: 'This experiment does not calculate the clearance between the valves and the piston.',
+      hydrogen: 'This experiment does not calculate hydrogen knock, ignition that comes too early after the intake valve closes, or the clearance between the valves and the piston.',
+      belt: 'This experiment does not calculate knock.',
     },
   },
   rebuild: {
@@ -502,6 +548,7 @@ export const en: Text = {
       noneKept: 'Not in the records still kept',
       at: (cycle, n, words, angle, isReversed, ignition) =>
         `${cycle}, ${isReversed ? 'reversed' : 'stopped'} at ${angle} in the ${strokeName(words)}${n === null ? '' : ` of cylinder ${n}`}${ignition === null ? '' : ` (${ignition})`}`,
+      collided: (cycle, words, angle) => `${cycle}, reached zero at ${angle} in the ${strokeName(words)}, just as a valve hit the piston`,
       ignition: {
         off: 'spark switched off',
         before: 'before the spark',
@@ -535,6 +582,10 @@ export const en: Text = {
       returned: (count, highest, mass) => `${count === null ? 'Ignited before this range' : `Ignited ${count === '1' ? 'once' : `${count} times`}`}. Highest ${highest}, ${mass} sent back`,
       lit: (count, least) => `Ignited ${count === '1' ? 'once' : `${count} times`}. ${least === null ? 'No gas went back' : `No section sent back ${least} or more`}`,
       none: 'None',
+    },
+    valves: {
+      hit: (cycle, words, angle, valves) => `${cycle}, ${valveNames(valves)} hit the piston at ${angle} in the ${strokeName(words)}`,
+      apart: (clearance, valves) => `No collision. Narrowest in the last 720°: ${clearance} (${valveNames(valves)})`,
     },
     speed: 'Average speed',
     pressure: 'Highest pressure',

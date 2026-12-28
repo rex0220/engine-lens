@@ -6,13 +6,15 @@ import type { SettingKey, Settings } from '../share/experiment';
 import type { LayoutId } from '../share/layout';
 import type { Figure } from '../share/look';
 import type { Quantity } from './format';
-import type { AccountWords, DelayWords, SectionWords, StrokeWords, Work, WorksWords } from './story';
+import type { AccountWords, DelayWords, HitWords, SectionWords, StrokeWords, Work, WorksWords } from './story';
 
 // 画面の文（docs/architecture.md 5.9）。en.ts は、これと同じ形にする。
 // 数値は、書き方をそろえるため、文字にしてから渡す。
 
 const STROKES: Readonly<Record<Stroke, string>> = { intake: '吸気', compression: '圧縮', expansion: '膨張', exhaust: '排気' };
 const VALVES: Readonly<Record<ValveName, string>> = { intake: '吸気弁', exhaust: '排気弁' };
+/** 両方の弁なら「排気弁と吸気弁」 */
+const valveNames = (valves: readonly ValveName[]): string => valves.map((valve) => VALVES[valve]).join('と');
 const strokeName = ({ stroke, isBackward }: StrokeWords): string => `${isBackward ? '逆向きの' : ''}${STROKES[stroke]}行程`;
 const COSTS: Readonly<Record<Cost, string>> = {
   compress: 'ガスを押し縮めるのに',
@@ -75,8 +77,21 @@ function section({ place, start, end, isBackward, isBurning, isWaiting, ending, 
   const range = `（${start} → ${end}）`;
   if (ending === 'stopped') return `${name}${isBackward ? 'の角度' : ''}で停止${range}`;
   if (ending === 'reversed') return `${name}${isBackward ? 'の角度で、正転に戻る' : 'で逆転'}${range}`;
+  if (ending === 'collided') return `${name}${isBackward ? 'の角度' : ''}で衝突${range}`;
   if (isBackward) return `${name}の角度を、${isBurning ? '燃えながら' : isWaiting ? '火を待ちながら' : ''}逆向きに${range}`;
   return `${name}${isBurning ? '・燃焼中' : isWaiting ? '・着火待ち' : ''}${range}`;
+}
+
+/** 弁がピストンに当たったこと（9.6） */
+function hit({ angle, valves, isBackward, lift, depth, isTop, isRising, slip, why }: HitWords): string {
+  const name = valveNames(valves);
+  const shifted = `ベルトが ${Math.abs(slip)} コマ${slip > 0 ? '遅れ' : '早く'}、`;
+  const reason = { 'still-open': `${name}がまだ閉じていないためです。`, 'open-early': `そのぶん${name}が早く開いているためです。`, open: `ピストンが上死点に近いところで、${name}が開いているためです。` };
+  return [
+    `${angle} で、${isBackward ? '逆向きに回って、' : ''}${name}がピストンに当たりました。`,
+    `弁は ${lift} 下がっていて、ピストンは${depth === null ? `${isTop ? '' : '、ほぼ'}上死点にあります` : `上死点の ${depth} 下${isRising ? 'まで来ています' : 'にあります'}`}。`,
+    ...(why === null ? [] : [`${shifted}${reason[why]}`]),
+  ].join('');
 }
 
 export const ja = {
@@ -144,7 +159,7 @@ export const ja = {
     speed: '速さ',
     speedNote: (slowness: number) => `実際の 1/${slowness} の速さ`,
     before: '直前へ',
-    landmarks: { stopped: '止まった', reversed: '逆転', spark: '点火', knock: 'ノッキング', ignition: '自然着火', backfire: 'バックファイア' },
+    landmarks: { stopped: '止まった', reversed: '逆転', spark: '点火', knock: 'ノッキング', ignition: '自然着火', backfire: 'バックファイア', collision: '衝突' },
     beforeNotes: {
       stopped: '止まった区間の直前へ戻ります。',
       reversed: '逆転した区間の直前へ戻ります。',
@@ -152,6 +167,7 @@ export const ja = {
       knock: 'ノッキングした区間の直前へ戻ります。火花より前の自然着火も探します。',
       ignition: '自然に火が付いた区間の直前へ戻ります。',
       backfire: '吸気中に火が付いた区間の直前へ戻ります。ガスが吸気側へ戻らなかったものも探します。',
+      collision: '弁がピストンに当たった区間の直前へ戻ります。',
     },
     /** 2 気筒以上のときの、点火の直前へ戻る説明 */
     beforeSpark: (n: number) => `${n} 番が点火した区間の直前へ戻ります。`,
@@ -269,6 +285,26 @@ export const ja = {
       assumed: '熱い所の温度は、仮の値です。',
       omitted: '吸気管の中の燃え広がりと、吸気弁が閉じた後の早すぎる着火は、計算していません。',
     },
+    /** 弁とピストン（9.6） */
+    belt: {
+      /** `teeth` は、正なら弁が遅れる */
+      slip: (teeth: number) => (teeth === 0 ? 'ベルトは、ずれていません。' : teeth > 0 ? `ベルトが ${teeth} コマ遅れています。` : `ベルトが ${-teeth} コマ早くなっています。`),
+      tooth: (angle: string) => `1 コマは、クランクの ${angle} です。`,
+      assumed: 'コマの角度、弁の揚程、弁とピストンの形（閉じた弁は天井とそろい、ピストンは平ら）は、仮のものです。',
+      /** `hit` は、もう当たったとき */
+      omitted: { start: '弁がピストンにぶつかる力と、その後の動きは、計算していません。', hit: 'ぶつかる力と、この後の動きは、計算していません。' },
+      hit,
+      blocked: (canGoBack: boolean) => `弁がピストンに当たっているので、進めません。操作を変えても同じです。${canGoBack ? '「◀ Step Back」で戻るか、' : ''}「組み替え」でずれを変えて、始めからやり直してください。`,
+      narrow: (angle: string, valve: ValveName, clearance: string) => `この区間の ${angle} で、${VALVES[valve]}とピストンのすき間が ${joined(clearance, 'まで狭くなりました')}。`,
+      /** `mass` は、差し引きの量 */
+      flow: {
+        'drawn-back': (mass: string) => `吸気弁がまだ開かず、開いたままの排気弁から、ガスを、差し引きで ${mass} 吸い戻しました。`,
+        'pushed-back': (mass: string) => `吸気弁がまだ閉じていないので、ガスが、差し引きで ${mass}、吸気側へ押し戻されました。`,
+        'let-out': (mass: string) => `排気弁はもう閉じ、開き始めた吸気弁から、ガスが、差し引きで ${mass}、吸気側へ出ました。`,
+      },
+      /** `lead` は、ずれの無いときより早い角度 */
+      openedEarly: (angle: string, lead: string, pressure: string) => `${angle} で、排気弁が、ずれの無いときより ${lead} 早く、膨張の途中で開きました。圧力は、まだ ${pressure} あります。ここから、ピストンを押す力が抜けていきます。`,
+    },
     unlit: {
       exhausted: (progress: string) => `噴いた軽油に、火は付きませんでした。着火の進みは ${progress} までで、燃えずに排気されます。`,
       turned: '逆転して、圧縮の始まる 180° まで戻ったので、火を待つのをやめました。噴いた軽油は、燃えずに残っています。',
@@ -333,6 +369,7 @@ export const ja = {
       stopped: (place: string, angle: string) => `直近に止まったのは、${place} ${angle} です。`,
       'intake-ignition': (place: string, angle: string) => `直近の吸気中の着火は、${place} ${angle} です。`,
       'hydrogen-injection': (place: string, angle: string) => `直近の水素の噴射は、${place} ${angle} です。`,
+      collision: (place: string, angle: string) => `直近の衝突は、${place} ${angle} です。`,
     } satisfies Record<Milestone, (place: string, angle: string) => string>,
     firstStroke: '動かし始めてから、1 つ目の行程です。',
     less: (amount: string) => `${amount} ${LESS}`,
@@ -424,16 +461,20 @@ export const ja = {
       note: '長さと動きは、弁とすき間も含めて計算のとおり。閉じた弁が天井とそろい、ピストンが平らなのは、仮の形。厚み、はずみ車とおもりの大きさは模式です。ごく狭いすき間は太く描くので、長さは数字で読みます。',
       /** 読み上げの名前に足す */
       gap: (valve: ValveName, clearance: string) => `${VALVES[valve]}のすき間 ${clearance}`,
-      hit: (valves: readonly ValveName[]) => `${valves.map((valve) => VALVES[valve]).join('と')}がピストンに衝突`,
+      hit: (valves: readonly ValveName[]) => `${valveNames(valves)}がピストンに衝突`,
     },
   },
   /** 弁とピストン（9.5）。どの欄でも、同じ言葉で書く */
   valves: {
+    title: '弁とピストン',
+    names: valveNames,
     lifts: { intake: '吸気弁の揚程', exhaust: '排気弁の揚程' } satisfies Record<ValveName, string>,
     clearance: 'すき間',
     /** 当たっていないのに、書ける桁では 0 になるすき間 */
     under: (amount: string) => `${amount} ${LESS}`,
     collision: '衝突',
+    /** 当たっているときの、すき間 */
+    collided: '（衝突）',
   },
   /** 画面で変えられる値（5.11） */
   settings: {
@@ -541,8 +582,6 @@ export const ja = {
       injectedNote: '直近の 720° で、いちばん新しい噴射の、実際の量',
       /** いまは、その値が無い */
       nothing: '—',
-      /** ノッキングを計算しない、ガソリンの実験（SHR-05） */
-      omitted: 'この実験では、ノッキングを計算していません。',
     },
     /** 水素の組（8.5） */
     hydrogen: {
@@ -557,7 +596,19 @@ export const ja = {
       progressNote: '100% になると、火が付きます。吸気弁が開いている間だけ進みます。',
       returned: '火が付いて戻ったガス',
       returnedNote: '直近の 720° で、吸気中に付いた火のために、吸気側へ戻ったガスの合計',
-      omitted: 'この実験では、水素のノッキングと、吸気弁が閉じた後の早すぎる着火を、計算していません。',
+    },
+    /** 弁とピストンの組（9.5）。揚程とすき間の名前は、`valves` にある */
+    valves: {
+      clearanceNote: 'すき間の狭いほうの弁と、ピストンの間',
+      narrowest: 'この区間でいちばん狭いすき間',
+      narrowestNote: '見せ終えた、いちばん新しい区間の中で、すき間がいちばん狭くなったところ',
+    },
+    /** その実験で、計算していないこと（SHR-05、9.5）。どれも計算している実験は無い */
+    omitted: {
+      gasoline: 'この実験では、ノッキングと、弁とピストンのすき間を、計算していません。',
+      ignition: 'この実験では、弁とピストンのすき間を計算していません。',
+      hydrogen: 'この実験では、水素のノッキング、吸気弁が閉じた後の早すぎる着火、弁とピストンのすき間を、計算していません。',
+      belt: 'この実験では、ノッキングを計算していません。',
     },
   },
   rebuild: {
@@ -579,6 +630,8 @@ export const ja = {
       /** `n` は、2 気筒以上のときの、行程と角度を読んだ気筒の番号。1 気筒なら null */
       at: (cycle: string, n: number | null, words: StrokeWords, angle: string, isReversed: boolean, ignition: string | null) =>
         `${cycle}${n === null ? 'の' : `、${n} 番の`}${strokeName(words)}の ${angle} で${isReversed ? '逆転' : '停止'}${ignition === null ? '' : `（${ignition}）`}`,
+      /** 弁がピストンに当たるのと同時に、速さが 0 になった。その後は計算していないので、逆転とも停止とも書かない（9.5） */
+      collided: (cycle: string, words: StrokeWords, angle: string) => `${cycle}の${strokeName(words)}の ${angle} で、弁が当たるのと同時に 0 になった`,
       ignition: {
         off: '点火は切ってある',
         before: '点火の前',
@@ -618,6 +671,12 @@ export const ja = {
       returned: (count: string | null, highest: string, mass: string) => `${count === null ? 'それより前に火が付いた' : `${count} 回火が付いた`}。最高圧力 ${highest}、戻ったガス ${mass}`,
       lit: (count: string, least: string | null) => `${count} 回火が付いた。${least === null ? 'ガスは戻っていない' : `${least} 以上戻った区間は無い`}`,
       none: '起きていない',
+    },
+    /** 弁とピストン（9.5）。行の名前は、`valves` にある */
+    valves: {
+      hit: (cycle: string, { stroke, isBackward }: StrokeWords, angle: string, valves: readonly ValveName[]) =>
+        `${cycle}の${STROKES[stroke]}行程の ${angle} で、${isBackward ? '逆向きに回って、' : ''}${valveNames(valves)}が当たった`,
+      apart: (clearance: string, valves: readonly ValveName[]) => `当たっていない。直近の 720° で、いちばん狭くて ${clearance}（${valveNames(valves)}）`,
     },
     speed: '平均の回転数',
     pressure: '最高圧力',

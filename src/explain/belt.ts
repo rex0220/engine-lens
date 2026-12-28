@@ -30,6 +30,9 @@ export function narrowerOf(engine: Engine, state: State): ValveGap | null {
   return { valve, ...valves[valve], isHit: collision !== null };
 }
 
+/** すき間（m）が狭いか。図では幅の広い帯にし、解説にも書く（9.5・9.6） */
+export const isNarrow = (clearance: number): boolean => clearance * 1000 < 3;
+
 /** 波形の上に付ける、衝突の印。できごとでなく、いまの状態から決める。衝突した区間の記録が無くても、同じに描ける（9.5） */
 export function collisionMarksIn(engine: Engine, state: State): readonly IgnitionMark[] {
   const collision = collisionOf(engine, state);

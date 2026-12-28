@@ -6,15 +6,11 @@ import { isLanguage, LANGUAGES, type Language, languageFor, tellStory, TEXTS } f
 import { createPlayer } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { SAMPLE_IDS } from './helpers';
+import { numbersIn, SAMPLE_IDS } from './helpers';
 
 const BOTH = Object.keys(LANGUAGES) as Language[];
 /** 書いてはいけない言葉（UI-07）と、計算の誤りが文に出たもの */
 const WRONG = /モデル|\bmodels?\b|NaN|undefined|null|Infinity|∞|\[object/i;
-/** 英語では、数でなく言葉で書くところ */
-const SPELLED = /速さ 0 から|速さが 0|ほぼ 0 で|1 つ[前目]/g;
-/** 文の中の数 */
-const numbers = (words: string): readonly string[] => [...(words.replace(SPELLED, '').match(/\d[\d,.]*\d|\d/g) ?? [])].sort();
 const linesOf = (story: Story, language: Language): readonly string[] => {
   const { headline, topics, events } = tellStory(story, TEXTS[language]);
   return [headline, ...topics, ...(events === null ? [] : [events])];
@@ -177,7 +173,7 @@ describe('解説の文（UI-04・UI-07、GEN-04）', () => {
           expect(each).not.toMatch(WRONG);
           expect(each).not.toMatch(/ {2}/);
         }
-        expect(numbers(line), line).toEqual(numbers(en[i]!));
+        expect(numbersIn(line), line).toEqual(numbersIn(en[i]!));
       });
     }
   });
@@ -295,7 +291,7 @@ describe('解説の文（UI-04・UI-07、GEN-04）', () => {
       teller.see(i % player.engine.chambers.length);
       const [ja, en] = BOTH.map((language) => linesOf(teller.story!, language).join('\n')) as [string, string];
       for (const text of [ja, en]) expect(text).not.toMatch(WRONG);
-      expect(numbers(ja), ja).toEqual(numbers(en));
+      expect(numbersIn(ja), ja).toEqual(numbersIn(en));
       player.step();
     }
   });

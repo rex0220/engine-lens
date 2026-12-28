@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import type { ValveGap } from '../../explain';
+import { isNarrow, type ValveGap } from '../../explain';
 import { clearanceText, type Text } from '../../text';
 import { millimeters } from '../../text/format';
 import { type Body, type Pose, VALVE } from '../model/cutaway';
@@ -11,8 +11,8 @@ const ZOOM = 3;
 const FRAME = { right: -56, widest: 92, highest: 62, lowest: 44, drop: 6, roof: 6 } as const;
 /** 枠と図の左の端との間に、残すすき間（mm） */
 const EDGE = 4;
-/** すき間が `narrow` より狭ければ、幅の広い帯で描く。広ければ、まん中の線にする（mm） */
-const BAND = { narrow: 3, wide: 62, line: 3 } as const;
+/** すき間が狭ければ（3 mm 未満）、幅の広い帯で描く。広ければ、まん中の線にする（mm） */
+const BAND = { wide: 62, line: 3 } as const;
 /** 太字の幅の、ふつうの字に対する割合の見積もり */
 const BOLD = 1.06;
 /** 行の高さの、文字の大きさに対する割合 */
@@ -46,7 +46,7 @@ export function Closeup({ body, pose, gap, width, scale, font, text }: CloseupPr
   const ceiling = top + FRAME.roof;
   /** 弁の下の面と、ピストンの上の面 */
   const [face, crown] = [ceiling + lift * ZOOM, ceiling + (pose.crown - body.head) * ZOOM];
-  const bandWidth = gap.clearance * 1000 < BAND.narrow ? BAND.wide : BAND.line;
+  const bandWidth = isNarrow(gap.clearance) ? BAND.wide : BAND.line;
 
   // 1 行に入らなければ、名前と値を 2 行に分ける
   const room = (width / 2 + right - 2) * scale;

@@ -3,24 +3,11 @@ import { createSession, type Engine, initialState, inspect, type State, trace, w
 import { AMBIENT, propertiesOf, RESIDUAL_TEMPERATURE, temperatureOf } from '../src/engine/gas';
 import { advance, sparkAngle, type StepLimits } from '../src/engine/section';
 import { gasTorque, kineticEnergy } from '../src/engine/state';
-import { belted, engineOf, isBalanced, isDeepFrozen, type Json, NINE, overlapped, randomDefinition, randomNumbers, rpmOf, run, sample, totalAngle, withState } from './helpers';
+import { backingIn, barely, belted, engineOf, hittingAtZero as atZero, isBalanced, isDeepFrozen, type Json, NINE, overlapped, randomDefinition, randomNumbers, rpmOf, run, sample, totalAngle, withState } from './helpers';
 
 const LATE = 704.980649;
 const EARLY = 716.902589;
 const kick = (json: Json): void => void (json.start.from = 'kick');
-/** ちょうど 0° で当たる（付録 G.3） */
-const atZero = (change: (json: Json) => void = () => {}): Json =>
-  belted(-5, (json) => {
-    json.cylinders[0].compressionRatio = 9.58483698;
-    change(json);
-  });
-/** 逆転した後に、範囲の終わりの側から当たる（付録 G.6） */
-const backward = belted(4, (json) => {
-  kick(json);
-  json.cylinders[0].compressionRatio = 14;
-  json.crankshaft.inertia = 0.02;
-  Object.assign(json.start, { rpm: 400, advance: 45, load: 0 });
-});
 
 /** 当たるか、進めなくなるまで進めた、最後の区間 */
 function crash(engine: Engine, from = initialState(engine), limits?: StepLimits) {
@@ -122,7 +109,7 @@ describe('弁とピストンの衝突（STP-15、AD-48・49）', () => {
   });
 
   it('逆転しているときは、範囲の終わりの側から当たる', () => {
-    const engine = engineOf(backward);
+    const engine = engineOf(backingIn());
     const { next, count, events } = crashed(engine);
     expect(count).toBe(32);
     expect(next.angle).toBe(engine.valveTrain?.contacts[0]?.to.angle);
@@ -230,7 +217,7 @@ describe('同じ角度で起きることの順（STP-09・STP-15、9.3）', () =
 });
 
 describe('端にいれば、いつも衝突している（STP-15、AD-49）', () => {
-  it.each<[string, Json]>([['正転の側', belted(5)], ['逆転の側', backward], ['0°', atZero()]])('%s: 速さの向きも、ガスの押す向きも、負荷も見ない。「止まっている」とは言わない', (_, json) => {
+  it.each<[string, Json]>([['正転の側', belted(5)], ['逆転の側', backingIn()], ['0°', atZero()]])('%s: 速さの向きも、ガスの押す向きも、負荷も見ない。「止まっている」とは言わない', (_, json) => {
     const engine = engineOf(json);
     const { next } = crashed(engine);
     const torques = new Set<number>();
@@ -250,21 +237,6 @@ describe('端にいれば、いつも衝突している（STP-15、AD-49）', ()
 });
 
 describe('着いた瞬間に、速さがちょうど 0 になる（STP-15、付録 G.6）', () => {
-  /** 当たる角度で、速さがちょうど 0 になる初めの回転数を、二分法で探す */
-  function barely(make: (rpm: number) => Json) {
-    let [low, high] = [150, 1500];
-    for (let i = 0; i < 100; i += 1) {
-      const rpm = (low + high) / 2;
-      const engine = engineOf(make(rpm));
-      const { state } = run(engine, initialState(engine), (each) => each.omega === 0 || engine.valveTrain!.contacts.some(({ from }) => from.angle === each.angle));
-      const isThere = state.angle === engine.valveTrain!.contacts[0]?.from.angle;
-      if (isThere && state.omega === 0) return { engine, rpm };
-      if (isThere) high = rpm;
-      else low = rpm;
-    }
-    throw new Error('見つからない');
-  }
-
   it.each([[5, 203.851], [-5, 214.63]])('%d コマ: できごとは衝突だけで、「逆転」も「停止」も出さない', (slip, near) => {
     const { engine, rpm } = barely((value) => belted(slip, (json) => (json.start.rpm = value)));
     expect(rpm).toBeCloseTo(near, 2);
@@ -338,7 +310,7 @@ describe('衝突した後の履歴（STP-15・STP-08・STP-11）', () => {
 });
 
 describe('区間の途中の値（PHY-07・PHY-17、9.3）', () => {
-  it.each<[string, Json]>([['5 コマ遅れ', belted(5)], ['5 コマ早い', belted(-5)], ['逆転', backward], ['0°', atZero()]])('%s: 衝突で短く終わった区間でも、収支が合い、いちばん狭いすき間は、当たった弁の 0', (_, json) => {
+  it.each<[string, Json]>([['5 コマ遅れ', belted(5)], ['5 コマ早い', belted(-5)], ['逆転', backingIn()], ['0°', atZero()]])('%s: 衝突で短く終わった区間でも、収支が合い、いちばん狭いすき間は、当たった弁の 0', (_, json) => {
     const engine = engineOf(json);
     const { from, next, balance, events } = crashed(engine);
     expect(isBalanced(balance)).toBe(true);
