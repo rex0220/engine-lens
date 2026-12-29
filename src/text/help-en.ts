@@ -34,9 +34,12 @@ export const helpEn: HelpTexts = {
       ['Choose [Belt slip] under [Experiment] and press [Next stroke]', 'This is a gasoline engine again. The belt that drives the valves has slipped, and they run 5 teeth late. At 704.98° in the exhaust stroke, the rising piston hits the exhaust valve, which has not closed yet, and the run ends there. In the [Cutaway], a red × marks the valve that was hit.'],
       ['Press [Restore and restart] for the [Belt slip] in [Changed from the standard], then press [100 cycles]', 'The engine is back to [No slip]. The valves do not hit the piston, and the engine keeps running. Choose [Before/after]: the [Valves and piston] row shows the angle of the hit next to the smallest clearance, 7.00 mm.'],
       ['Set [Belt slip] in [Rebuild] to [1 tooth late], press [Restart with these values], then press [100 cycles] again. Go on to [2 teeth late] and [3 teeth late] in the same way', 'In [Before/after], 1 tooth only takes the [Average speed] from 1,560 rpm to 1,556 rpm, but 2 teeth bring it down to 1,207 rpm. With 3 teeth, the crank is pushed back in the compression of cycle 53 and reverses. The clearance shrinks with each tooth, too: 0.73 mm is left at 4 teeth, and at 5 teeth the valve hits.'],
+      ['Choose [Rotary idle] under [Experiment], choose [Cutaway], and press [Next stroke] four times', 'There are three chambers between the three-sided rotor and the wall around it. While chamber A goes through [Intake], [Compression], [Expansion] and [Exhaust], the other two are always in different strokes. One stroke takes 270° of the output shaft. The shaft turns three times in one cycle of chamber A, and each of the three chambers fires once in that time.'],
+      ['Press [10 cycles]. In [Rebuild], set [Cylinder layout] to [Inline twin (360°)], press [Restart with these values], and press [10 cycles] again', 'You now have a piston engine that draws in almost the same amount over two turns. In [Before/after], the [Burned heat lost to the walls] is 74.0% for the rotary and 60.1% for the inline twin. The rotary loses more mainly because its chambers have more wall area. Its [Speed fluctuation (range ÷ average)] is larger too.'],
+      ['In [Rebuild], set [Cylinder layout] back to [Rotary] and [Counterweight] to 0, press [Restart with these values], and press [10 cycles] again', 'Without the counterweight, the center of mass of the rotor circles the output shaft, and first-order shaking remains both vertically and horizontally. In [Vibration], the values under [Now] are the same as those under [No weights]. The [Rotary idle] you started with had a counterweight of 100%, so this shaking was zero. There is no second-order shaking to begin with.'],
     ],
     experiments: {
-      heading: 'What to look for in the fourteen experiments',
+      heading: 'What to look for in the fifteen experiments',
       rows: [
         ['[Standard idle]', 'A single-cylinder engine turning slowly with the throttle almost closed. The other gasoline experiments change some of its values.', 'Look for: from the start to the end of a stroke, the energy rises only in the expansion stroke and falls in the other three. The table in [Values] shows it for each stroke.'],
         ['[Light flywheel]', 'The flywheel has one tenth of the standard inertia.', 'Look for: in the first compression, the crank gets only as far as 327.8° before it is pushed back, and the spark has not fired yet.'],
@@ -52,8 +55,9 @@ export const helpEn: HelpTexts = {
         ['[Cold start, low compression]', 'A kick sets a cold diesel engine moving. The compression ratio is only 10.', 'Look for: at the injection in cycle 1, the air is at 318 ℃. The injected fuel never ignites, and in time the engine stops. Set [Compression ratio] to 18 in [Rebuild], and the fuel ignites from the very first time.'],
         ['[Hydrogen idle]', 'An engine that burns hydrogen and turns slowly. The hydrogen mixes with the air in the intake pipe before it is drawn in. The spark fires 5° before top dead center.', 'Look for: in cycle 1, the [Air at intake closing] in [Values] is 42.3 mg. Set [Fuel delivery] to [Direct injection] in [Rebuild], and it goes up to 51.2 mg, because the hydrogen no longer takes up space that the air could fill.'],
         ['[Backfire]', 'A hydrogen engine with the throttle fully open and a load on the crank. The hot spot is at 600 ℃, hotter than the 400 ℃ of [Hydrogen idle].', 'Look for: at 31.2° in cycle 1, the mixture ignites although the intake valve is open, and 7.8 mg of gas goes back into the intake by 45°. This keeps happening, the engine gives no power, and it stops in cycle 13. Set [Fuel delivery] to [Direct injection], and it does not happen as long as the spark is on.'],
+        ['[Rotary idle]', 'An engine with a three-sided rotor turning inside a wall. It has no pistons and no valves. Over two turns, it draws in almost the same amount as [Standard idle].', 'Look for: choose [Strokes], and you see the three chambers going through different strokes at the same time. Every 360° of the output shaft, one of them fires. Change the [Cylinder layout] in [Rebuild] to compare it with a piston engine.'],
       ],
-      note: 'The dimensions, the friction and other values, and the spacing of the cylinders, are placeholders of a realistic order of magnitude. How easily the engine knocks is set with a placeholder too. So are the burning speed of hydrogen and the temperature of the hot spot. The angle of a belt tooth, the valve lift and the shapes of the valves and the piston are assumed as well. They do not reproduce a real engine.',
+      note: 'The dimensions, the friction and other values, and the spacing of the cylinders, are placeholders of a realistic order of magnitude. How easily the engine knocks is set with a placeholder too. So are the burning speed of hydrogen and the temperature of the hot spot. The angle of a belt tooth, the valve lift and the shapes of the valves and the piston are assumed as well. For the rotary, so are the mass of the rotor, the shape of its sides, the port timing and the way the intake port opens. They do not reproduce a real engine.',
     },
     notes: [
       'The engine does not stop while this help is open. Close it to try a step, then open it again to go on from where you were.',
@@ -76,7 +80,7 @@ export const helpEn: HelpTexts = {
     {
       heading: 'Values',
       rows: [
-        ['[Changed from the standard]', 'Lists every value that differs from [Standard idle]. A diesel engine is compared with [Diesel idle], and a hydrogen engine with [Hydrogen idle]. The buttons restore them one by one.'],
+        ['[Changed from the standard]', 'Lists every value that differs from [Standard idle]. A diesel engine is compared with [Diesel idle], and a hydrogen engine with [Hydrogen idle]. For the rotary, only the mass of the rotor and the [Counterweight] are compared with [Rotary idle]. The buttons restore them one by one.'],
         ['[Meters]', '[Angle], [Speed], [Pressure], [Temperature], [Net torque] and [Energy left] at the same moment as the figures. The speed is negative while the crank turns backward. [Energy left] compares the energy now with the start of this cycle, in percent. With two or more cylinders, the values of the selected one have its number in their names.'],
         ['[Values]', 'For each stroke, how much energy the gas added and how much friction and load used. The gas torque, the volume, the masses of gas and fuel and more are shown too. With two or more cylinders, the rows follow the strokes of the selected one, and the energy from the gas is split into [This cyl.] and [Other cyl.].'],
         ['[Rebuild]', 'Change how the engine is built and how it starts.'],
@@ -114,13 +118,24 @@ export const helpEn: HelpTexts = {
       ],
       note: 'The motion of the valves and the clearance follow the calculation. The force of the hit, the bending of the valve, what happens afterward, and a belt that slips while the engine is running are not calculated.',
     },
+    {
+      heading: 'In the rotary experiment',
+      rows: [
+        ['[Cutaway]', 'The rotor and the wall around it (the housing) are drawn at the calculated angle. The three chambers have the colors of their strokes, with the name and the stroke of each one written beside it. A flame mark appears at a chamber that is burning. Click a chamber to select it. The [Exhaust port] is in the outer wall, and the [Intake port] is in the flat side wall. The rotor can hide part of the intake port. A thin dotted line shows the hidden edge.'],
+        ['[Strokes]', 'Appears in place of [All cylinders]. Each row is one chamber. Every 90° of the output shaft, one of them goes on to its next stroke. Across is the angle of the output shaft, the vertical line is the current angle, and ▼ marks the spark. You can also click a row to select its chamber.'],
+        ['[Waveform]', 'Across is the angle of the selected chamber: one cycle, up to 1,080° at the right end. The bold line covers the last 1,080°, and the faint line the 1,080° before that. The marks along the top show when the ports are open and the angle of the spark.'],
+        ['[Values]', 'Under [Rotary], you see the [Volume change of 1 chamber], the amount [Drawn in over 2 shaft turns] and the [Displacement, as usually stated]. To compare it with the displacement of a piston engine, use the amount [Drawn in over 2 shaft turns].'],
+        ['[Before/after]', 'When you change the [Cylinder layout], rows for [Burned heat turned into work] and [Burned heat lost to the walls] appear. They also appear when you go from one piston layout to another.'],
+      ],
+      note: 'The intake port opens by an assumed formula, so it does not match the area you see in the figure. The wall thickness, the number of teeth and the spark plug are schematic, and the flywheel and the weight are not drawn. Leaks past the apex and side seals, the slow spread of the flame through the long chamber, a second spark plug, changes in heat transfer caused by the gas flow, the recess in the rotor and knock are not calculated.',
+    },
   ],
   moving: [
     {
       heading: 'Going forward',
       rows: [
         ['[Step]', 'Goes one record forward, to the next 15° mark. If the speed reaches zero on the way, it ends there. While the crank turns backward, the angle goes down.'],
-        ['[Next stroke]', 'Goes to the next top or bottom dead center. With two or more cylinders, it is that of the selected one. If the speed reaches zero on the way, it ends there.'],
+        ['[Next stroke]', 'Goes to the next top or bottom dead center. With two or more cylinders, it is that of the selected one. On the rotary, it goes to the end of the stroke of the selected chamber. If the speed reaches zero on the way, it ends there.'],
         ['[Run], [Pause]', 'One keeps the engine moving, and the other stops it. They take turns in the same place.'],
         ['[Speed]', 'How fast [Run] goes: 1/10, 1/50 or 1/200 of real speed.'],
         ['[10 cycles], [100 cycles]', 'Calculates them all at once and shows only the result. If the speed reaches zero, it ends there. Press [Stop] to end it earlier.'],
@@ -135,7 +150,7 @@ export const helpEn: HelpTexts = {
         ['[Just before]', 'Press [Stop], [Reversal] or [Spark] to go back to just before the section where it happened. Then press [Step] to see that moment again. With two or more cylinders, [Spark] means the spark of the selected one. The knocking experiment also has [Knock], which finds auto-ignition before the spark too. The hydrogen experiments also have [Backfire], which finds ignition during the intake even when no gas went back. The belt slip experiment also has [Collision]. Diesel engines have [Ignition] in place of [Spark].'],
         ['After going back', '[Step] and [Run] follow the records that are still there. At a record where you changed a control, the angle stays the same and only the control changes. If you change a control after going back, the later records are lost and the engine goes on from that point.'],
       ],
-      note: 'The newest 100,000 records are kept. That is about 2,000 cycles.',
+      note: 'The newest 100,000 records are kept. That is about 2,000 cycles. The cycles of the rotary are longer, so for it, that is about 1,400.',
     },
     {
       heading: 'Controls and rebuilding',
@@ -153,10 +168,18 @@ export const helpEn: HelpTexts = {
         ['[Cylinder]', 'Choose the cylinder to look at with the numbers above the figure. You can also click a cylinder in [All cylinders]. The state, the motion and the history of the engine stay as they are.'],
         ['What follows the selected cylinder', 'The stroke and the angle in [What is happening], the [Cutaway], the [PV diagram], the [Pressure] and the [Temperature], and the angle across the [Waveform]. [Next stroke] and [Spark] next to [Just before] go by the selected cylinder too.'],
         ['What belongs to the whole engine', 'The [Speed], the [Net torque], the [Energy left] and the [Vibration]. The number of the cycle and the angle across the list in [All cylinders] go by the crank. The angle of cylinder 1 is the same as the crank angle.'],
-        ['Comparing layouts', 'In [Standard idle] and the three experiments with multiple cylinders, you can change the [Cylinder layout] in [Rebuild]. The results from before the change stay in [Before/after], next to the new ones. If you choose another [Experiment], the [Before] results are lost. The cylinders after the first start from assumed states and take dozens of cycles to settle, so press [100 cycles] before you compare.'],
+        ['Comparing layouts', 'In [Standard idle], the three experiments with multiple cylinders and [Rotary idle], you can change the [Cylinder layout] in [Rebuild]. The results from before the change stay in [Before/after], next to the new ones. If you choose another [Experiment], the [Before] results are lost. The cylinders after the first start from assumed states and take dozens of cycles to settle, so press [100 cycles] before you compare.'],
         ['Layout and speed', 'At the standard idle, the speed drops as the engine is divided into smaller cylinders. Together, they have more wall touching the gas, and more heat escapes. With the throttle fully open, the speed does not drop in the same way, because together they also have more valve area and breathe better.'],
       ],
       note: 'The [Balancer shaft] and starting with a kick are for a single cylinder only.',
+    },
+    {
+      heading: 'With the rotary',
+      rows: [
+        ['[Chamber]', 'In place of [Cylinder], choose the chamber to look at with A, B and C above the figure. The stroke and the angle, the [Pressure] and the [Temperature], the [PV diagram] and [Spark] next to [Just before] go by the selected chamber. The [Speed], the [Net torque] and the [Vibration] belong to the whole engine.'],
+        ['Going to pistons and back', 'Set [Cylinder layout] in [Rebuild] to [Rotary] to get the rotary, or to any other layout to go back to pistons. Pistons and a rotor are different parts, so the mass and the [Counterweight] change to the standard values of the kind you choose.'],
+        ['Possible compression ratios', 'The [Compression ratio] can be from 4 to 14. If it were higher, the sides of the rotor would hit the housing.'],
+      ],
     },
     {
       heading: 'Showing someone else',
@@ -199,6 +222,13 @@ export const helpEn: HelpTexts = {
       rows: [
         ['[Counterweight]', 'A weight on the crank, on the side opposite the connecting rod. It reduces the vertical shaking, but on its own it causes some horizontal shaking instead.'],
         ['[Balancer shaft]', 'A second shaft with a weight on it. It turns as fast as the crank but in the opposite direction. When it is set to the same percentage as the [Counterweight], their horizontal shaking cancels out. With both at 50%, the vertical first-order shaking is gone too. With different percentages, some horizontal shaking remains. In the [Balancer shaft] experiment, it is to the left of the crank in the cutaway.'],
+      ],
+    },
+    {
+      heading: 'Turning the push into rotation in the rotary',
+      rows: [
+        ['Eccentric shaft', 'The output shaft of the rotary. It has a round part that sits off the center of the shaft, and the rotor fits around it. Because of this offset, the push of the expanding gas on the rotor turns the shaft. It does the job of the crank in a piston engine.'],
+        ['Gears', 'A gear inside the rotor meshes with a smaller gear that does not move, and this sets which way the rotor faces. The numbers of teeth are 3 to 2. That is why the output shaft turns three times while the rotor turns once.'],
       ],
     },
   ],
@@ -258,6 +288,21 @@ export const helpEn: HelpTexts = {
         ['Slip and power', 'At a low speed with the throttle wide open, the engine loses more and more power as the slip grows to 2 or 3 teeth. When the valves are late, some of the gas that was drawn in is pushed back into the intake at the start of compression. When they are early, the exhaust valve opens while the gas could still push the piston. In the [Belt slip] experiment with only the [Throttle] and the [Load] set back to the standard, the opposite happens: up to 4 teeth, the later the valves, the higher the speed.'],
       ],
       note: 'The angle of 1 tooth, the valve lift and the shapes (closed valves flush with the roof and a flat piston) are assumed. How many teeth it takes to hit is the answer for these shapes only. Do not use it to inspect or repair a real engine. Gas that comes back from the exhaust side is assumed to hold no fuel and to be at 27 ℃. Valves that lag behind the cam, the tilt of the valves, the air that collects in the intake pipe and its pressure, and how a lot of burnt gas slows the burning are not calculated.',
+    },
+    {
+      heading: 'Rotary',
+      rows: [
+        ['Rotor', 'The turning part, close to a triangle in shape. Its center circles the output shaft, and the rotor itself turns at one third of that speed.'],
+        ['Housing', 'The wall around the rotor. Its inside is almost round, with a slight waist in the middle. At every angle, the three corners of the rotor follow this wall.'],
+        ['Chamber', 'The space for the gas between the rotor and the housing. There are three, A, B and C, and each works like a cylinder. Chamber B goes through the same strokes 360° after chamber A, and chamber C 720° after it.'],
+        ['Port', 'An opening in the housing that the gas goes through. There is an [Intake port] and an [Exhaust port]. There are no valves: the moving rotor opens and covers the ports.'],
+        ['Eccentricity', 'The distance from the center of the output shaft to the center of the rotor. In this experiment, it is 8.6 mm.'],
+        ['Stroke of the rotary', 'From the smallest volume of a chamber to the largest, or back. It takes 270° of the output shaft, and one round of the four strokes takes 1,080°.'],
+        ['Displacement of the rotary', 'It is usually stated as the volume change of one chamber times the number of rotors. In this experiment, that is 125 cc. But the engine draws in 250 cc over two turns, so it corresponds to a piston engine of 250 cc.'],
+        ['Compression ratio and heat lost to the walls', 'With a higher compression ratio, a smaller share of the heat is lost to the walls. You can try it like this. Set the [Compression ratio] of [Rotary idle] to 4, press [Restart with these values], and press [10 cycles] three times. Change [Cylinder layout] to [Inline twin (360°)], restart, and press [10 cycles] once. The [Before] column in [Before/after] then shows 83.9% for the rotary. Now set the layout back to [Rotary] and the [Compression ratio] to 14 and do the same, and it shows 72.2%.'],
+        ['Shaking of the rotary', 'The center of mass of the rotor only goes round at the speed of the output shaft. So a [Counterweight] of 100% cancels the force that shakes the mount. The unevenness of the rotation is another matter. This engine has one rotor, and at idle its [Speed fluctuation (range ÷ average)] is larger than that of the inline twin.'],
+      ],
+      note: 'The mass of the rotor, the shape of its sides, the port timing and the way the intake port opens are assumed. The wall temperature, the heat transfer and the burning speed use the same formulas and values as for pistons. For pistons, the side of the combustion chamber is not counted as wall. After both engines have settled, the share of heat lost to the walls is 14.3 points higher for the rotary, and 2.8 of those points come from this difference in counting. This calculation alone cannot explain the difference in fuel economy between real engines.',
     },
     {
       heading: 'Torque and energy',

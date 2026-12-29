@@ -2,7 +2,7 @@
 
 **See inside every stroke.** — [日本語](README.ja.md)
 
-Engine Lens is a set of gasoline, diesel and hydrogen engines that run in your browser. Step the crank forward 15 degrees at a time, step it back, and see how the pressure of the gas pushes the piston and turns the crank. It is a sibling of [Z80 Lens](https://github.com/rex0220/z80-lens), which steps through a Z80 CPU one instruction at a time, and [Watch Lens](https://github.com/rex0220/watch-lens), which steps through a mechanical watch one beat at a time.
+Engine Lens is a set of gasoline, diesel and hydrogen engines that run in your browser. Step the crank forward 15 degrees at a time, step it back, and see how the pressure of the gas pushes the piston and turns the crank. There is also a rotary engine, with a three-sided rotor instead of pistons. Engine Lens is a sibling of [Z80 Lens](https://github.com/rex0220/z80-lens), which steps through a Z80 CPU one instruction at a time, and [Watch Lens](https://github.com/rex0220/watch-lens), which steps through a mechanical watch one beat at a time.
 
 **Try it:** <https://rex0220.github.io/engine-lens/>
 
@@ -12,11 +12,12 @@ Engine Lens is a set of gasoline, diesel and hydrogen engines that run in your b
 
 - **Go forward and back.** `Step` turns the crank to the next 15° mark and `Step Back` returns it, with every value exactly as it was. `Next stroke` goes to the next top or bottom dead center, and `Run` keeps the engine moving at 1/10 to 1/200 of real speed. `Step` and `Next stroke` end early if the crank stops or reverses, or if a valve hits the piston, on the way. The history slider jumps to any of the last 100,000 records.
 - **Read what happened.** With each move, a short text built from the calculated values tells you how the pressure changed, how much the gas pushed, and how much friction and load used up. When the crank reverses or stops, it also says which stroke lost the energy.
-- **Compare four figures.** The cutaway, the waveform (net torque, pressure, temperature or speed), the view of all cylinders and the PV diagram always show the same moment. `All cylinders` appears with two or more cylinders and shows which stroke each one is in.
+- **Compare four figures.** The cutaway, the waveform (net torque, pressure, temperature or speed), the view of all cylinders and the PV diagram always show the same moment. `All cylinders` appears with two or more cylinders and shows which stroke each one is in. In the rotary engine, `Strokes` takes its place.
 - **Divide it into cylinders.** Run the same displacement as one cylinder or as an inline two, four or six. Select a cylinder, and the explanation, the cutaway and the PV diagram follow it. Change the `Cylinder layout` to see what happens to the speed fluctuation and to the force that shakes the mount.
 - **See fuel ignite by itself.** In the `Knocking` experiment, the mixture that the flame has not reached ignites by itself. In the two diesel experiments, the cutaway and the waveform show the delay from the injection of the fuel to its ignition. Change the octane number or the compression ratio, and it may not happen at all.
 - **Burn hydrogen.** In the two hydrogen experiments, choose whether the hydrogen mixes with the air in the intake pipe or is injected straight into the cylinder. That changes how much air gets in, and whether the mixture ignites during the intake and causes a `Backfire`.
 - **Let the belt slip.** In the `Belt slip` experiment, move the timing belt that drives the valves one tooth at a time. The cutaway enlarges the clearance between the valves and the piston. With a large slip, a valve hits the piston. Even when no valve hits the piston, a slip can change the engine's speed and power.
+- **Turn a rotor.** In the `Rotary idle` experiment, the three chambers between the three-sided rotor and the wall around it go through different strokes at the same time. Select a chamber, and the explanation, the cutaway and the PV diagram follow it. Change the `Cylinder layout` to a piston engine to compare the speed fluctuation and the share of heat lost to the walls.
 - **Change things on the way.** Adjust the throttle, the load and the spark advance, or switch the spark off. On a diesel engine, change how much fuel is injected and when.
 - **Rebuild and compare.** Change the flywheel inertia, the compression ratio, the counterweight and more, restart, and see the results before and after side by side. Values that differ from the standard are always listed, and you can restore them one by one.
 - **Return to the moment that matters.** `Just before` takes you back to the record right before the engine stopped, reversed, fired its spark, knocked, ignited during the intake, hit a valve with the piston and so on.
@@ -25,7 +26,7 @@ Engine Lens is a set of gasoline, diesel and hydrogen engines that run in your b
 
 The interface is in English and Japanese.
 
-## Fourteen experiments
+## Fifteen experiments
 
 | Experiment | What to look for |
 |---|---|
@@ -43,6 +44,7 @@ The interface is in English and Japanese.
 | Cold start, low compression | In a cold engine with a compression ratio of 10, the air does not get hot enough, and the engine stops without the fuel ever igniting. At 18, it ignites |
 | Hydrogen idle | Hydrogen mixed in the intake pipe takes up space and keeps that much air out. In cycle 1, 42.3 mg of air gets in. With direct injection, it goes up to 51.2 mg |
 | Backfire | At 31.2°, with the intake valve open, the mixture touching the 600 ℃ hot spot ignites, and gas goes back into the intake. With direct injection, it does not happen as long as the spark is on |
+| Rotary idle | The three chambers are always in different strokes, and one of them fires every 360° of the output shaft. After 10 cycles, 73.8% of the burned heat is lost to the walls. That is more than the 60.1% of an inline twin that draws in almost the same amount over two turns |
 
 ![The light flywheel: on the left a net torque waveform that ends at 327.8° during compression, on the right an explanation of how the energy ran out and the crank reversed, the cutaway, the PV diagram and a table of the energy of each stroke](docs/images/reversed-en.png)
 
@@ -55,6 +57,8 @@ The interface is in English and Japanese.
 ![Backfire: on the left a cutaway where the mixture has ignited at the hot spot with the intake valve open, and 7.8 mg of gas goes back into the intake pipe, on the right an explanation of the ignition and the rise in pressure, a pressure waveform that jumps partway through the intake, the PV diagram, and a table with the energy of each stroke, the share of hydrogen and the gas that went back](docs/images/backfire-en.png)
 
 ![Belt slip: on the left a cutaway where the piston has hit the open exhaust valve, marked with a ×, and an enlarged view of the hit, on the right an explanation of why it hit, the net torque waveform, the PV diagram, and a table with the energy of each stroke, the valve lift and the clearance](docs/images/collision-en.png)
+
+![Rotary idle: on the left a cutaway of the three-sided rotor and the three chambers, with chamber A burning, on the right an explanation of what just happened, the net torque waveform, a list of the strokes of each chamber, the PV diagram and a table of the energy of each stroke](docs/images/rotary-en.png)
 
 ## What is real and what is not
 
@@ -75,10 +79,13 @@ The interface is in English and Japanese.
 - Some real engines have pockets in the piston or a larger combustion chamber, so that the valves cannot hit. Here, only the slip and the compression ratio decide whether they do. How many teeth it takes is the answer for these assumed shapes only, so do not use it to inspect or repair a real engine.
 - The force of the hit, the bending of the valve, what happens afterward, a belt that slips while the engine is running, valves that lag behind the cam at high speed, and the tilt of the valves are not calculated.
 - Gas that comes back from the exhaust side because the valves are out of time is assumed to hold no fuel and to be at 27 ℃ (300 K). The mixture is assumed to burn at the same speed even when a lot of burnt gas remains, and the air that collects in the intake pipe and its pressure are not calculated. In the `Belt slip` experiment with the throttle at 12.4% and the load at 0, the later the valves, the higher the speed, up to 4 teeth. Because of these assumptions, the engine may run better there than a real one would.
+- For the rotary engine, the mass of the rotor, the times when the intake and exhaust ports open and close, and the formula for how the intake port opens are **placeholders**. Each side of the rotor is a single arc, without the recess that real rotors have.
+- For the rotary engine, leaks past the apex and side seals, the slow spread of the flame through the long chamber, a second spark plug, changes in heat transfer caused by the gas flow, and knock are not calculated. The rotor and the counterweight are treated as if they were in the same plane.
+- The wall temperature, the heat transfer and the burning speed of the rotary engine use the same formulas and values as for pistons. For pistons, however, the side of the combustion chamber is not counted as wall. After both engines have settled, the share of heat lost to the walls is 14.3 points higher for the rotary than for the inline twin, and 2.8 of those points come from this difference in counting. This calculation alone cannot explain the difference in fuel economy between real engines.
 - There is no governor, which holds the speed of a real diesel engine. The speed drops under load.
-- In the cutaway, the thicknesses of the parts, the sizes of the flywheel and the weights, and the position of the balancer shaft are schematic. So is the spacing of the cylinders in the view of all cylinders, and so is how far the valves move, except in the belt slip experiment. The spray, flame, knock and backflow marks and the places of the hot spot and the injection nozzle are schematic too, and where ignition starts is not calculated.
+- In the cutaway, the thicknesses of the parts, the sizes of the flywheel and the weights, and the position of the balancer shaft are schematic. So is the spacing of the cylinders in the view of all cylinders, and so is how far the valves move, except in the belt slip experiment. For the rotary engine, the wall thickness, the number of gear teeth and the shape of the spark plug are schematic, and the flywheel and the weight are not drawn. The spray, flame, knock and backflow marks and the places of the hot spot and the injection nozzle are schematic too, and where ignition starts is not calculated.
 - Shaking is shown only as an arrow and numbers for the force on the mount. The engine itself does not shake.
-- For now, there are only four-stroke gasoline, diesel and hydrogen engines. The gasoline engines come with one cylinder or an inline two, four or six. The diesel engines, the hydrogen engines and the knocking and belt slip experiments have a single cylinder only. Of the gasoline experiments, only `Knocking` calculates knock. Only `Belt slip` calculates the clearance between the valves and the piston.
+- For now, there are only four-stroke piston engines that burn gasoline, diesel fuel or hydrogen, and a gasoline rotary engine with one rotor. The gasoline piston engines come with one cylinder or an inline two, four or six. The diesel engines, the hydrogen engines and the knocking and belt slip experiments have a single cylinder only. Of the gasoline experiments, only `Knocking` calculates knock. Only `Belt slip` calculates the clearance between the valves and the piston.
 
 Everything runs in your browser. The state and settings of the engine are never sent to a server. The browser remembers only your choice of language. It has been tested with Chrome on macOS.
 

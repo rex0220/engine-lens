@@ -1,38 +1,44 @@
 // @ts-check
-// CPU をまたぐ共有 URL の一覧を作る（docs/architecture.md 5.15・6.9・7.9・8.9・9.9、TST-04）。動かした CPU で計算する。
+// CPU をまたぐ共有 URL の一覧を作る（docs/architecture.md 5.15・6.9・7.9・8.9・9.9・10.9、TST-04）。動かした CPU で計算する。
 //
-// 使い方: node scripts/write-urls.mjs tests/urls/v1.4.0-arm64.txt
+// 使い方: node scripts/write-urls.mjs tests/urls/v1.5.0-arm64.txt
 // 公開した後は、前の一覧を書き直さず、次の版で足した実験の分を、別のファイルとして足す（SHR-01・TST-05）。
-// いまの中身は、v1.4.0 で足したベルトのずれの分。1 気筒の分（arm64.txt・x64.txt）はタグ v1.0.0 の、多気筒の分（v1.1.0-*.txt）はタグ v1.1.0 の、
-// 自然着火の分（v1.2.0-*.txt）はタグ v1.2.0 の、水素の分（v1.3.0-*.txt）はタグ v1.3.0 の、このファイルで作った。
+// いまの中身は、v1.5.0 で足したロータリーの分。1 気筒の分（arm64.txt・x64.txt）はタグ v1.0.0 の、多気筒の分（v1.1.0-*.txt）はタグ v1.1.0 の、
+// 自然着火の分（v1.2.0-*.txt）はタグ v1.2.0 の、水素の分（v1.3.0-*.txt）はタグ v1.3.0 の、ベルトのずれの分（v1.4.0-*.txt）はタグ v1.4.0 の、このファイルで作った。
 import { writeFileSync } from 'node:fs';
 import { createServer } from 'vite';
 
-/** 進める区間の数、操作する間隔、選ぶ間隔。間隔は、1 サイクル（48 区間）と割り切れない数にして、いろいろな角度を選ぶ */
-const [SECTIONS, CONTROL_EVERY, PICK_EVERY] = [700, 113, 67];
+/** 進める区間の数、操作する間隔、選ぶ間隔。間隔は、1 サイクル（ピストンは 48 区間、ロータリーは 72 区間）と割り切れない数にして、いろいろな角度を選ぶ */
+const [SECTIONS, CONTROL_EVERY, PICK_EVERY] = [700, 113, 131];
 /** 初めてでなくても選ぶできごと */
-const ALWAYS = ['reversed', 'stopped', 'collision'];
-const CONTROLS = [{ load: 12 }, { throttle: 0.6 }, { advance: 23 }, { load: 16 }, { spark: false }, { throttle: 1 }, { spark: true }];
-/** 弁がピストンに当たった後の操作。当たったままなので、時間は進まない（9.5） */
-const AFTER_COLLISION = [{ load: 3 }, { spark: false }];
+const ALWAYS = ['reversed', 'stopped'];
+const CONTROLS = [{ throttle: 0.6 }, { load: 4 }, { advance: 23 }, { throttle: 1 }, { spark: false }, { spark: true }];
 /** 見本のままと、組み替えたもの */
 const ENGINES = /** @type {const} */ ([
-  // 当たるもの。排気弁と、吸気弁
-  ['belt-1', {}],
-  ['belt-1', { slip: -5 }],
-  // 逆転した後に、当たる範囲の終わりの側から当たるもの
-  ['belt-1', { slip: 4, ratio: 14, inertia: 0.02, from: 'kick', rpm: 400, advance: 45, load: 0 }],
-  // ちょうど 0° で当たるもの
-  ['belt-1', { slip: -5, ratio: 9.58483698 }],
-  // 当たるか当たらないかの境目の近くで、浅く当たるもの
-  ...[[2, 23], [2, 22.968597737], [5, 9.2899299603], [7, 8.2222222215]].flatMap(([slip = 0, ratio]) => [['belt-1', { slip, ratio }], ['belt-1', { slip: -slip, ratio }]]),
-  // 当たらないもの
-  ...[0, 1, -1, 2, -3, 4].map((slip) => ['belt-1', { slip }]),
-  // 低い圧縮比で、いちばん大きくずらしたもの。絞ったままのもの。値を変えたもの
-  ['belt-1', { slip: 8, ratio: 8 }],
-  ['belt-1', { slip: -8, ratio: 8, from: 'kick', rpm: 900 }],
-  ['belt-1', { slip: 4, throttle: 0.124, load: 0, rpm: 900 }],
-  ['belt-1', { slip: -2, ratio: 11.3, inertia: 0.31, mass: 0.63, weight: 0.35, shaft: 0.45, rpm: 1234.5, load: 4.5, throttle: 0.42, advance: 11 }],
+  ['rotary-1', {}],
+  // ピストンの実験から替えたもの。質量とおもりは、書いてなければ、もとの実験の値のまま（10.7）
+  ['idle-1', { layout: 'rotary' }],
+  ['idle-1', { layout: 'rotary', mass: 0.84, weight: 1 }],
+  ['twin-1', { layout: 'rotary', mass: 0.84, weight: 0.5, ratio: 8 }],
+  ['four-1', { layout: 'rotary', mass: 1.7, weight: 0, throttle: 1, load: 9, inertia: 0.2 }],
+  ['six-1', { layout: 'rotary', ratio: 12.5, advance: 25, rpm: 2400, throttle: 0.5 }],
+  // ピストンに替えたもの。軸とキックは、1 気筒のときだけ
+  ['rotary-1', { layout: '1', mass: 0.25, weight: 0.5, shaft: 0.5, from: 'kick', rpm: 700, throttle: 1 }],
+  ...['2-360', '2-180', '4', '6'].map((layout) => ['rotary-1', { layout, mass: 0.25, weight: 0.5 }]),
+  // 圧縮比の両端と、おもり
+  ['rotary-1', { ratio: 4 }],
+  ['rotary-1', { ratio: 14 }],
+  ['rotary-1', { weight: 0, throttle: 1, load: 12, rpm: 3000, inertia: 0.2 }],
+  // 逆転するもの、止まるもの、吸気と排気が重なる所を長く通るもの
+  ['rotary-1', { inertia: 0.005 }],
+  ['rotary-1', { inertia: 0.01, advance: 60, throttle: 1, rpm: 700 }],
+  ['rotary-1', { rpm: 200, load: 3 }],
+  ['rotary-1', { inertia: 0.02, load: 20, throttle: 0 }],
+  // 点火が遅いものと、点火しないもの
+  ['rotary-1', { advance: -20, throttle: 0.4 }],
+  ['rotary-1', { spark: false, throttle: 0.3, inertia: 0.31 }],
+  // 桁の多い値
+  ['rotary-1', { ratio: 11.3, inertia: 0.0731, mass: 0.63, weight: 0.35, rpm: 1234.5, load: 1.45, throttle: 0.423, advance: 11.7 }],
 ]);
 
 const [, , file] = process.argv;
@@ -44,6 +50,7 @@ const [{ build, settingsOf }, { createPlayer }, { textOf }, { figuresFor, TABS, 
   ['share/experiment', 'ui/model/player', 'ui/model/opened', 'share/look'].map((name) => server.ssrLoadModule(`/src/${name}.ts`)),
 );
 
+const rooms = new Set();
 const lines = [`# ${process.arch}（Node.js ${process.version}、${process.platform}）`];
 for (const [sample, changes] of ENGINES) {
   const { settings, engine } = build(sample, { ...settingsOf(sample), ...changes });
@@ -64,16 +71,12 @@ for (const [sample, changes] of ENGINES) {
     else player.step();
     if (player.halt !== null) break;
     const { events } = player.record;
-    // 速さが 0 になった区間と、弁がピストンに当たった区間はすべて、ほかのできごとは初めてのものを、必ず選ぶ
-    const isNotable = events.some(({ kind }) => ALWAYS.includes(kind) || !met.has(kind));
+    // 速さが 0 になった区間はすべて、ほかのできごとは、そのエンジンで初めてのものと、部屋（気筒）ごとに初めてのものを、必ず選ぶ
+    const names = events.map(({ kind, cylinder }) => `${settings.layout} ${kind} ${cylinder}`);
+    const isNotable = events.some(({ kind }) => ALWAYS.includes(kind) || !met.has(kind)) || names.some((name) => !rooms.has(name));
     for (const { kind } of events) met.add(kind);
+    for (const name of names) rooms.add(name);
     if (isControl || isNotable || count % PICK_EVERY === 0) write();
-    if (!events.some(({ kind }) => kind === 'collision')) continue;
-    for (const control of AFTER_COLLISION) {
-      player.control(control);
-      write();
-    }
-    break;
   }
 }
 await server.close();

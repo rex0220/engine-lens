@@ -5,14 +5,15 @@ import { type State } from '../src/engine';
 import { isOpenAt } from '../src/engine/ignition';
 import { collisionOf } from '../src/explain';
 import { decodeShare } from '../src/share';
-import { PISTON_LAYOUTS } from '../src/share/layout';
+import { rangeFor, STANDARD } from '../src/share/experiment';
+import { LAYOUT_IDS, PISTON_LAYOUTS } from '../src/share/layout';
 import { TEXTS, tellStory } from '../src/text';
 import { openText, textOf } from '../src/ui/model/opened';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { BELT, CYCLE, HYDROGEN, IGNITED, isBalanced, move } from './helpers';
+import { BELT, CYCLE, HYDROGEN, IGNITED, isBalanced, move, ROTARY } from './helpers';
 
-// 別の CPU で作った共有 URL を開く（TST-04、SHR-01・SHR-04、docs/architecture.md 5.15・6.9・7.9・8.9・9.9）。
+// 別の CPU で作った共有 URL を開く（TST-04、SHR-01・SHR-04、docs/architecture.md 5.15・6.9・7.9・8.9・9.9・10.9）。
 // 一覧は scripts/write-urls.mjs が作る。公開した後は書き直さない。ここが通らなくなったら、公開した URL も開けなくなっている。
 
 /** 1 行: `#` の後ろの文字、直前の記録からの進み方、その区間のできごと。気筒の番号（1 から数える）は、v1.1.0 から書いてある */
@@ -40,7 +41,7 @@ function listOf(cpu: string, version = ''): List {
   return { cpu, head, lines: lines.map(lineOf) };
 }
 const USUAL_KINDS = ['bottom-dead-center', 'burn-end', 'exhaust-close', 'exhaust-open', 'intake-close', 'intake-open', 'reversed', 'spark', 'stopped', 'top-dead-center'];
-/** 1 気筒の状態の値は 15 個。気筒が 1 つ増えるごとに 6 個増える。自然着火を計算する実験では、ガソリンが 17 個、軽油が 18 個。水素は 18 個。ベルトのずれは 15 個のまま。
+/** 1 気筒の状態の値は 15 個。気筒が 1 つ増えるごとに 6 個増える。自然着火を計算する実験では、ガソリンが 17 個、軽油が 18 個。水素は 18 個。ベルトのずれは 15 個のまま。ロータリーは、2 気筒以上と同じ数え方で 27 個。
  * `apart` は、2 つの CPU の値の差（割合）の上限。水素は、火が何度も付くうちに、最後の桁の丸めの差が、残った燃料のような小さい量で 1.5e-8 まで広がる。
  * 開くときに許す差（1e-6）よりは小さい（docs/architecture.md 付録 F.11） */
 const LISTS = [
@@ -49,6 +50,7 @@ const LISTS = [
   { version: 'v1.2.0', arm64: listOf('arm64', 'v1.2.0-'), x64: listOf('x64', 'v1.2.0-'), least: 200, values: 8000, compared: 2500, controls: 40, apart: 1e-9, kinds: [...USUAL_KINDS, 'ignition', 'injection', 'knock'].sort() },
   { version: 'v1.3.0', arm64: listOf('arm64', 'v1.3.0-'), x64: listOf('x64', 'v1.3.0-'), least: 200, values: 8000, compared: 2500, controls: 25, apart: 1e-7, kinds: [...USUAL_KINDS, 'injection', 'intake-ignition'].sort() },
   { version: 'v1.4.0', arm64: listOf('arm64', 'v1.4.0-'), x64: listOf('x64', 'v1.4.0-'), least: 250, values: 8000, compared: 2300, controls: 60, apart: 1e-9, kinds: [...USUAL_KINDS, 'collision'].sort() },
+  { version: 'v1.5.0', arm64: listOf('arm64', 'v1.5.0-'), x64: listOf('x64', 'v1.5.0-'), least: 350, values: 20_000, compared: 7000, controls: 90, apart: 1e-9, kinds: USUAL_KINDS },
 ] as const;
 /** URL に書く順の値。そのときに無いものは -1 */
 const numbersOf = ({ cycle, angle, omega, time, cycleEnergy, chambers, controls }: State): readonly number[] => [
@@ -207,4 +209,31 @@ it('v1.4.0 の一覧に、2 つの弁、2 つの向き、浅く当たるもの�
   // 当たらないものも、ずれ無しから 8 コマまである
   const slips = new Set(arm64.lines.map(({ text }) => decodeShare(text)).flatMap((result) => (result.ok ? [result.shared.settings.slip] : [])));
   expect([...slips].sort((a, b) => a! - b!)).toEqual([-8, -7, -5, -3, -2, -1, 0, 1, 2, 4, 5, 7, 8]);
+});
+
+it('v1.5.0 の一覧に、ロータリーと、行き来した並び、3 つの部屋のできごと、4 つの図、逆転と停止、圧縮比の両端がある（TST-04、10.9）', () => {
+  const { arm64: { lines } } = LISTS[5];
+  const shared = lines.map(({ text }) => {
+    const result = decodeShare(text);
+    if (!result.ok) throw new Error(`${result.problem}: ${text}`);
+    return result.shared;
+  });
+  const rotors = shared.filter(({ engine }) => engine.rotor !== null);
+  expect([rotors.length > 200, shared.length - rotors.length > 100]).toEqual([true, true]);
+  // ロータリーは、`rotary-1` と、並びを替えられるほかの 4 つから。ピストンは、`rotary-1` から替えた 5 つの並び
+  expect(new Set(rotors.map(({ sample }) => sample))).toEqual(new Set([ROTARY, 'idle-1', 'twin-1', 'four-1', 'six-1']));
+  expect(new Set(shared.map(({ sample, settings }) => (sample === ROTARY ? settings.layout : null)))).toEqual(new Set([null, ...LAYOUT_IDS]));
+  expect(new Set(rotors.map(({ look }) => look.cylinder))).toEqual(new Set([0, 1, 2]));
+  expect(new Set(rotors.map(({ look }) => look.figure))).toEqual(new Set(['section', 'wave', 'row', 'pv']));
+  // どの部屋でも、すべてのできごとが起きる
+  const seen = new Set(lines.flatMap(({ events }, i) => (shared[i]!.engine.rotor === null ? [] : events.map(({ kind, cylinder }) => `${kind} ${cylinder}`))));
+  const kinds = USUAL_KINDS.filter((kind) => kind !== 'reversed' && kind !== 'stopped');
+  expect(seen).toEqual(new Set([...kinds.flatMap((kind) => [0, 1, 2].map((room) => `${kind} ${room}`)), 'reversed null', 'stopped null']));
+  // 角度は 720° より先まで。逆向きに回っているものと、燃えている部屋もある
+  const states = rotors.map(({ opening: { state } }) => state);
+  expect([states.some(({ angle }) => angle > 1000), states.some(({ omega }) => omega < 0), states.some(({ chambers }) => chambers.some(({ burn }) => burn !== null))]).toEqual([true, true, true]);
+  const { min, max } = rangeFor('ratio', 'rotary');
+  for (const ratio of [min, max]) expect(rotors.some(({ settings }) => settings.ratio === ratio)).toBe(true);
+  // 質量とおもりを書かずに替えたものは、もとの実験の値のまま（10.7）
+  expect(rotors.some(({ sample, settings: { mass, weight }, engine }) => sample === 'idle-1' && mass === STANDARD.mass && weight === STANDARD.weight && engine.rotor?.mass === mass)).toBe(true);
 });

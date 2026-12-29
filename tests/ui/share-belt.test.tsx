@@ -5,7 +5,7 @@ import { FIRST_LOOK } from '../../src/share/look';
 import { TEXTS } from '../../src/text';
 import { textOf } from '../../src/ui/model/opened';
 import { createPlayer } from '../../src/ui/model/player';
-import { BELT, SHARED_IDS } from '../helpers';
+import { BELT, SAMPLE_IDS } from '../helpers';
 import { built } from '../shared';
 import { button, choose, figure, history as records, meter, part, press, reason, region, select, settle, show, slide, slider } from './page';
 
@@ -219,13 +219,13 @@ describe('操作と URL の往復（STP-12、UI-08）', () => {
 
   it('短い URL は、どの実験でも、その初めを開く。`slip` のある、ほかの実験の URL は、画面をそのままにして知らせる（SHR-02・05）', () => {
     show();
-    for (const id of SHARED_IDS) {
+    for (const id of SAMPLE_IDS) {
       goTo(`v=1&e=${id}`);
       expect([sample(), records(), notice()]).toEqual([id, '0 / 0', null]);
     }
     for (const [id, item] of [['idle-1', 'slip:3'], ['knock-1', 'slip:0'], ['hydrogen-idle-1', 'slip:5'], [BELT, 'octane:95'], [BELT, 'slip:5'], [BELT, 'slip:0.5']] as const) {
       goTo(`v=1&e=${id}&set=${item}`);
-      expect([id, item, sample(), notice() !== null]).toEqual([id, item, SHARED_IDS.at(-1), true]);
+      expect([id, item, sample(), notice() !== null]).toEqual([id, item, SAMPLE_IDS.at(-1), true]);
     }
     select(/^実験/, BELT);
     expect(notice()).toBeNull();

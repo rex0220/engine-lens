@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SampleId } from '../../src/samples';
-import { LANGUAGES, type Language, TEXTS } from '../../src/text';
+import { LANGUAGES, type Language, ROTARY_TEXTS, TEXTS } from '../../src/text';
 import * as help from '../../src/text/help';
 import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, type HelpTab, README_URLS } from '../../src/text/help';
 import { HelpDialog } from '../../src/ui/panels/HelpDialog';
@@ -162,6 +162,15 @@ describe('`?` のボタンと中身（HLP-01・02・05）', () => {
     const [, zoom] = /×(\d+)/.exec(figure(new RegExp(`^${t.figures.names.section}`)).textContent)!;
     expect(HELP_TEXTS[language].screen[4]!.rows[0]!.join()).toContain(language === 'ja' ? `${zoom} 倍に拡大した図` : `enlarged ${zoom} times`);
     visit(0);
+    // ロータリーの実験。並びをピストンに替えたときだけ出る行も
+    choose('rotary-1', language);
+    visit(3);
+    press(ROTARY_TEXTS[language].figures.names.row);
+    look();
+    press(t.tabs.names.rebuild);
+    select(t.settings.names.layout, '2-360');
+    press(t.rebuild.apply);
+    visit(1);
     const names = new Set(JSON.stringify(HELP_TEXTS[language]).match(NAME)!.map((name) => name.slice(1, -1)));
     expect(names.size).toBeGreaterThan(50);
     expect([...names].filter((name) => !seen.has(name))).toEqual([]);
@@ -528,7 +537,7 @@ describe('手順（HLP-06 のうち、画面の文字で分かるところ）', 
 
   it.each(BOTH)('%s: ベルトのずれの 3 つの手順を、書いたとおりに押すと、書いたとおりになる', (language) => {
     const t = TEXTS[language];
-    const steps = HELP_TEXTS[language].start.steps.slice(17).map((texts) => texts.join());
+    const steps = HELP_TEXTS[language].start.steps.slice(17, 20).map((texts) => texts.join());
     expect(steps).toHaveLength(3);
     const compared = comparedIn(language);
     const cutaway = (): SVGSVGElement => figure(new RegExp(`^${t.figures.names.section}`));
@@ -599,6 +608,80 @@ describe('手順（HLP-06 のうち、画面の文字で分かるところ）', 
     expect(compared(t.settings.names.supply)).toEqual([t.settings.supplies.direct, t.settings.supplies.port]);
     const [straight, mixed] = compared(t.compare.charge.name);
     expect(milligrams(mixed!)).toBeLessThan(milligrams(straight!));
+  });
+
+  /** ロータリーと、直列 2 気筒（360°）の、「前と後」の割合 */
+  const share = (text: string): string => /[\d.]+%/.exec(text)![0];
+  /** 「組み替え」の値を選んで、始めからやり直す */
+  const rebuild = (language: Language, layout: string, changes: Readonly<Record<string, number>> = {}): void => {
+    const t = TEXTS[language];
+    press(t.tabs.names.rebuild);
+    select(t.settings.names.layout, layout);
+    const form = within(region(t.tabs.title));
+    for (const [name, value] of Object.entries(changes)) fireEvent.change(form.getByRole('textbox', { name: new RegExp(`^${name}`) }), { target: { value: String(value) } });
+    press(t.rebuild.apply);
+  };
+
+  it.each(BOTH)('%s: ロータリーの 3 つの手順を、書いたとおりに押すと、書いたとおりになる（UI-20・22、PHY-19）', { timeout: 60_000 }, (language) => {
+    const [t, r] = [TEXTS[language], ROTARY_TEXTS[language]];
+    const steps = HELP_TEXTS[language].start.steps.slice(20).map((texts) => texts.join());
+    expect(steps).toHaveLength(3);
+    const compared = comparedIn(language);
+    const cutaway = (): SVGSVGElement => figure(new RegExp(`^${t.figures.names.section}`));
+    show();
+    if (language === 'en') press('English');
+
+    choose('rotary-1', language);
+    press(t.figures.names.section);
+    // A 室が 4 つの行程を順に進み、ほかの 2 つの部屋は、いつも別の行程にある
+    const strokes: string[] = [];
+    for (let count = 0; count < 4; count += 1) {
+      go(t.controls.step);
+      const now = [1, 2, 3].map((n) => new RegExp(`${r.cylinder.name(n)}(?:: |は)(${Object.values(t.strokes).join('|')})`).exec(cutaway().getAttribute('aria-label')!)![1]!);
+      expect(new Set(now).size).toBe(3);
+      strokes.push(now[0]!);
+      go(t.controls.nextStroke);
+    }
+    expect(strokes).toEqual(Object.values(t.strokes));
+    for (const stroke of strokes) expect(steps[0]).toContain(`[${stroke}]`);
+
+    go(t.controls.skip(10));
+    rebuild(language, '2-360');
+    go(t.controls.skip(10));
+    const [rotary, twin] = compared(t.compare.heat.wall);
+    expect([rotary, twin].map((text) => steps[1]!.includes(share(text!)))).toEqual([true, true]);
+    const [mine, other] = compared(t.compare.swing);
+    expect(parseFloat(mine!)).toBeGreaterThan(parseFloat(other!));
+
+    rebuild(language, 'rotary', { [t.settings.names.weight]: 0 });
+    go(t.controls.skip(10));
+    press(t.tabs.names.vibration);
+    const table = within(region(t.tabs.title)).getByRole('table');
+    const rows = [...table.querySelectorAll('tbody tr')].map((row) => [...row.children].map(({ textContent }) => textContent));
+    expect(rows).toHaveLength(4);
+    // 一次は、上下も横も、おもり無しと同じだけ残る。二次は、もともと 0
+    for (const [index, [, bare, now]] of rows.entries()) expect([now, parseFloat(bare!) > 0]).toEqual([bare, index < 2]);
+    choose('rotary-1', language);
+    go(t.controls.skip(10));
+    for (const row of table.isConnected ? table.querySelectorAll('tbody tr') : region(t.tabs.title).querySelectorAll('tbody tr')) expect(parseFloat(row.children[2]!.textContent)).toBe(0);
+  });
+
+  it.each(BOTH)('%s: 圧縮比と、壁へ逃げる熱の手順を、書いたとおりに押すと、書いた割合が出る（3aB-05、UI-22）', { timeout: 60_000 }, (language) => {
+    const t = TEXTS[language];
+    const [, text] = HELP_TEXTS[language].words[5]!.rows[7]!;
+    const [low, high] = [...text.matchAll(/[\d.]+%/g)].map(([each]) => each);
+    const compared = comparedIn(language);
+    show();
+    if (language === 'en') press('English');
+    choose('rotary-1', language);
+    for (const [ratio, told] of [[4, low], [14, high]] as const) {
+      rebuild(language, 'rotary', { [t.settings.names.ratio]: ratio });
+      for (let count = 0; count < 3; count += 1) go(t.controls.skip(10));
+      rebuild(language, '2-360');
+      go(t.controls.skip(10));
+      expect(share(compared(t.compare.heat.wall)[0]!)).toBe(told);
+      expect(compared(t.settings.names.layout)).toEqual([t.settings.layouts.rotary, t.settings.layouts['2-360']]);
+    }
   });
 
   /** 選び直しても残る、速さと、図と、波形の縦軸（1F-02） */

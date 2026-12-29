@@ -22,8 +22,6 @@ export const BELT: SampleId = 'belt-1';
 export const ROTARY: SampleId = 'rotary-1';
 /** ピストンのエンジンの実験。v1.4.0 までに公開した 14 個で、値も見え方も変えない（SHR-05） */
 export const PISTONS: readonly SampleId[] = SAMPLE_IDS.filter((id) => id !== ROTARY);
-/** 共有 URL にでき、案内と README に載せた実験。ロータリーは、まだ入れない（設計書 10.10 の 4 で無くす） */
-export const SHARED_IDS = PISTONS;
 /** 自然着火も、熱い所での着火も、弁とピストンのすき間も計算しない実験。v1.1.0 までに公開したもので、値も見え方も変えない（SHR-05） */
 export const PLAIN: readonly SampleId[] = PISTONS.filter((id) => id !== BELT && !IGNITED.includes(id) && !HYDROGEN.includes(id));
 /** 見本の定義 JSON。ピストンの 2 気筒以上なら、分けた後のもの。呼ぶたびに新しい値なので、書き換えてよい。 */

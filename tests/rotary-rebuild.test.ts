@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Controls, Engine } from '../src/engine';
 import { MODELS, type SampleId, SAMPLES } from '../src/samples';
-import { decodeShare } from '../src/share';
 import { build, BUILD_RANGES, buildEngine, canDivide, changesFrom, differing, isSingleOnly, rangeFor, sampleEngine, SETTING_KEYS, type Settings, settingsOf, STANDARD, standardFor, WEIGHT_KEYS, weightsFor } from '../src/share/experiment';
 import { isSameShape, LAYOUT_IDS, PISTON_LAYOUTS, ROTARY as LAYOUT } from '../src/share/layout';
 import { figuresFor } from '../src/share/look';
 import { LANGUAGES, type Language, nameSetting, rangeOf, readNumber, TEXTS, textFor, writeSetting } from '../src/text';
 import { createPlayer, type Player } from '../src/ui/model/player';
-import { cylindersOf, engineOf, MULTI, PISTONS, rotary, ROTARY, sample, SAMPLE_IDS, SHARED_IDS, totalAngle } from './helpers';
+import { cylindersOf, engineOf, MULTI, PISTONS, rotary, ROTARY, sample, SAMPLE_IDS, totalAngle } from './helpers';
 
 // ロータリーの実験と、組み替え（docs/architecture.md 10.4・10.9、AD-57）。画面での書きかけは ui/rotary-rebuild.test.tsx、断面図の形は rotary-view.test.ts。
 
@@ -159,18 +158,6 @@ describe('ロータリーの文（GEN-05、10.6）', () => {
     expect([1, 2, 3].map((n) => [ja.cylinder.name(n), ja.cylinder.short(n), ja.meters.of.angle(n)])).toEqual([['A 室', 'A', 'A 室の角度'], ['B 室', 'B', 'B 室の角度'], ['C 室', 'C', 'C 室の角度']]);
     const en = textFor('en', sampleEngine(ROTARY));
     expect([en.cylinder.name(2), en.meters.of.pressure(3), en.figures.names.row]).toEqual(['Chamber B', 'Ch. C pressure', 'Strokes']);
-  });
-});
-
-describe('共有 URL は、設計書 10.10 の 4 まで、作らず、開かない（SHR-01）', () => {
-  it('`rotary-1` は知らない実験、`layout:rotary` は読めない値として断る', () => {
-    const problem = (text: string): string => {
-      const result = decodeShare(text);
-      return result.ok ? 'ok' : result.problem;
-    };
-    expect(problem('v=1&e=rotary-1')).toBe('unknown-sample');
-    for (const id of SHARED_IDS) expect([id, problem(`v=1&e=${id}&set=layout:rotary`)]).toEqual([id, 'unreadable']);
-    expect(problem('v=1&e=idle-1&set=layout:4')).toBe('ok');
   });
 });
 
