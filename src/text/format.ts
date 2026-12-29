@@ -36,6 +36,8 @@ export const pressure = (pascals: number): string => `${barePressure(pascals)} M
 export const finePressure = (pascals: number): string => `${fixed(UNITS.pressure.convert(pascals), 3)} MPa`;
 export const temperature = (kelvins: number): string => `${fixed(UNITS.temperature.convert(kelvins), 0)} ℃`;
 export const volume = (cubicMeters: number): string => `${fixed(UNITS.volume.convert(cubicMeters), 1)} cm³`;
+/** 排気量の、ふつうの書き方（DEF-17） */
+export const displacement = (cubicMeters: number): string => `${fixed(UNITS.volume.convert(cubicMeters), 0)} cc`;
 /** 弁の揚程と、すき間 */
 export const millimeters = (meters: number): string => `${fixed(meters * 1e3, 2)} mm`;
 /** ガスと燃料の質量 */

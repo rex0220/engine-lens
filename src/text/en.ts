@@ -20,18 +20,23 @@ const COSTS: Readonly<Record<Cost, string>> = {
 const GAINS: Readonly<Record<Gain, string>> = { expand: 'the expanding gas', atmosphere: 'atmospheric pressure' };
 /** 1 つの気筒の仕事。ちょうど 0 なら、`added` や `used` とは書かない（2aR-06） */
 const did = ({ type, amount }: Work): string => ({ gain: `added ${amount}`, cost: `used ${amount}`, none: `did ${amount} of work` })[type];
-const theOthers = ({ count }: Seat): string => (count === 2 ? 'the other cylinder' : 'the other cylinders');
 /** ずれの大きさ。向きは、後ろに書く */
 const teeth = (slip: number): string => `${Math.abs(slip)} ${Math.abs(slip) === 1 ? 'tooth' : 'teeth'}`;
-/** 書くトルクが全気筒の合計なら、そう書く */
-const theGas = (isTotal: boolean): string => (isTotal ? 'the gas in all the cylinders' : 'the gas');
+/** 作動室と、ガスに押される部品と、軸の呼び方。ロータリー（rotary-en.ts）では、部屋・ローター・出力軸（10.6） */
+export interface SeatNames {
+  readonly one: (n: number) => string;
+  readonly others: (seat: Seat) => string;
+  readonly all: string;
+  readonly moving: string;
+  readonly shaft: string;
+}
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
  * 行程の収支。速さが 0 になったときは、「Nothing is left」で終える。
  * 勢いは全体に 1 つなので、2 気筒以上では、この気筒とほかの気筒の仕事を分けて書く（6.6）
  */
-function account({ extent, isPrevious, start, end, before, after, gas, others, resistance, ...words }: AccountWords): string {
+function account(names: SeatNames, { extent, isPrevious, start, end, before, after, gas, others, resistance, ...words }: AccountWords): string {
   const name = `the ${isPrevious ? 'previous ' : ''}${strokeName(words)}`;
   const shared = ({ seat, work }: NonNullable<AccountWords['others']>): string => {
     const own = (): string => {
@@ -39,7 +44,7 @@ function account({ extent, isPrevious, start, end, before, after, gas, others, r
       const amount = `${gas.isNet ? 'a net ' : ''}${gas.amount}`;
       return gas.type === 'gain' ? `added ${amount} ${{ expand: 'as its gas expanded', atmosphere: 'as atmospheric pressure pushed it' }[gas.way]}` : `used ${amount} ${COSTS[gas.way]}`;
     };
-    return `cylinder ${seat.number} ${own()}, ${theOthers(seat)} ${did(work)}, and friction and load used ${resistance}.`;
+    return `${names.one(seat.number)} ${own()}, ${names.others(seat)} ${did(work)}, and friction and load used ${resistance}.`;
   };
   const alone = (): string => {
     if (gas.type === 'none') return `the gas ${did(gas)}`;
@@ -52,9 +57,38 @@ function account({ extent, isPrevious, start, end, before, after, gas, others, r
   return `${scope}, ${spent} The energy went from ${before} to ${after}.`;
 }
 
-/** 1 区間の、気筒ごとの仕事 */
-const works = ({ seat, degrees, own, others, resistance }: WorksWords): string =>
-  `Over these ${degrees}, cylinder ${seat.number} ${did(own)}, ${theOthers(seat)} ${did(others)}, and friction and load used ${resistance}.`;
+/** 呼び方の入る文 */
+export function seated(names: SeatNames) {
+  /** 書くトルクが全気筒の合計なら、そう書く */
+  const theGas = (isTotal: boolean): string => (isTotal ? `the gas in ${names.all}` : 'the gas');
+  const { moving } = names;
+  return {
+    held: (gas: string, limit: string, isTotal: boolean) => `The engine has stopped. ${capital(theGas(isTotal))} turns the ${names.shaft} with ${gas}, which does not exceed the ${limit} that friction and load can hold.`,
+    account: (words: AccountWords) => account(names, words),
+    doing: {
+      compress: (gas: string) => `The ${moving} compressed the ${gas}`,
+      'push-out': (gas: string) => `The ${moving} pushed the ${gas} out`,
+      'push-against': (gas: string) => `The ${moving} pushed against ${gas} above atmospheric pressure`,
+      stretch: (gas: string) => `The ${moving} stretched ${gas} below atmospheric pressure`,
+      'draw-in': (gas: string) => `The ${moving} drew ${gas} in`,
+      pull: (gas: string) => `The ${moving} pulled against ${gas} below atmospheric pressure`,
+      expand: (gas: string) => `The ${gas} expanded and pushed the ${moving}`,
+      atmosphere: () => `Atmospheric pressure pushed the ${moving}`,
+    },
+    torque: {
+      'far-above': (gas: string, resistance: string, isTotal: boolean) => `Now ${theGas(isTotal)} helps the rotation with ${gas}, far more than the ${resistance} of friction and load.`,
+      above: (gas: string, resistance: string, isTotal: boolean) => `Now ${theGas(isTotal)} helps the rotation with ${gas}, more than the ${resistance} of friction and load.`,
+      even: (gas: string, _: string, isTotal: boolean) => `Now ${theGas(isTotal)} helps the rotation with ${gas}, almost the same as friction and load.`,
+      below: (gas: string, resistance: string, isTotal: boolean) => `Now ${theGas(isTotal)} helps the rotation with ${gas}, less than the ${resistance} of friction and load.`,
+      against: (gas: string, resistance: string, isTotal: boolean) => `Now ${theGas(isTotal)} works against the rotation with ${gas}, together with the ${resistance} of friction and load.`,
+      none: (_: string, resistance: string, isTotal: boolean) => `Now the ${isTotal ? 'total ' : ''}gas torque is almost zero, and the ${resistance} of friction and load works against the rotation.`,
+      net: (net: string, isBackward: boolean) => `The net torque is ${net}${isBackward ? ' (negative is backward)' : ''}.`,
+    },
+    /** 1 区間の、気筒ごとの仕事 */
+    works: ({ seat, degrees, own, others, resistance }: WorksWords) => `Over these ${degrees}, ${names.one(seat.number)} ${did(own)}, ${names.others(seat)} ${did(others)}, and friction and load used ${resistance}.`,
+  };
+}
+const CYLINDERS = seated({ one: (n) => `cylinder ${n}`, others: ({ count }) => (count === 2 ? 'the other cylinder' : 'the other cylinders'), all: 'all the cylinders', moving: 'piston', shaft: 'crank' });
 
 const waited = (injected: string, delay: DelayWords): string => `It was injected at ${injected}${delay.angle === null ? '' : `, ${delay.angle} earlier`}, and took ${delay.time} to ignite.`;
 
@@ -180,8 +214,8 @@ export const en: Text = {
       'step-limit': 'The crank is now moving so slowly that the calculation would need too many steps, so it ends here.',
       'out-of-range': 'The speed or another value has left the range this calculation can handle, so it ends here.',
     },
-    held: (gas, limit, isTotal) => `The engine has stopped. ${capital(theGas(isTotal))} turns the crank with ${gas}, which does not exceed the ${limit} that friction and load can hold.`,
-    account,
+    held: CYLINDERS.held,
+    account: CYLINDERS.account,
     partial: 'To see the whole stroke, press “Reset” and run from the start. If a control was changed on the way, the motion will differ.',
     only: 'This covers only the last section.',
     first: 'The run started partway through this stroke.',
@@ -279,34 +313,17 @@ export const en: Text = {
       'exhaust-close': (angle) => `The exhaust valve closed at ${angle}.`,
     },
     pressure: {
-      doing: {
-        compress: (gas) => `The piston compressed the ${gas}`,
-        'push-out': (gas) => `The piston pushed the ${gas} out`,
-        'push-against': (gas) => `The piston pushed against ${gas} above atmospheric pressure`,
-        stretch: (gas) => `The piston stretched ${gas} below atmospheric pressure`,
-        'draw-in': (gas) => `The piston drew ${gas} in`,
-        pull: (gas) => `The piston pulled against ${gas} below atmospheric pressure`,
-        expand: (gas) => `The ${gas} expanded and pushed the piston`,
-        atmosphere: () => 'Atmospheric pressure pushed the piston',
-      },
+      doing: CYLINDERS.doing,
       gas: 'gas',
       burningGas: 'burning gas',
       up: (doing, from, to) => `${doing}, and the pressure rose from ${from} to ${to}.`,
       down: (doing, from, to) => `${doing}, and the pressure fell from ${from} to ${to}.`,
       same: (doing, at) => `${doing}, and the pressure stayed near ${at}.`,
     },
-    torque: {
-      'far-above': (gas, resistance, isTotal) => `Now ${theGas(isTotal)} helps the rotation with ${gas}, far more than the ${resistance} of friction and load.`,
-      above: (gas, resistance, isTotal) => `Now ${theGas(isTotal)} helps the rotation with ${gas}, more than the ${resistance} of friction and load.`,
-      even: (gas, _, isTotal) => `Now ${theGas(isTotal)} helps the rotation with ${gas}, almost the same as friction and load.`,
-      below: (gas, resistance, isTotal) => `Now ${theGas(isTotal)} helps the rotation with ${gas}, less than the ${resistance} of friction and load.`,
-      against: (gas, resistance, isTotal) => `Now ${theGas(isTotal)} works against the rotation with ${gas}, together with the ${resistance} of friction and load.`,
-      none: (_, resistance, isTotal) => `Now the ${isTotal ? 'total ' : ''}gas torque is almost zero, and the ${resistance} of friction and load works against the rotation.`,
-      net: (net, isBackward) => `The net torque is ${net}${isBackward ? ' (negative is backward)' : ''}.`,
-    },
+    torque: CYLINDERS.torque,
     energy: {
       alone: (angle, changed) => `Over these ${angle}, the energy of all the moving parts ${changed}.`,
-      works,
+      works: CYLINDERS.works,
       whole: (changed) => `The energy of all the moving parts ${changed}.`,
       gained: (amount, after) => `rose by ${amount}, to ${after}`,
       paid: (amount, after) => `fell by ${amount}, to ${after}`,
@@ -335,6 +352,10 @@ export const en: Text = {
     events: (list) => `Events: ${list.join(', ')}`,
     event: (angle, name) => `${name} at ${angle}`,
     otherSpark: (n) => `spark in cylinder ${n}`,
+    nextSpark: {
+      after: (room) => `The 3 chambers are 360° of shaft rotation apart. ${room} fires next, 360° after this spark, if the shaft keeps turning with the same spark settings.`,
+      beside: (spark, room) => `${spark} (next: ${room}, 360° later if it keeps turning)`,
+    },
     eventNames: {
       'top-dead-center': 'top dead center',
       'bottom-dead-center': 'bottom dead center',
@@ -495,6 +516,15 @@ export const en: Text = {
     fuelMass: 'Fuel mass',
     time: 'Time',
     timeNote: 'Time in the calculation since the start',
+    rotary: {
+      title: 'Rotary',
+      swept: 'Volume change of 1 chamber',
+      sweptNote: 'The difference between its largest and smallest volume. 1 cc is 1 cm³.',
+      drawn: 'Drawn in over 2 shaft turns',
+      drawnNote: 'Each turn draws in the volume of 1 chamber. In a four-stroke piston engine, the amount drawn in over 2 turns equals the displacement.',
+      displacement: 'Displacement, as usually stated',
+      displacementNote: 'Volume change of 1 chamber × number of rotors (1)',
+    },
     totalGasTorque: 'Gas torque (total)',
     of: {
       gasTorque: (n) => `Cyl. ${n} gas torque`,
@@ -540,6 +570,8 @@ export const en: Text = {
       ignition: 'This experiment does not calculate the clearance between the valves and the piston.',
       hydrogen: 'This experiment does not calculate hydrogen knock, ignition that comes too early after the intake valve closes, or the clearance between the valves and the piston.',
       belt: 'This experiment does not calculate knock.',
+      rotary:
+        'This experiment does not calculate leaks past the apex and side seals, the slow spread of the flame through the long chamber, a second spark plug, changes in heat transfer caused by the gas flow, the recess in the rotor, or knock.',
     },
   },
   rebuild: {
@@ -558,8 +590,9 @@ export const en: Text = {
       name: 'Speed reached zero',
       none: 'No',
       noneKept: 'Not in the records still kept',
-      at: (cycle, n, words, angle, isReversed, ignition) =>
-        `${cycle}, ${isReversed ? 'reversed' : 'stopped'} at ${angle} in the ${strokeName(words)}${n === null ? '' : ` of cylinder ${n}`}${ignition === null ? '' : ` (${ignition})`}`,
+      seats: { piston: 'cylinder 1', rotary: 'chamber A' },
+      at: (cycle, seat, words, angle, isReversed, ignition) =>
+        `${cycle}, ${isReversed ? 'reversed' : 'stopped'} at ${angle} in the ${strokeName(words)}${seat === null ? '' : ` of ${seat}`}${ignition === null ? '' : ` (${ignition})`}`,
       collided: (cycle, words, angle) => `${cycle}, reached zero at ${angle} in the ${strokeName(words)}, just as a valve hit the piston`,
       ignition: {
         off: 'spark switched off',
@@ -600,6 +633,12 @@ export const en: Text = {
       apart: (clearance, valves) => `No collision. Narrowest in the last 720°: ${clearance} (${valveNames(valves)})`,
     },
     speed: 'Average speed',
+    heat: {
+      work: 'Burned heat turned into work',
+      wall: 'Burned heat lost to the walls',
+      little: 'Almost no heat was burned',
+      note: 'Work here is what the gas does on the piston or the rotor, before it reaches friction and load. It includes the part that friction takes. The 2 shares do not add up to 100%. The rest is the energy carried in and out by the intake and exhaust, and the change in the energy left inside.',
+    },
     pressure: 'Highest pressure',
     shake: 'Strongest shaking force',
     swing: 'Speed fluctuation (range ÷ average)',

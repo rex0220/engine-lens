@@ -98,8 +98,8 @@ export type Topic =
   | { readonly kind: 'worst'; readonly account: StrokeAccount; readonly ago: number; readonly among: number }
   /** 軽油では、進角を、噴射の時期と書く */
   | { readonly kind: 'changed'; readonly changes: readonly Change[]; readonly isDiesel: boolean }
-  /** 点火した。`duration` は燃える時間（秒）。燃える燃料がほとんど無ければ null。`mayKnock` は、ノッキングすると、それより早く燃え切る */
-  | { readonly kind: 'spark'; readonly angle: number; readonly duration: number | null; readonly mayKnock: boolean }
+  /** 点火した。`duration` は燃える時間（秒）。燃える燃料がほとんど無ければ null。`mayKnock` は、ノッキングすると、それより早く燃え切る。`nextRoom` は `Remaining` と同じ */
+  | { readonly kind: 'spark'; readonly angle: number; readonly duration: number | null; readonly mayKnock: boolean; readonly nextRoom: number | null }
   /** 燃え終わった。`duration` は、`since`（点火か着火）からの時間（秒）。ノッキングか、火花より前の自然着火で燃え切ったら null。`returned` は、この区間がバックファイアなら、吸気側へ戻ったガス（kg） */
   | { readonly kind: 'burnt'; readonly angle: number; readonly duration: number | null; readonly since: 'spark' | 'ignition'; readonly returned: number | null }
   /** 炎がまだ届いていない混合気に、自然に火が付いた。`left` は、その割合。圧力は、その瞬間と、その後の、区間の終わりまでの最高。`isOver` は、区間の中で燃え終わったか */
@@ -145,7 +145,7 @@ export type Topic =
   /** 動く部品の全体が受け取った勢い。負なら払った。`works` は、2 気筒以上のときの内訳 */
   | { readonly kind: 'energy'; readonly degrees: number; readonly change: number; readonly after: number; readonly works: Works | null }
   | { readonly kind: 'standing'; readonly rpm: number; readonly energy: number }
-  /** 始まりに添える、2 番から後の気筒の始め方（DEF-11） */
+  /** 始まりに添える、2 番から後の気筒の始め方（DEF-11）。ロータリーでは、3 つの部屋のことも書く（10.6） */
   | { readonly kind: 'provisional' }
   /** ノッキングの実験の始まりに添える、本物のことと、計算していないこと（GEN-04） */
   | { readonly kind: 'knocking' }
@@ -173,6 +173,8 @@ export interface Remaining {
   readonly kind: EventKind | 'hydrogen-injection';
   readonly angle: number;
   readonly cylinder: number | null;
+  /** ロータリーの、ほかの部屋の点火のとき、その次に点火する部屋の番号（1 から数える）。正転のまま終わった区間だけ（10.6） */
+  readonly nextRoom: number | null;
 }
 export interface Story {
   /** 見ている気筒。1 気筒のエンジンなら null */

@@ -1,9 +1,9 @@
 import type { Stroke, ValveName } from '../engine';
-import { type Change, type Cost, type Delay, type Extent, type Gain, type Headline, isBackfire, type JustLit, LEAST_BACKFIRE, type Seat, type Story, type StrokeAccount, type Topic, type ValveGap } from '../explain';
+import { type Change, type Cost, type Delay, type Extent, type Gain, type Headline, isBackfire, type JustLit, LEAST_BACKFIRE, type Remaining, type Seat, type Story, type StrokeAccount, type Topic, type ValveGap } from '../explain';
 import * as f from './format';
 import type { Text } from './index';
 
-// 解説の話題と数値（src/explain/）を、文にする（docs/architecture.md 5.9・6.6）。言い回しは、言語ごとの辞書が持つ。
+// 解説の話題と数値（src/explain/）を、文にする（docs/architecture.md 5.9・6.6・10.6）。言い回しは、言語ごとの辞書が持つ。
 
 /** 行程の名前に要ること */
 export interface StrokeWords {
@@ -231,8 +231,10 @@ function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
     }
     case 'changed':
       return t.changed.all(topic.changes.map((change) => changeText(change, topic.isDiesel, text)));
-    case 'spark':
-      return t.spark(f.degrees(topic.angle), topic.duration === null ? null : f.milliseconds(topic.duration), topic.mayKnock);
+    case 'spark': {
+      const told = t.spark(f.degrees(topic.angle), topic.duration === null ? null : f.milliseconds(topic.duration), topic.mayKnock);
+      return topic.nextRoom === null ? told : `${told}${gap}${t.nextSpark.after(text.cylinder.name(topic.nextRoom))}`;
+    }
     case 'burnt': {
       const told = t.burnt(f.degrees(topic.angle), topic.duration === null ? null : f.milliseconds(topic.duration), topic.since === 'ignition');
       return topic.returned === null ? told : `${told}${gap}${t.hydrogen.returned(f.mass(topic.returned))}`;
@@ -307,10 +309,14 @@ function tellTopic(topic: Topic, seat: Seat | null, text: Text): string {
 
 /** 解説を、文にする。 */
 export function tellStory({ seat, headline, topics, events }: Story, text: Text): ToldStory {
-  const { story: t } = text;
+  const { story: t, cylinder: { name } } = text;
+  const tellEvent = ({ kind, angle, cylinder, nextRoom }: Remaining): string => {
+    if (cylinder === null) return t.event(f.degrees(angle), t.eventNames[kind]);
+    return nextRoom === null ? t.otherSpark(cylinder) : t.nextSpark.beside(t.otherSpark(cylinder), name(nextRoom));
+  };
   return {
     headline: tellHeadline(headline, seat, text),
     topics: topics.map((topic) => tellTopic(topic, seat, text)),
-    events: events.length === 0 ? null : t.events(events.map(({ kind, angle, cylinder }) => (cylinder === null ? t.event(f.degrees(angle), t.eventNames[kind]) : t.otherSpark(cylinder)))),
+    events: events.length === 0 ? null : t.events(events.map(tellEvent)),
   };
 }

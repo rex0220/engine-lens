@@ -34,14 +34,20 @@ const LESS = '未満';
 const joined = (amount: string, rest: string, particle = ''): string => (amount.endsWith(LESS) ? `${amount}${particle}${rest}` : `${amount} ${rest}`);
 /** 1 つの気筒の仕事。ちょうど 0 なら、「渡した」「使った」とは書かない（2aR-06） */
 const did = ({ type, amount }: Work): string => (type === 'none' ? joined(amount, 'で') : joined(amount, { gain: '渡し', cost: '使い' }[type], 'を'));
-/** 書くトルクが全気筒の合計なら、そう書く */
-const allGas = (isTotal: boolean, particle: string): string => (isTotal ? `全気筒のガス${particle}、合わせて` : `ガス${particle}`);
+/** 作動室と軸の呼び方。ロータリー（rotary-ja.ts）では、部屋と出力軸（10.6） */
+export interface SeatNames {
+  /** 1 つ。`n` は 1 から数えた番号 */
+  readonly one: (n: number) => string;
+  readonly others: string;
+  readonly all: string;
+  readonly shaft: string;
+}
 
 /** 数字で始まる語だけ、両側に空白を置く */
 const spaced = (word: string): string => (/^[-\d]/.test(word) ? ` ${word} ` : word);
 
 /** 行程の収支。速さが 0 になったときは、「無くなりました」で終える */
-function account({ extent, isPrevious, start, end, before, after, gas, others, resistance, ...words }: AccountWords): string {
+function account(names: SeatNames, { extent, isPrevious, start, end, before, after, gas, others, resistance, ...words }: AccountWords): string {
   const name = `${isPrevious ? '1 つ前の' : ''}${strokeName(words)}`;
   const since = extent === 'part' ? `${start} で` : `${name}の初めに`;
   const scope = { whole: `${name}では、`, 'so-far': `${name}の初めからここまでに、`, part: `${start} から ${end} までに、` }[extent];
@@ -51,7 +57,7 @@ function account({ extent, isPrevious, start, end, before, after, gas, others, r
   if (others !== null) {
     // 勢いは全体に 1 つなので、この気筒とほかの気筒に分ける（6.6）
     const why = gas.type === 'none' ? '' : gas.type === 'gain' ? { expand: 'ガスが膨らんで押して', atmosphere: '大気圧に押されて' }[gas.way] : COSTS[gas.way];
-    const works = `${others.seat.number} 番は${why}${net}${did(gas)}、ほかの気筒は ${did(others.work)}、`;
+    const works = `${names.one(others.seat.number)}は${why}${net}${did(gas)}、${names.others}は ${did(others.work)}、`;
     if (before === null) return `${isPrevious ? `${name}では、` : ''}速さ 0 から、${works}${used('使い')}、${isNow}`;
     if (after === null) return `${since}、勢いは ${joined(before, 'ありました')}。${works}${used('使って')}、無くなりました。`;
     return `${scope}${works}${used('使い')}、勢いは ${joined(before, 'から')} ${joined(after, 'になりました')}。`;
@@ -66,8 +72,27 @@ function account({ extent, isPrevious, start, end, before, after, gas, others, r
   return `${since} ${joined(before, 'あった')}勢いは、${taken('を足しても')}${used('使われて')}、無くなりました。`;
 }
 
-/** 1 区間の、気筒ごとの仕事 */
-const works = ({ seat, degrees, own, others, resistance }: WorksWords): string => `この ${degrees} で、${seat.number} 番は ${did(own)}、ほかの気筒は ${did(others)}、摩擦と負荷に ${joined(resistance, '使いました', 'を')}。`;
+/** 呼び方の入る文 */
+export function seated(names: SeatNames) {
+  /** 書くトルクが全気筒の合計なら、そう書く */
+  const allGas = (isTotal: boolean, particle: string): string => (isTotal ? `${names.all}のガス${particle}、合わせて` : `ガス${particle}`);
+  return {
+    held: (gas: string, limit: string, isTotal: boolean) => `止まっています。${allGas(isTotal, 'が')}${names.shaft}を回すトルクは ${gas} で、摩擦と負荷で支えられる ${limit} を越えません。`,
+    account: (words: AccountWords) => account(names, words),
+    torque: {
+      'far-above': (gas: string, resistance: string, isTotal: boolean) => `いま、${allGas(isTotal, 'は')}回る向きに ${gas} で押し、摩擦と負荷の ${resistance} を大きく上回ります。`,
+      above: (gas: string, resistance: string, isTotal: boolean) => `いま、${allGas(isTotal, 'は')}回る向きに ${gas} で押し、摩擦と負荷の ${resistance} を上回ります。`,
+      even: (gas: string, _: string, isTotal: boolean) => `いま、${allGas(isTotal, 'が')}回る向きに押す ${gas} は、摩擦と負荷に、ほぼ釣り合っています。`,
+      below: (gas: string, resistance: string, isTotal: boolean) => `いま、${allGas(isTotal, 'は')}回る向きに ${gas} で押していますが、摩擦と負荷の ${resistance} に足りません。`,
+      against: (gas: string, resistance: string, isTotal: boolean) => `いま、${allGas(isTotal, 'は')}回る向きと逆に ${gas} で押し、摩擦と負荷の ${resistance} とともに、回転を妨げています。`,
+      none: (_: string, resistance: string, isTotal: boolean) => `いま、${isTotal ? `${names.all}のガスのトルクは、合わせて` : 'ガスのトルクは'}ほぼ 0 で、摩擦と負荷の ${resistance} が、回転を妨げています。`,
+      net: (net: string, isBackward: boolean) => `正味トルクは ${net}${isBackward ? '（負が逆向き）' : ' '}です。`,
+    },
+    /** 1 区間の、気筒ごとの仕事 */
+    works: ({ seat, degrees, own, others, resistance }: WorksWords) => `この ${degrees} で、${names.one(seat.number)}は ${did(own)}、${names.others}は ${did(others)}、摩擦と負荷に ${joined(resistance, '使いました', 'を')}。`,
+  };
+}
+const CYLINDERS = seated({ one: (n) => `${n} 番`, others: 'ほかの気筒', all: '全気筒', shaft: 'クランク' });
 
 /** 噴いてから、火が付くまで */
 const waited = (injected: string, delay: DelayWords): string => `${delay.angle === null ? `噴いたのは ${injected} で` : `噴いた ${injected} から ${delay.angle} 先で`}、${delay.time} かかりました。`;
@@ -204,8 +229,8 @@ export const ja = {
       'step-limit': '動きがごくゆっくりになり、決めた回数では計算しきれないので、ここで止めました。',
       'out-of-range': '回転数か状態の値が、この計算で扱える範囲を超えたので、ここで止めました。',
     } satisfies Record<FailureReason, string>,
-    held: (gas: string, limit: string, isTotal: boolean) => `止まっています。${allGas(isTotal, 'が')}クランクを回すトルクは ${gas} で、摩擦と負荷で支えられる ${limit} を越えません。`,
-    account,
+    held: CYLINDERS.held,
+    account: CYLINDERS.account,
     partial: '行程の全体は、「Reset」で始めから動かすと見られます。途中で操作していれば、同じ動きにはなりません。',
     only: 'これは、直前の区間だけの収支です。',
     first: '動かし始めたところが、この行程の途中でした。',
@@ -335,19 +360,11 @@ export const ja = {
       down: (doing: string, from: string, to: string) => `${doing}、圧力は ${from} から ${to} に下がりました。`,
       same: (doing: string, at: string) => `${doing}、圧力はほぼ ${at} のままでした。`,
     },
-    torque: {
-      'far-above': (gas: string, resistance: string, isTotal: boolean) => `いま、${allGas(isTotal, 'は')}回る向きに ${gas} で押し、摩擦と負荷の ${resistance} を大きく上回ります。`,
-      above: (gas: string, resistance: string, isTotal: boolean) => `いま、${allGas(isTotal, 'は')}回る向きに ${gas} で押し、摩擦と負荷の ${resistance} を上回ります。`,
-      even: (gas: string, _: string, isTotal: boolean) => `いま、${allGas(isTotal, 'が')}回る向きに押す ${gas} は、摩擦と負荷に、ほぼ釣り合っています。`,
-      below: (gas: string, resistance: string, isTotal: boolean) => `いま、${allGas(isTotal, 'は')}回る向きに ${gas} で押していますが、摩擦と負荷の ${resistance} に足りません。`,
-      against: (gas: string, resistance: string, isTotal: boolean) => `いま、${allGas(isTotal, 'は')}回る向きと逆に ${gas} で押し、摩擦と負荷の ${resistance} とともに、回転を妨げています。`,
-      none: (_: string, resistance: string, isTotal: boolean) => `いま、${isTotal ? '全気筒のガスのトルクは、合わせて' : 'ガスのトルクは'}ほぼ 0 で、摩擦と負荷の ${resistance} が、回転を妨げています。`,
-      net: (net: string, isBackward: boolean) => `正味トルクは ${net}${isBackward ? '（負が逆向き）' : ' '}です。`,
-    },
+    torque: CYLINDERS.torque,
     energy: {
       alone: (angle: string, changed: string) => `この ${angle} で、動く部品の全体の勢いは${changed}。`,
       /** 2 気筒以上のとき。`works` の後に、`whole` が続く */
-      works,
+      works: CYLINDERS.works,
       whole: (changed: string) => `動く部品の全体の勢いは${changed}。`,
       gained: (amount: string, after: string) => ` ${joined(amount, '増え', 'だけ')}、${joined(after, 'になりました')}`,
       paid: (amount: string, after: string) => ` ${joined(amount, '減り', 'だけ')}、${joined(after, 'になりました')}`,
@@ -378,6 +395,11 @@ export const ja = {
     event: (angle: string, name: string) => `${angle} ${name}`,
     /** ほかの気筒の点火。角度は、気筒によって違うので書かない */
     otherSpark: (n: number) => `${n} 番が点火`,
+    /** ロータリーで、次に点火する部屋（10.6）。`after` は点火の話題に、`beside` は、ほかの部屋の点火に続ける。操作で変わるので、言い切らない */
+    nextSpark: {
+      after: (room: string) => `3 つの部屋は、出力軸の 360° ずつずれています。このまま回り、点火の設定を変えなければ、この点火から出力軸が 360° 回ると、次は ${room}で点火します。`,
+      beside: (spark: string, room: string) => `${spark}（このまま回ると、次は 360° 後に ${room}）`,
+    },
     eventNames: {
       'top-dead-center': '上死点',
       'bottom-dead-center': '下死点',
@@ -574,6 +596,16 @@ export const ja = {
     fuelMass: '燃料の質量',
     time: '時間',
     timeNote: '始めてからの、計算の中の時間',
+    /** ロータリーの組（10.5）。1 室の大きさを、ピストンと比べられるように書く（DEF-17） */
+    rotary: {
+      title: 'ロータリー',
+      swept: '部屋 1 つの容積の増減',
+      sweptNote: 'いちばん大きいときと、いちばん小さいときの差。1 cc は 1 cm³',
+      drawn: '出力軸の 2 回転に吸う量',
+      drawnNote: '1 回転に、部屋 1 つぶんを吸います。4 ストロークのピストンのエンジンでは、2 回転に吸う量が、排気量と同じになります。',
+      displacement: 'ふつうの書き方の排気量',
+      displacementNote: '部屋 1 つの容積の増減 × ローターの数（1 つ）',
+    },
     /** 2 気筒以上のときの名前。合計のトルクと、選んだ気筒の値 */
     totalGasTorque: 'ガスのトルク（合計）',
     of: {
@@ -626,6 +658,7 @@ export const ja = {
       ignition: 'この実験では、弁とピストンのすき間を計算していません。',
       hydrogen: 'この実験では、水素のノッキング、吸気弁が閉じた後の早すぎる着火、弁とピストンのすき間を、計算していません。',
       belt: 'この実験では、ノッキングを計算していません。',
+      rotary: 'この実験では、頂点と横のシールからの漏れ、横に長い部屋で炎の届くのが遅れること、2 本目のプラグ、ガスの流れで熱の伝わりやすさが変わること、ローターのくぼみ、ノッキングを、計算していません。',
     },
   },
   rebuild: {
@@ -644,9 +677,11 @@ export const ja = {
       name: '速さが 0 になったか',
       none: 'なっていない',
       noneKept: '残っている記録では、なっていない',
-      /** `n` は、2 気筒以上のときの、行程と角度を読んだ気筒の番号。1 気筒なら null */
-      at: (cycle: string, n: number | null, words: StrokeWords, angle: string, isReversed: boolean, ignition: string | null) =>
-        `${cycle}${n === null ? 'の' : `、${n} 番の`}${strokeName(words)}の ${angle} で${isReversed ? '逆転' : '停止'}${ignition === null ? '' : `（${ignition}）`}`,
+      /** 行程と角度を読んだ気筒か部屋（いつも 1 つ目）。前と後で形が違うことがあるので、両方の名前を持つ */
+      seats: { piston: '1 番', rotary: 'A 室' },
+      /** `seat` は、1 気筒なら null */
+      at: (cycle: string, seat: string | null, words: StrokeWords, angle: string, isReversed: boolean, ignition: string | null) =>
+        `${cycle}${seat === null ? 'の' : `、${seat}の`}${strokeName(words)}の ${angle} で${isReversed ? '逆転' : '停止'}${ignition === null ? '' : `（${ignition}）`}`,
       /** 弁がピストンに当たるのと同時に、速さが 0 になった。その後は計算していないので、逆転とも停止とも書かない（9.5） */
       collided: (cycle: string, words: StrokeWords, angle: string) => `${cycle}の${strokeName(words)}の ${angle} で、弁が当たるのと同時に 0 になった`,
       ignition: {
@@ -696,6 +731,13 @@ export const ja = {
       apart: (clearance: string, valves: readonly ValveName[]) => `当たっていない。直近の 720° で、いちばん狭くて ${clearance}（${valveNames(valves)}）`,
     },
     speed: '平均の回転数',
+    /** 並びを替えたときの、直近の 1 サイクルに燃えた熱の行き先（UI-22、10.5）。\u200b は、折り返してよいところ */
+    heat: {
+      work: '燃えた熱のうち、\u200b仕事になった割合',
+      wall: '燃えた熱のうち、\u200b壁へ逃げた割合',
+      little: '燃えた熱が、ほとんどありません',
+      note: '仕事は、ガスがピストンかローターにした仕事で、摩擦や負荷に渡る前のもの。摩擦で消えるぶんも含みます。2 つを足しても 100% になりません。残りは、吸気と排気によるエネルギーの出入りと、中に残るエネルギーの増減です。',
+    },
     pressure: '最高圧力',
     shake: '台を揺らす力の最大',
     swing: '回転の揺れ（速さの差 ÷ 平均）',

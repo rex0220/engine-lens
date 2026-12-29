@@ -324,8 +324,11 @@ export function toldEvents({ headline, topics }: Story): readonly string[] {
   }, ending);
 }
 
+/** ロータリーの解説・計測・図・できごとの一覧に、残っていてはいけない言葉（GEN-04・05、3aB-09）。実験と並びの名前と、比べる相手の名前は除いて調べる */
+export const PISTON_WORDS = { ja: /気筒|シリンダー|ピストン|クランク|弁|上死点|下死点|往復する部品/, en: /cylinder|piston|crank|valve|dead cent|reciprocating/i } as const;
+
 /** 英語では、数でなく言葉で書くところ */
-const SPELLED = /速さ 0 から|速さが 0|ほぼ 0 で|1 つ[前目]/g;
+const SPELLED = /速さ 0 から|速さが 0|ほぼ 0 で|1 つ[前目]|1 行程は|3 分の 1/g;
 /** 文の中の数。2 つの言語の文が、同じ数を書いているかを比べる */
 export const numbersIn = (words: string): readonly string[] => [...(words.replace(SPELLED, '').match(/\d[\d,.]*\d|\d/g) ?? [])].sort();
 

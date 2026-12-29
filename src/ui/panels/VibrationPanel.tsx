@@ -53,7 +53,7 @@ function Orders({ title, plain, balanced, pick, write, text: { vibration: t } }:
   );
 }
 
-/** 台を揺らす力（UI-09、5.10）と、2 気筒以上のときの偶力（PHY-10、6.6）。 */
+/** 台を揺らす力（UI-09、5.10）と、2 気筒以上のときの偶力（PHY-10、6.6）。1 つのローターには、偶力が無い（PHY-19）。 */
 export function VibrationPanel({ player: { engine, shown }, recent, text }: Pick<PlayerHandle, 'player' | 'recent'> & { readonly text: Text }) {
   const t = text.vibration;
   const { near, far } = recent.at(shown.position);
@@ -71,7 +71,7 @@ export function VibrationPanel({ player: { engine, shown }, recent, text }: Pick
         <>
           <Orders title={t.orders} plain={plain} balanced={balanced} pick={(shaking) => shaking} write={force} text={text} />
           <p className="text-muted">{t.basis(degrees(average.degrees), speed(rpm))}</p>
-          {engine.chambers.length === 1 ? null : (
+          {engine.chambers.length === 1 || engine.rotor !== null ? null : (
             <>
               <Orders title={t.couples} plain={plain} balanced={balanced} pick={({ couple }) => couple} write={strength} text={text} />
               <p className="text-muted">{t.coupleNote}</p>

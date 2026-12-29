@@ -11,7 +11,7 @@ import { createPlayer } from '../../src/ui/model/player';
 import { createRecent } from '../../src/ui/model/recent';
 import { ComparePanel } from '../../src/ui/panels/ComparePanel';
 import { ValuesPanel } from '../../src/ui/panels/ValuesPanel';
-import { barely, BELT, belted, engineOf, HYDROGEN, IGNITED, overlapped, SAMPLE_IDS } from '../helpers';
+import { barely, BELT, belted, engineOf, HYDROGEN, IGNITED, overlapped, ROTARY, SAMPLE_IDS } from '../helpers';
 import { button, choose, figure, history, meter, pass, press, reason, region, settle, show, slide } from './page';
 
 // ベルトのずれの実験の、値の欄・解説・前と後・「直前へ」と、ほかの実験の「計算していません」（docs/architecture.md 9.5・9.6、UI-19・STP-15・SHR-05・GEN-05）。
@@ -54,9 +54,9 @@ const LIFTS = [ja.valves.lifts.intake, ja.valves.lifts.exhaust] as const;
 const NARROWEST = ja.values.valves.narrowest;
 
 describe('計算していないことの 1 行（9.5 の表、SHR-05・GEN-05）', () => {
-  const omissionFor = (id: (typeof SAMPLE_IDS)[number]): keyof typeof ja.values.omitted => (id === BELT ? 'belt' : HYDROGEN.includes(id) ? 'hydrogen' : IGNITED.includes(id) ? 'ignition' : 'gasoline');
+  const omissionFor = (id: (typeof SAMPLE_IDS)[number]): keyof typeof ja.values.omitted => (id === ROTARY ? 'rotary' : id === BELT ? 'belt' : HYDROGEN.includes(id) ? 'hydrogen' : IGNITED.includes(id) ? 'ignition' : 'gasoline');
 
-  it('14 の実験のすべてで、2 つの言語とも、値の欄の終わりに 1 行だけある。その実験で計算しているものは書かない', () => {
+  it('すべての実験で、2 つの言語とも、値の欄の終わりに 1 行だけある。その実験で計算しているものは書かない', () => {
     show();
     for (const id of SAMPLE_IDS) {
       choose(id);
@@ -76,6 +76,7 @@ describe('計算していないことの 1 行（9.5 の表、SHR-05・GEN-05）
       ignition: 'この実験では、弁とピストンのすき間を計算していません。',
       hydrogen: 'この実験では、水素のノッキング、吸気弁が閉じた後の早すぎる着火、弁とピストンのすき間を、計算していません。',
       belt: 'この実験では、ノッキングを計算していません。',
+      rotary: 'この実験では、頂点と横のシールからの漏れ、横に長い部屋で炎の届くのが遅れること、2 本目のプラグ、ガスの流れで熱の伝わりやすさが変わること、ローターのくぼみ、ノッキングを、計算していません。',
     });
     const has = (language: Language, key: keyof typeof ja.values.omitted) => (word: RegExp): boolean => word.test(TEXTS[language].values.omitted[key]);
     for (const [language, clearance, knock, early] of [['ja', /弁とピストンのすき間/, /ノッキング/, /早すぎる着火/], ['en', /clearance between the valves and the piston/, /knock/, /too early/]] as const) {

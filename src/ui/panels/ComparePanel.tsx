@@ -1,9 +1,9 @@
 import { LEAST_BACKFIRE } from '../../explain';
+import { isSameShape, ROTARY } from '../../share/layout';
 import { clearanceText, cycleName, delayWords, nameSetting, type Text, writeSetting } from '../../text';
 import { degrees, fineDegrees, finePressure, fixed, force, grams, mass, percent, pressure, progress, speed, strength } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
-import { isSameShape } from '../../share/layout';
 import { differencesBetween, type Outcome } from '../model/compare';
 
 /** 速さが 0 になったところ。 */
@@ -11,8 +11,9 @@ function zeroText({ zero, isCut, settings: { layout } }: Outcome, text: Text): s
   const t = text.compare.zero;
   if (zero === null) return isCut ? t.noneKept : t.none;
   if (zero.kind === 'collided') return t.collided(cycleName(zero.cycle, text), zero, fineDegrees(zero.angle));
-  // 行程と角度は、いつも 1 番の気筒のもの（2aB-03）
-  return t.at(cycleName(zero.cycle, text), layout === '1' ? null : 1, zero, degrees(zero.angle), zero.kind === 'reversed', zero.ignition === null ? null : t.ignition[zero.ignition]);
+  // 行程と角度は、いつも 1 番の気筒か A 室のもの（2aB-03）。`text` は、いまのエンジンの組なので、名前は並びから選ぶ
+  const seat = layout === '1' ? null : t.seats[layout === ROTARY ? 'rotary' : 'piston'];
+  return t.at(cycleName(zero.cycle, text), seat, zero, degrees(zero.angle), zero.kind === 'reversed', zero.ignition === null ? null : t.ignition[zero.ignition]);
 }
 
 /** 弁とピストン（9.5）。 */
@@ -62,13 +63,21 @@ function backfireText({ backfire }: Outcome, { compare: { backfire: t, unknown }
   }
 }
 
-/** 組み替えの前と後（UI-08・UI-15、5.11・6.6）。 */
+/** 燃えた熱の行き先（10.5）。 */
+function heatText({ heat }: Outcome, key: 'work' | 'wall', { compare: { heat: t, unknown } }: Text): string {
+  if (heat.kind === 'shares') return percent(heat[key], 1);
+  return heat.kind === 'little' ? t.little : unknown;
+}
+
+/** 組み替えの前と後（UI-08・UI-15・UI-22、5.11・6.6・10.5）。 */
 export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 'before'> & Pick<PlayerHandle, 'comparer'> & { readonly text: Text }) {
   const { compare: t, settings: s } = text;
   if (before === null) return <p className="text-xs text-muted">{t.none}</p>;
   const after = comparer.outcome;
   const both = [before, after] as const;
   const known = (value: number | null, write: (value: number) => string): string => (value === null ? t.unknown : write(value));
+  /** 並びが違うときだけ、熱の行き先を比べる（UI-22） */
+  const hasHeat = before.settings.layout !== after.settings.layout;
   const rowOf = (name: string, write: (outcome: Outcome) => string): readonly [string, ...string[]] => [name, ...both.map(write)];
 
   const rows = [
@@ -87,11 +96,12 @@ export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 
     rowOf(t.zero.name, (outcome) => zeroText(outcome, text)),
     ...(both.some(({ contact }) => contact !== null) ? [rowOf(text.valves.title, (outcome) => contactText(outcome, text))] : []),
     rowOf(t.speed, ({ average }) => known(average.rpm, speed)),
+    ...(hasHeat ? (['work', 'wall'] as const).map((key) => rowOf(t.heat[key], (outcome) => heatText(outcome, key, text))) : []),
     rowOf(t.pressure, ({ highestPressure }) => known(highestPressure, pressure)),
     rowOf(t.swing, ({ swing }) => known(swing, (share) => percent(share, 1))),
     rowOf(t.shake, ({ strongestShake }) => known(strongestShake, force)),
-    // 1 気筒には、偶力が無い
-    ...(both.some(({ settings: { layout } }) => layout !== '1') ? (['first', 'second'] as const).map((order) => rowOf(t.couples[order], ({ couples }) => known(couples?.[order] ?? null, strength))) : []),
+    // 1 気筒とロータリーには、偶力が無い
+    ...(both.some(({ settings: { layout } }) => layout !== '1' && layout !== ROTARY) ? (['first', 'second'] as const).map((order) => rowOf(t.couples[order], ({ couples }) => known(couples?.[order] ?? null, strength))) : []),
     rowOf(t.when.name, ({ average, cycle }) => (average.degrees === 0 ? t.when.start : t.when.text(cycleName(cycle, text), degrees(average.degrees)))),
   ];
   return (
@@ -115,6 +125,7 @@ export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 
           ))}
         </tbody>
       </table>
+      {hasHeat ? <p className="mt-0.5 text-muted">{t.heat.note}</p> : null}
       {both.every(({ knock }) => knock === null) ? null : <p className="mt-0.5 text-muted">{`${text.story.knocking.real}${text.gap}${text.story.knocking.omitted}`}</p>}
       {before.cycle === after.cycle ? null : <p className="mt-0.5 text-changed">{t.cyclesDiffer}</p>}
     </div>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EventKind } from '../src/engine';
 import type { Delay, Extent, Seat, Story, StrokeAccount, Topic, Way } from '../src/explain';
 import { sampleEngine } from '../src/share/experiment';
-import { isLanguage, LANGUAGES, type Language, languageFor, tellStory, TEXTS } from '../src/text';
+import { isLanguage, LANGUAGES, type Language, languageFor, ROTARY_TEXTS, tellStory, TEXTS } from '../src/text';
 import { createPlayer } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
@@ -11,8 +11,8 @@ import { numbersIn, SAMPLE_IDS } from './helpers';
 const BOTH = Object.keys(LANGUAGES) as Language[];
 /** 書いてはいけない言葉（UI-07）と、計算の誤りが文に出たもの */
 const WRONG = /モデル|\bmodels?\b|NaN|undefined|null|Infinity|∞|\[object/i;
-const linesOf = (story: Story, language: Language): readonly string[] => {
-  const { headline, topics, events } = tellStory(story, TEXTS[language]);
+const linesOf = (story: Story, language: Language, texts = TEXTS): readonly string[] => {
+  const { headline, topics, events } = tellStory(story, texts[language]);
   return [headline, ...topics, ...(events === null ? [] : [events])];
 };
 
@@ -23,13 +23,16 @@ function* walk(value: unknown, path: string, words: (path: string, value: (...ar
   else for (const [key, each] of Object.entries(value as object)) yield* walk(each, `${path}.${key}`, words);
 }
 
+/** ピストンと、ロータリーの文の組 */
+const SETS = [['ピストン', TEXTS], ['ロータリー', ROTARY_TEXTS]] as const;
+
 describe('2 つの言語（UI-04・UI-07）', () => {
-  it('どちらの辞書にも、同じ項目がある。空の文と、使わない言葉が無い', () => {
-    const paths = BOTH.map((language) => [...walk(TEXTS[language], '', () => ['f'])].map(([path]) => path).sort());
+  it.each(SETS)('%s: どちらの辞書にも、同じ項目がある。空の文と、使わない言葉が無い', (_, texts) => {
+    const paths = BOTH.map((language) => [...walk(texts[language], '', () => ['f'])].map(([path]) => path).sort());
     expect(paths[1]).toEqual(paths[0]);
     expect(paths[0]!.length).toBeGreaterThan(150);
     for (const language of BOTH) {
-      for (const [path, text] of walk(TEXTS[language], '', () => [])) {
+      for (const [path, text] of walk(texts[language], '', () => [])) {
         expect(text, path).not.toMatch(WRONG);
         if (path !== '.gap') expect(text.trim(), path).not.toBe('');
       }
@@ -38,7 +41,7 @@ describe('2 つの言語（UI-04・UI-07）', () => {
 
   it('英語の文に、日本語の文字が残っていない', () => {
     // 関数の中の文も見るため、書いたままを調べる
-    for (const [path, text] of walk(TEXTS.en, '', (_, each) => [each.toString()])) expect(text, path).not.toMatch(/[ぁ-んァ-ヶ一-龠、。（）「」]/);
+    for (const [, { en }] of SETS) for (const [path, text] of walk(en, '', (_, each) => [each.toString()])) expect(text, path).not.toMatch(/[ぁ-んァ-ヶ一-龠、。（）「」]/);
   });
 
   it('ブラウザーの言語が日本語なら日本語、ほかは英語で始める', () => {
@@ -93,9 +96,9 @@ const TOPICS: readonly Topic[] = [
   ...[355.3, null].map((angle): Topic => ({ kind: 'ignition', phase: 'lit', angle, highest: 9.35e6, lately: null })),
   ...[true, false].map((isBeforeSpark): Topic => ({ kind: 'ignition', phase: 'lit', angle: 355.2, highest: 9.35e6, lately: { kind: 'early', isBeforeSpark } })),
   ...DELAYS.slice(0, 2).flatMap((delay) => [true, false].map((hasFuel): Topic => ({ kind: 'ignition', phase: 'lit', angle: 355.2, highest: 9.35e6, lately: { kind: 'lit', injected: 350, delay, hasFuel } }))),
-  { kind: 'spark', angle: 350, duration: 0.0065, mayKnock: false },
-  { kind: 'spark', angle: 350, duration: 0.0065, mayKnock: true },
-  { kind: 'spark', angle: 350, duration: null, mayKnock: false },
+  { kind: 'spark', angle: 350, duration: 0.0065, mayKnock: false, nextRoom: null },
+  { kind: 'spark', angle: 350, duration: 0.0065, mayKnock: true, nextRoom: null },
+  { kind: 'spark', angle: 350, duration: null, mayKnock: false, nextRoom: null },
   { kind: 'burnt', angle: 387.3, duration: 0.0065, since: 'spark', returned: null },
   { kind: 'burnt', angle: 387.3, duration: 0.0065, since: 'ignition', returned: null },
   { kind: 'burnt', angle: 387.3, duration: null, since: 'spark', returned: null },
@@ -156,17 +159,23 @@ const HEADLINES: readonly Story['headline'][] = [
 ];
 
 describe('解説の文（UI-04・UI-07、GEN-04）', () => {
-  const events = [...EVENTS.map((kind) => ({ kind, angle: 20, cylinder: null })), { kind: 'spark' as const, angle: 350, cylinder: 4 }];
-  /** 1 気筒と、2 気筒の 2 番と、6 気筒の 3 番 */
-  const SEATS: readonly (Seat | null)[] = [null, { number: 2, count: 2 }, { number: 3, count: 6 }];
-  const storiesOf = (seat: Seat | null): readonly Story[] => [
-    ...topicsOf(seat).map((topic): Story => ({ seat, headline: HEADLINES[0]!, topics: [topic], events })),
+  const events = [...EVENTS.map((kind) => ({ kind, angle: 20, cylinder: null, nextRoom: null })), { kind: 'spark' as const, angle: 350, cylinder: 4, nextRoom: null }];
+  /** 1 気筒と、2 気筒の 2 番と、6 気筒の 3 番と、ロータリーの B 室 */
+  const SEATS: readonly (readonly [name: string, seat: Seat | null, texts: typeof TEXTS])[] = [
+    ['1 気筒', null, TEXTS], ['2 気筒の 2 番', { number: 2, count: 2 }, TEXTS], ['6 気筒の 3 番', { number: 3, count: 6 }, TEXTS], ['ロータリーの B 室', { number: 2, count: 3 }, ROTARY_TEXTS],
+  ];
+  /** 点火の予告（10.6）。ロータリーだけ */
+  const forecasts = [1, 2, 3].flatMap((nextRoom) => [0.0065, null].map((duration): Topic => ({ kind: 'spark', angle: 530, duration, mayKnock: false, nextRoom })));
+  const topicsFor = (seat: Seat | null, texts: typeof TEXTS): readonly Topic[] => [...topicsOf(seat), ...(texts === ROTARY_TEXTS ? forecasts : [])];
+  const storiesOf = (seat: Seat | null, texts: typeof TEXTS): readonly Story[] => [
+    ...topicsFor(seat, texts).map((topic): Story => ({ seat, headline: HEADLINES[0]!, topics: [topic], events })),
+    ...(texts === ROTARY_TEXTS ? [1, 2, 3].map((nextRoom): Story => ({ seat, headline: HEADLINES[0]!, topics: [], events: [{ kind: 'spark', angle: 530, cylinder: 3, nextRoom }] })) : []),
     ...HEADLINES.map((headline): Story => ({ seat, headline, topics: [], events: [] })),
   ];
 
-  it.each(SEATS)('すべての話題と見出しが、2 つの言語で文になり、同じ数を書く（%o）', (seat) => {
-    for (const story of storiesOf(seat)) {
-      const [ja, en] = BOTH.map((language) => linesOf(story, language)) as [readonly string[], readonly string[]];
+  it.each(SEATS)('すべての話題と見出しが、2 つの言語で文になり、同じ数を書く（%s）', (_, seat, texts) => {
+    for (const story of storiesOf(seat, texts)) {
+      const [ja, en] = BOTH.map((language) => linesOf(story, language, texts)) as [readonly string[], readonly string[]];
       expect(en).toHaveLength(ja.length);
       ja.forEach((line, i) => {
         for (const each of [line, en[i]!]) {
@@ -178,13 +187,13 @@ describe('解説の文（UI-04・UI-07、GEN-04）', () => {
     }
   });
 
-  it.each(SEATS)('話題と見出しごとに、違う文になる（%o）', (seat) => {
+  it.each(SEATS)('話題と見出しごとに、違う文になる（%s）', (_, seat, texts) => {
     for (const language of BOTH) {
-      const texts = [
-        ...topicsOf(seat).map((topic) => linesOf({ seat, headline: HEADLINES[0]!, topics: [topic], events: [] }, language)[1]!),
-        ...HEADLINES.map((headline) => linesOf({ seat, headline, topics: [], events: [] }, language)[0]!),
+      const lines = [
+        ...topicsFor(seat, texts).map((topic) => linesOf({ seat, headline: HEADLINES[0]!, topics: [topic], events: [] }, language, texts)[1]!),
+        ...HEADLINES.map((headline) => linesOf({ seat, headline, topics: [], events: [] }, language, texts)[0]!),
       ];
-      expect(texts.filter((text, i) => texts.indexOf(text) !== i)).toEqual([]);
+      expect(lines.filter((text, i) => lines.indexOf(text) !== i)).toEqual([]);
     }
   });
 
@@ -206,7 +215,7 @@ describe('解説の文（UI-04・UI-07、GEN-04）', () => {
       ['始めた所より 1 サイクル前の吸気行程', '1 cycle before the start, intake'],
       ['始めた所より 10 サイクル前の吸気行程', '10 cycles before the start, intake'],
     ]);
-    const events = linesOf({ seat: null, headline: HEADLINES[0]!, topics: [], events: [{ kind: 'spark', angle: 350, cylinder: null }, { kind: 'top-dead-center', angle: 360, cylinder: null }] }, 'en').at(-1);
+    const events = linesOf({ seat: null, headline: HEADLINES[0]!, topics: [], events: [{ kind: 'spark', angle: 350, cylinder: null, nextRoom: null }, { kind: 'top-dead-center', angle: 360, cylinder: null, nextRoom: null }] }, 'en').at(-1);
     expect(events).toBe('Events: spark at 350°, top dead center at 360°');
   });
 
@@ -274,7 +283,7 @@ describe('解説の文（UI-04・UI-07、GEN-04）', () => {
   });
 
   it('日本語では、「未満」の後に空白を置かない（5.9）', () => {
-    const lines = SEATS.flatMap((seat) => storiesOf(seat).flatMap((story) => linesOf(story, 'ja')));
+    const lines = SEATS.flatMap(([, seat, texts]) => storiesOf(seat, texts).flatMap((story) => linesOf(story, 'ja', texts)));
     expect(lines.filter((line) => line.includes('未満')).length).toBeGreaterThan(30);
     expect(lines.filter((line) => /未満 |  /.test(line))).toEqual([]);
     const tell = (topic: Topic, seat: Seat | null = null): string => linesOf({ seat, headline: HEADLINES[0]!, topics: [topic], events: [] }, 'ja')[1]!;

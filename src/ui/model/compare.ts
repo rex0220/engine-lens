@@ -4,7 +4,7 @@ import { CONTROL_KEYS, differing, type SettingKey, type Settings } from '../../s
 import type { Player } from './player';
 import { type Average, averageOf, createRecent, type Section } from './recent';
 
-// 組み替えの前と後（docs/architecture.md 5.11・6.6・9.5）。どちらも、履歴のいちばん新しい記録の値とする。
+// 組み替えの前と後（docs/architecture.md 5.11・6.6・9.5・10.5）。どちらも、履歴のいちばん新しい記録の値とする。
 
 /**
  * 行程と角度を読む気筒。見ている気筒を替えても、気筒の数の違う「前」と比べても同じになるように、いつも 1 番とする（2aB-03）。
@@ -38,6 +38,9 @@ export type Contact =
   | ({ readonly kind: 'apart' } & Pick<ValveNews['narrowest'], 'valves' | 'clearance'>)
   | { readonly kind: 'unknown' };
 
+/** 直近の 1 サイクルに燃えた熱の、行き先（UI-22、10.5）。割合は、燃えた熱に対するもので、足しても 1 にならない。little は、燃えた熱がほとんど無い。unknown は、記録が 1 サイクルに届かない */
+export type Heat = { readonly kind: 'shares'; readonly work: number; readonly wall: number } | { readonly kind: 'little' | 'unknown' };
+
 /** 動かした結果。 */
 export interface Outcome {
   /** 組み立てた値 */
@@ -61,6 +64,8 @@ export interface Outcome {
   readonly strongestShake: number | null;
   /** 同じ範囲の、回転の揺れ（割合）。まだ求められなければ null */
   readonly swing: number | null;
+  /** 同じ範囲に燃えた熱の、行き先 */
+  readonly heat: Heat;
   /** 平均の回転数で一定に回るときの、偶力の大きさ（N·m）。まだ求められなければ null */
   readonly couples: { readonly first: number; readonly second: number } | null;
   /** 同じ範囲の、いちばん新しいノッキングと、着火の遅れ（7.5）。計算しない実験なら null */
@@ -107,6 +112,16 @@ function couplesOf({ engine }: Player, rpm: number | null): Outcome['couples'] {
   const { first, second } = shakeOrders(engine, rpm).balanced;
   const sizeOf = ({ couple }: Shake): number => Math.hypot(couple.vertical, couple.horizontal);
   return { first: sizeOf(first), second: sizeOf(second) };
+}
+
+/** 1 サイクルに燃えた熱がこれより少なければ、割合を出さない（J）。点火しなくても、絞りを閉じた後に、ごくわずかに燃え残ることがある（3aB-01） */
+const LEAST_HEAT = 1;
+/** 燃えた熱の行き先。全気筒の合計から求める。仕事は、摩擦と負荷に渡る前のもの。切り詰めないので、負にも、1 より大きくもなる */
+export function heatOf(sections: readonly Section[], isWhole: boolean): Heat {
+  if (!isWhole) return { kind: 'unknown' };
+  const sumOf = (key: 'burnHeat' | 'gasWork' | 'wallHeat'): number => sections.reduce((sum, { balance: { chambers } }) => sum + chambers.reduce((own, each) => own + each[key], 0), 0);
+  const burned = sumOf('burnHeat');
+  return burned < LEAST_HEAT ? { kind: 'little' } : { kind: 'shares', work: sumOf('gasWork') / burned, wall: sumOf('wallHeat') / burned };
 }
 
 /** 自然着火の結果。ノッキングはガソリン、着火の遅れは軽油だけ */
@@ -167,6 +182,7 @@ export function createComparer(player: Player, settings: Settings): Comparer {
         highestPressure: most(near.map(({ highestOfAll }) => highestOfAll)),
         strongestShake: most(near.map(({ strongestShake }) => strongestShake)),
         swing: swingOf(near, period),
+        heat: heatOf(near, isWhole),
         couples: couplesOf(player, average.rpm),
         ...ignitionsIn(player, state, near, isWhole),
         ...hydrogenIn(player, near, isWhole),

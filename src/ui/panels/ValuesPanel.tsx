@@ -1,7 +1,7 @@
 import { type ChamberState, type Engine, inspect, isDiesel, isHydrogen } from '../../engine';
 import { accountsOf, canAutoignite, chargeIn, eventOf, knockingIn, narrowerOf, returnedIn } from '../../explain';
 import { clearanceText, returnedText, type Text } from '../../text';
-import { degrees, fineDegrees, fixed, ignitionDelay, mass, millimeters, percent, progress, signed, temperature, time, torque, volume } from '../../text/format';
+import { degrees, displacement, fineDegrees, fixed, ignitionDelay, mass, millimeters, percent, progress, signed, temperature, time, torque, volume } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import { averageOf, lastCycleOf, type Section } from '../model/recent';
@@ -109,7 +109,8 @@ function Readings({ player: { engine, shown: { state } }, cylinder, text: { valu
     ...(isMulti ? [[t.of.gasTorque(cylinder + 1), torque(turning.cylinderGas)] as const] : []),
     [t.resistance, torque(turning.resistance)],
     [t.net, torque(turning.net)],
-    [t.reciprocating, torque(turning.reciprocating), t.reciprocatingNote],
+    // 回るだけのローターには、無い（10.5）
+    ...(engine.rotor === null ? [[t.reciprocating, torque(turning.reciprocating), t.reciprocatingNote] as const] : []),
     [nameOf('volume'), volume(room)],
     [nameOf('gasMass'), mass(gas)],
     [nameOf('fuelMass'), mass(fuel)],
@@ -198,8 +199,30 @@ function Valves({ text, ...seen }: Seen) {
   );
 }
 
-/** その実験で、計算していないこと（SHR-05、9.5） */
+/** ロータリーの組（DEF-17、10.5）。値は、形から求める。 */
+function Rotary({ player: { engine }, text: { values: { rotary: t } } }: Pick<Seen, 'player' | 'text'>) {
+  const { rotor, period, chambers } = engine;
+  if (rotor === null) return null;
+  // 容積は、0° でいちばん小さく、1 行程の終わりでいちばん大きい
+  const [least, most] = [0, period / 4].map((angle) => chambers[0].shapeAt(angle).volume) as [number, number];
+  const swept = most - least;
+  const rows: readonly Row[] = [
+    [t.swept, displacement(swept), t.sweptNote],
+    // どの部屋も、1 サイクルに 1 回吸う
+    [t.drawn, displacement((swept * chambers.length * 720) / period), t.drawnNote],
+    [t.displacement, displacement(swept), t.displacementNote],
+  ];
+  return (
+    <section aria-label={t.title} className="mt-1">
+      <h3 className="font-semibold text-muted">{t.title}</h3>
+      <Rows rows={rows} />
+    </section>
+  );
+}
+
+/** その実験で、計算していないこと（SHR-05、9.5・10.5） */
 const omissionOf = (engine: Engine): keyof Text['values']['omitted'] => {
+  if (engine.rotor !== null) return 'rotary';
   if (engine.valveTrain !== null) return 'belt';
   if (isHydrogen(engine)) return 'hydrogen';
   return canAutoignite(engine) ? 'ignition' : 'gasoline';
@@ -215,7 +238,7 @@ interface ValuesPanelProps {
   readonly text: Text;
 }
 
-/** 値の欄（5.10・6.6）。 */
+/** 値の欄（5.10・6.6・10.5）。 */
 export function ValuesPanel({ handle, experiment, tab, cylinder, onTab, text }: ValuesPanelProps) {
   const { title, names } = text.tabs;
   const { engine } = handle.player;
@@ -229,6 +252,7 @@ export function ValuesPanel({ handle, experiment, tab, cylinder, onTab, text }: 
         {canAutoignite(engine) ? <Ignition {...handle} cylinder={cylinder} text={text} /> : null}
         {isHydrogen(engine) ? <Hydrogen {...handle} cylinder={cylinder} text={text} /> : null}
         <Valves {...handle} cylinder={cylinder} text={text} />
+        <Rotary {...handle} text={text} />
         <Readings {...handle} cylinder={cylinder} text={text} />
         <p className="mt-1 text-muted">{text.values.omitted[omissionOf(engine)]}</p>
       </div>
