@@ -6,7 +6,7 @@ import { build, sampleEngine, type Settings, settingsOf } from '../src/share/exp
 import { tellStory, TEXTS } from '../src/text';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent, type Recent } from '../src/ui/model/recent';
-import { move, toldEvents, withState } from './helpers';
+import { CYCLE, move, toldEvents, withState } from './helpers';
 
 // 2 気筒以上の解説（docs/architecture.md 6.6）。`cylinder` は 0 から数え、文の「3 番」は 1 から数える。
 
@@ -52,10 +52,10 @@ describe('見出しと、始まり（UI-11、DEF-11）', () => {
     expect([state.cycle, state.angle]).toEqual([1, 180]);
     const before = player.recordAt(59).state;
     for (const cylinder of all(engine)) {
-      const [start, end] = [before, state].map(({ angle }) => cylinderAngle(angle, engine.chambers[cylinder]!.delay)) as [number, number];
+      const [start, end] = [before, state].map(({ angle }) => cylinderAngle(angle, engine.chambers[cylinder]!.delay, CYCLE)) as [number, number];
       const { seat, headline } = storyOf(player, cylinder);
       expect(seat).toEqual({ number: cylinder + 1, count: 6 });
-      expect(headline).toMatchObject({ kind: 'section', cycle: 1, stroke: strokeAt(start), start, end: end === 0 ? 720 : end });
+      expect(headline).toMatchObject({ kind: 'section', cycle: 1, stroke: strokeAt(start, CYCLE), start, end: end === 0 ? 720 : end });
     }
     expect(words(player, 2)).toMatch(/^2 サイクル目、3 番の気筒の排気行程（645° → 660°）\n/);
     expect(words(player, 2, 'en')).toMatch(/^Cycle 2, cylinder 3, exhaust \(645° → 660°\)\n/);
@@ -262,14 +262,14 @@ describe('逆転と停止（GEN-04、2aB-01）', () => {
     const { from, next } = sectionsOf(player, 0).at(-1)!;
     const told = all(engine).map((cylinder) => {
       const story = storyOf(player, cylinder);
-      const start = cylinderAngle(from.angle, engine.chambers[cylinder]!.delay);
+      const start = cylinderAngle(from.angle, engine.chambers[cylinder]!.delay, CYCLE);
       expect(story.headline).toMatchObject({ kind: 'section', ending: 'reversed', isBackward: false, start });
       const { account } = find(story, 'account')!;
       expect([account.after, account.others === null]).toEqual([0, false]);
       expect(account.before + account.gas + account.others! - account.resistance).toBeCloseTo(0, 5);
       const ignition = find(story, 'ignition');
       // 点火のことは、正転の圧縮の気筒だけに書く
-      expect(ignition !== undefined).toBe(strokeAt(start) === 'compression');
+      expect(ignition !== undefined).toBe(strokeAt(start, CYCLE) === 'compression');
       if (ignition?.phase === 'after') expect(ignition.highest).toBe(Math.max(...sectionsOf(player, cylinder).slice(-account.count).map(({ highestPressure }) => highestPressure)));
       expect(words(player, cylinder)).toMatch(new RegExp(`勢いは [\\d.]+ J ありました。${cylinder + 1} 番は.*使って、無くなりました。`));
       expect(words(player, cylinder, 'en')).toContain(`ylinder ${cylinder + 1} `);
@@ -316,8 +316,8 @@ describe('`Run` の間の解説（UI-04・UI-11）', () => {
     const player = started('six-1', 60);
     for (const cylinder of all(player.engine)) {
       const { headline, topics, events, seat } = runOf(player, cylinder);
-      const at = cylinderAngle(player.record.state.angle, player.engine.chambers[cylinder]!.delay);
-      expect(headline).toEqual({ kind: 'stroke', cycle: 1, stroke: strokeAt(at), isBackward: false });
+      const at = cylinderAngle(player.record.state.angle, player.engine.chambers[cylinder]!.delay, CYCLE);
+      expect(headline).toEqual({ kind: 'stroke', cycle: 1, stroke: strokeAt(at, CYCLE), isBackward: false });
       expect(topics.map(({ kind }) => kind)).toEqual(['account', 'latest']);
       expect([seat?.number, events]).toEqual([cylinder + 1, []]);
       // 直近の点火を、記録から別に探す

@@ -13,8 +13,10 @@ const withBalancer = (counterweight: number, shaft: number, change: (json: Json)
 
 /** 部品の位置を、時間で 2 回数値微分して求めた、台を揺らす力。エンジンの式は使わない。 */
 function numericShake(engine: Engine, state: State): { vertical: number; horizontal: number } {
-  const { balancer, cylinders: [cylinder] } = engine.definition;
+  const { definition } = engine;
+  const cylinder = 'cylinders' in definition ? definition.cylinders[0] : undefined;
   if (cylinder === undefined) throw new Error('気筒が無い');
+  const { balancer } = definition;
   const radius = cylinder.stroke / 2000;
   const rod = cylinder.rod / 1000;
   /** 質量 × 位置の合計。上と、ピンが動き出す側が正 */

@@ -129,7 +129,7 @@ export type Backfire =
   | { readonly kind: 'returned'; readonly count: number; readonly highest: number; readonly mass: number }
   | { readonly kind: 'lit'; readonly count: number; readonly hasReturned: boolean }
   | { readonly kind: 'none' | 'unknown' };
-/** `isWhole` は、区間が 720° ぶん揃っているか */
+/** `isWhole` は、区間が 1 サイクルぶん揃っているか */
 export function backfireIn(sections: readonly Read[], isWhole: boolean, cylinder: number): Backfire {
   const countIn = ({ events }: Read): number => events.filter((event) => event.kind === 'intake-ignition' && event.cylinder === cylinder).length;
   const count = sections.reduce((sum, section) => sum + countIn(section), 0);

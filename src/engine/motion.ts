@@ -12,7 +12,7 @@ import { RADIANS_PER_DEGREE } from './units';
  */
 export type Moment = Float64Array;
 
-/** クランクの角度（度）。1 サイクルの中の角度で、終わりは 720 のこともある */
+/** クランクの角度（度）。1 サイクルの中の角度で、終わりは、1 サイクルの長さ（`engine.period`）のこともある */
 export const ANGLE = 0;
 export const OMEGA = 1;
 /** 摩擦と負荷に使った仕事。仕事と熱は、区間の初めからの合計（J）で、収支（PHY-07）に使う */
@@ -58,7 +58,7 @@ export type RateOf = (moment: Moment, after: number, out: Moment) => void;
  * 足し算は 1 番の気筒から順に、慣性ははずみ車から、トルクは 0 から始める。1 気筒なら v1.0.0 と同じ順になる（AD-25）。
  */
 export function rateOf(engine: Engine, controls: Controls, direction: Direction, burning: readonly (Burning | null)[], gathering: readonly (Gathering | null)[] = []): RateOf {
-  const { inertia, friction, frictionPerSpeed, gas, fuel, ignitionDelay, chambers } = engine;
+  const { period, inertia, friction, frictionPerSpeed, gas, fuel, ignitionDelay, chambers } = engine;
   const throttle = areDiesel(controls) ? 1 : controls.throttle;
   const isMixed = fuel.composition !== null;
   return (moment, after, out) => {
@@ -70,18 +70,18 @@ export function rateOf(engine: Engine, controls: Controls, direction: Direction,
     for (let i = 0; i < chambers.length; i += 1) {
       const chamber = chambers[i] as Chamber;
       const at = placeOf(i, 0);
-      const local = cylinderAngle(angle, chamber.delay);
+      const local = cylinderAngle(angle, chamber.delay, period);
       const shape = chamber.shapeAt(local);
       const burn = burning[i] ?? null;
       const energy = valueAt(moment, at + ENERGY);
       const content = { mass: valueAt(moment, at + MASS), energy, fuel: valueAt(moment, at + FUEL), hydrogen: isMixed ? { burned: valueAt(moment, at + BURNED) } : null };
-      const intake = valveAreaAt(chamber.intake, local);
+      const intake = valveAreaAt(chamber.intake, local, period);
       const rates = gasRates(gas, fuel, content, {
         volume: shape.volume,
         volumeRate: shape.volumeSlope * omega,
         wallArea: shape.wallArea,
         intakeArea: chamber.throttleArea === null ? intake : inSeries(intake, chamber.throttleArea * throttle),
-        exhaustArea: valveAreaAt(chamber.exhaust, local),
+        exhaustArea: valveAreaAt(chamber.exhaust, local, period),
         burn: burn === null ? null : { age: burn.age + after, duration: burn.duration },
       });
       const pressure = pressureOf(gas, energy, shape.volume);

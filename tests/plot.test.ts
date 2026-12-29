@@ -5,7 +5,7 @@ import { createPlayer } from '../src/ui/model/player';
 import { areaOf, lineOf, partOf, strandsOf, ticksOf } from '../src/ui/model/plot';
 import { createRecent, type Sample, sampleOf, type Section } from '../src/ui/model/recent';
 import { stateAt } from '../src/ui/model/reel';
-import { randomNumbers } from './helpers';
+import { CYCLE, randomNumbers } from './helpers';
 
 describe('目盛り（UI-05、5.8）', () => {
   it('1・2・5 刻みで、最小と最大を含み、いちばん細かいものを選ぶ', () => {
@@ -62,7 +62,7 @@ describe('線（UI-05）', () => {
   it('途中までの区間は、その瞬間の点で終わる。区間そのものは変えない', () => {
     const section: Section = near[5]!;
     const { points, elapsed } = trace(engine, section.from)!;
-    const state = stateAt(points, elapsed * 0.4);
+    const state = stateAt(points, elapsed * 0.4, CYCLE);
     const now = sampleOf(engine, section.cycle, state, elapsed * 0.4);
     const { samples } = partOf(section, elapsed * 0.4, now);
     expect(samples.at(-1)).toBe(now);

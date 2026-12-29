@@ -10,6 +10,7 @@ import { createComparer } from '../../src/ui/model/compare';
 import { createPlayer, type Player } from '../../src/ui/model/player';
 import { averageOf, createRecent } from '../../src/ui/model/recent';
 import { button, choose, history, meter, pass, press, region, select, settle, show, slide } from './page';
+import { CYCLE } from '../helpers';
 
 // 多気筒の、解説と値の欄（UI-11・UI-15・GEN-04・PHY-10、docs/architecture.md 6.6・6.9）。
 
@@ -176,7 +177,7 @@ describe('振動（PHY-10、6.6）', () => {
       press('10 サイクル');
       settle();
       const player = skipped(id, 10);
-      const { rpm } = averageOf(createRecent(player).at(player.latest).near);
+      const { rpm } = averageOf(createRecent(player).at(player.latest).near, CYCLE);
       const orders = shakeOrders(player.engine, rpm!);
       const [forces, couples] = tables();
       expect([forces![0], couples![0]]).toEqual([['揺れの大きさ', 'おもり無し', 'いま', '消えた割合'], ['偶力の大きさ', 'おもり無し', 'いま', '消えた割合']]);
@@ -203,7 +204,7 @@ describe('振動（PHY-10、6.6）', () => {
     press('10 サイクル');
     settle();
     const player = skipped('idle-1', 10, { layout: '2-180', weight: 0.5 });
-    const { rpm } = averageOf(createRecent(player).at(player.latest).near);
+    const { rpm } = averageOf(createRecent(player).at(player.latest).near, CYCLE);
     const { plain: whole, balanced } = shakeOrders(player.engine, rpm!);
     const [forces, couples] = tables();
     expect(couples!.slice(1)).toEqual([

@@ -3,7 +3,7 @@ import { createSession, type Engine, initialState, inspect, type State, trace, w
 import { AMBIENT, propertiesOf, RESIDUAL_TEMPERATURE, temperatureOf } from '../src/engine/gas';
 import { advance, sparkAngle, type StepLimits } from '../src/engine/section';
 import { gasTorque, kineticEnergy } from '../src/engine/state';
-import { backingIn, barely, belted, engineOf, hittingAtZero as atZero, isBalanced, isDeepFrozen, type Json, NINE, overlapped, randomDefinition, randomNumbers, rpmOf, run, sample, totalAngle, withState } from './helpers';
+import { backingIn, barely, belted, CYCLE, engineOf, hittingAtZero as atZero, isBalanced, isDeepFrozen, type Json, NINE, overlapped, randomDefinition, randomNumbers, rpmOf, run, sample, totalAngle, withState } from './helpers';
 
 const LATE = 704.980649;
 const EARLY = 716.902589;
@@ -185,7 +185,7 @@ describe('同じ角度で起きることの順（STP-09・STP-15、9.3）', () =
     json.start.advance = 360 - angle;
     const engine = engineOf(json);
     const { next, events, from } = crashed(engine);
-    expect(sparkAngle(from.controls)).toBe(angle);
+    expect(sparkAngle(from.controls, CYCLE)).toBe(angle);
     expect(kindsOf({ events })).toEqual(['spark', 'collision']);
     expect(next.chambers[0]).toMatchObject({ fired: true, burn: { age: 0 } });
     expect(inspect(engine, next)).toMatchObject({ stroke: 'compression', valves: { collision: { valves: ['intake'], angle, stroke: 'compression' } } });

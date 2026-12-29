@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { type Chamber, type Controls, CYCLE, type Engine, isDiesel, isHydrogen, isIgnitionOn, type State } from '../../engine';
+import { type Chamber, type Controls, type Engine, isDiesel, isHydrogen, isIgnitionOn, type State } from '../../engine';
 import { collisionMarksIn, collisionOf, cylinderCycle, happenedIn, hydrogenMarksIn, type IgnitionMark, marksIn, passedIn, type Wait, waitsIn } from '../../explain';
 import type { Text } from '../../text';
 import { degrees, UNITS } from '../../text/format';
@@ -24,25 +24,26 @@ const lanesOf = (engine: Engine): number => (hasNews(engine) ? 4 : 3);
 const laneAt = (engine: Engine, top: number, row: number): number => top - 9 - LANE * (lanesOf(engine) - 0.5 - row);
 
 /** 行程の区切りと名前、角度の目盛り。 */
-function Strokes({ area: { left, right, top, bottom }, x, isPlain: plain, text }: { readonly area: Area; readonly x: (angle: number) => number; readonly isPlain: boolean; readonly text: Text }) {
+function Strokes({ period, area: { left, right, top, bottom }, x, isPlain: plain, text }: { readonly period: number; readonly area: Area; readonly x: (angle: number) => number; readonly isPlain: boolean; readonly text: Text }) {
   const width = (right - left) / 4;
+  const stroke = period / 4;
   // 名前が 1 行程の幅に入らなければ、短くする
   const names = STROKE_NAMES.every((name) => widthOf(text.strokes[name]) < width) ? text.strokes : text.wave.shortStrokes;
-  const marks = [0, 180, 360, 540, 720].filter((angle) => width > 36 || angle % 360 === 0);
+  const marks = [0, 1, 2, 3, 4].filter((i) => width > 36 || i % 2 === 0).map((i) => i * stroke);
   return (
     <>
       {STROKE_NAMES.map((name, i) => (
         <g key={name}>
-          <rect x={x(i * 180)} y={top} width={width} height={bottom - top} fill={GAS[name]} opacity={i % 2 === 0 ? 0.1 : 0.05} />
+          <rect x={x(i * stroke)} y={top} width={width} height={bottom - top} fill={GAS[name]} opacity={i % 2 === 0 ? 0.1 : 0.05} />
           {plain ? null : (
-            <text x={x(i * 180 + 90)} y={bottom + FONT + 2} textAnchor="middle">
+            <text x={x(i * stroke + stroke / 2)} y={bottom + FONT + 2} textAnchor="middle">
               {names[name]}
             </text>
           )}
         </g>
       ))}
       {marks.map((angle) => (
-        <text key={angle} x={angle === CYCLE ? right + 6 : x(angle)} y={bottom + (plain ? FONT + 2 : 2 * FONT + 4)} textAnchor={angle === CYCLE ? 'end' : angle === 0 && plain ? 'start' : 'middle'}>
+        <text key={angle} x={angle === period ? right + 6 : x(angle)} y={bottom + (plain ? FONT + 2 : 2 * FONT + 4)} textAnchor={angle === period ? 'end' : angle === 0 && plain ? 'start' : 'middle'}>
           {degrees(angle)}
         </text>
       ))}
@@ -54,7 +55,8 @@ function Strokes({ area: { left, right, top, bottom }, x, isPlain: plain, text }
 function Marks({ engine, chamber, controls, area: { left, top }, x, text }: { readonly engine: Engine; readonly chamber: Chamber; readonly controls: Controls; readonly area: Area; readonly x: (angle: number) => number; readonly text: Text }) {
   const t = text.wave.marks;
   const lane = (row: number): number => laneAt(engine, top, row);
-  const at = 360 - controls.advance;
+  const { period } = engine;
+  const at = period / 2 - controls.advance;
   return (
     <>
       {(['intake', 'exhaust'] as const).map((side, row) => (
@@ -63,8 +65,8 @@ function Marks({ engine, chamber, controls, area: { left, top }, x, text }: { re
             {t[side]}
           </text>
           {/* 0° をまたいで開いているものは、両端に分かれる */}
-          {[-CYCLE, 0, CYCLE].map((shift) => {
-            const [from, to] = [Math.max(chamber[side].open + shift, 0), Math.min(chamber[side].close + shift, CYCLE)];
+          {[-period, 0, period].map((shift) => {
+            const [from, to] = [Math.max(chamber[side].open + shift, 0), Math.min(chamber[side].close + shift, period)];
             return from < to ? <path key={shift} data-part={`${side}-open`} d={`M${x(from)} ${lane(row)}H${x(to)}`} stroke={GAS[side]} strokeWidth={5} /> : null;
           })}
         </g>
@@ -77,7 +79,7 @@ function Marks({ engine, chamber, controls, area: { left, top }, x, text }: { re
   );
 }
 
-/** 直近の 720° と、その前の 720° の印。古い順 */
+/** 直近の 1 サイクルと、その前の 1 サイクルの印。古い順 */
 interface IgnitionMarks {
   readonly near: readonly IgnitionMark[];
   readonly far: readonly IgnitionMark[];
@@ -100,7 +102,7 @@ function nameOf(marks: readonly MarkAt[], isApart: boolean, left: number, right:
   }
   return null;
 }
-/** 実際に火が付いた角度と、水素を噴いた角度と、弁がピストンに当たった角度（7.5・8.5・9.5）。名前は、いちばん新しいものだけに添える。前の 720° のものは薄くする。 */
+/** 実際に火が付いた角度と、水素を噴いた角度と、弁がピストンに当たった角度（7.5・8.5・9.5）。名前は、いちばん新しいものだけに添える。前の 1 サイクルのものは薄くする。 */
 function Ignitions({ near, far, isApart, y, area: { left, right }, x, text }: IgnitionMarks & { readonly isApart: boolean; readonly y: number; readonly area: Area; readonly x: (angle: number) => number; readonly text: Text }) {
   const all = [...far, ...near];
   const named = nameOf(all.map(({ kind, angle }) => ({ kind, x: x(angle) })), isApart, left, right + 6, text);
@@ -168,7 +170,7 @@ function planOf(engine: Engine, span: Span, wave: Wave, still: State | null, cyl
   // 左の欄には、目盛りの数のほかに、上の帯の名前（弁と火花）も入る
   const names = plain ? 0 : Math.max(...namesOf(engine, text).map(widthOf)) + 7;
   const area: Area = { left: Math.max(gutterFor(ticks), names), right: width - 8, top, bottom };
-  const [x, y] = [scale(0, CYCLE, area.left, area.right), scale(ticks.low, ticks.high, bottom, top)];
+  const [x, y] = [scale(0, engine.period, area.left, area.right), scale(ticks.low, ticks.high, bottom, top)];
   const draw = (samples: readonly Sample[]) => {
     const across = ({ angle }: Sample): number => x(angle);
     const fill = (limit: (value: number) => number): string => (wave === 'torque' ? areaOf(samples, across, (sample) => y(limit(sample.torque)), y(0)) : '');
@@ -208,7 +210,7 @@ interface WaveChartProps {
   readonly text: Text;
 }
 
-/** 波形（UI-05・UI-13・UI-17・UI-18・UI-19）。横軸は、選んだ気筒の角度で、いつも 0〜720°。 */
+/** 波形（UI-05・UI-13・UI-17・UI-18・UI-19）。横軸は、選んだ気筒の角度で、いつも 0 から 1 サイクルの終わりまで。 */
 export function WaveChart({ engine, shown, span, cylinder, wave, size, isSmall, text }: WaveChartProps) {
   const { state, elapsed } = shown;
   const last = span.near.at(-1);
@@ -238,7 +240,7 @@ export function WaveChart({ engine, shown, span, cylinder, wave, size, isSmall, 
   const here = { x: x(now.angle), y: y(UNITS[wave].convert(now[wave])) };
   return (
     <Chart size={size} label={text.wave.describe(label, newsOf(marks, waits, text))}>
-      <Strokes area={area} x={x} isPlain={plain} text={text} />
+      <Strokes period={engine.period} area={area} x={x} isPlain={plain} text={text} />
       <Levels ticks={ticks} y={y} area={area} />
       <Waits waits={waits} area={area} x={x} isPlain={plain} text={text} />
       {marks === null ? null : <Ignitions {...marks} isApart={isApart} y={laneAt(engine, area.top, 3)} area={area} x={x} text={text} />}

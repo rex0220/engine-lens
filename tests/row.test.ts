@@ -8,7 +8,7 @@ import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { stateAt } from '../src/ui/model/reel';
 import { barsOf, membersOf, rowPlan } from '../src/ui/model/row';
-import { arranged, engineOf, MULTI, withState } from './helpers';
+import { arranged, CYCLE, engineOf, MULTI, withState } from './helpers';
 
 // 2 気筒以上の図（UI-11〜13、設計書 6.5）。画面の動きは ui/cylinders.test.tsx。
 
@@ -33,8 +33,8 @@ describe('選んだ気筒の断面図（UI-11）', () => {
     for (const state of statesOf(target, 48)) {
       LAYOUTS[name].delays.forEach((delay, i) => {
         const pose = poseOf(target, state, i);
-        const other = poseOf(single, withState(initialState(single), { angle: cylinderAngle(state.angle, delay) }));
-        expect(pose.angle).toBe(cylinderAngle(state.angle, delay));
+        const other = poseOf(single, withState(initialState(single), { angle: cylinderAngle(state.angle, delay, CYCLE) }));
+        expect(pose.angle).toBe(cylinderAngle(state.angle, delay, CYCLE));
         for (const [a, b] of [[pose.crown, other.crown], [pose.wrist, other.wrist], [pose.pin[0], other.pin[0]], [pose.pin[1], other.pin[1]]] as const) expect(a).toBeCloseTo(b, 9);
       });
     }
@@ -49,7 +49,7 @@ describe('並びの図（UI-12）', () => {
       membersOf(target, state).forEach(({ stroke, burning, spark, pose }, i) => {
         const { delay } = target.chambers[i]!;
         const seen = inspect(target, state, i);
-        expect([stroke, burning, pose.angle]).toEqual([seen.stroke, seen.burning, cylinderAngle(state.angle, delay)]);
+        expect([stroke, burning, pose.angle]).toEqual([seen.stroke, seen.burning, cylinderAngle(state.angle, delay, CYCLE)]);
         expect(spark).toBe((350 + delay) % 720);
         if (burning && stroke === 'compression') early += 1;
       });
@@ -64,7 +64,7 @@ describe('並びの図（UI-12）', () => {
 
   it.each(MULTI)('並び %s: 一覧の帯は、0〜720° を切れ目なく覆い、どの角度でも、その気筒の行程になる', (name) => {
     for (const chamber of engine(name).chambers) {
-      const bars = barsOf(chamber);
+      const bars = barsOf(chamber, CYCLE);
       expect([bars[0]!.from, bars.at(-1)!.to]).toEqual([0, 720]);
       bars.slice(1).forEach(({ from, stroke }, i) => expect([from, stroke !== bars[i]!.stroke]).toEqual([bars[i]!.to, true]));
       for (let angle = 0.5; angle < 720; angle += 1) {
@@ -144,7 +144,7 @@ describe('選んだ気筒の、途中の値（UI-11・UI-13）', () => {
       const { points } = trace(engine(name), from)!;
       points.slice(1).forEach(({ elapsed, state: after }, k) => {
         const { state: before, elapsed: since } = points[k]!;
-        const { chambers } = stateAt(points, (since + elapsed) / 2);
+        const { chambers } = stateAt(points, (since + elapsed) / 2, CYCLE);
         chambers.forEach(({ mass, energy }, i) => {
           const [a, b] = [before.chambers[i]!, after.chambers[i]!];
           expect([mass >= Math.min(a.mass, b.mass) - 1e-15, mass <= Math.max(a.mass, b.mass) + 1e-15]).toEqual([true, true]);

@@ -5,7 +5,7 @@ import { build, sampleEngine, settingsOf } from '../src/share/experiment';
 import { type Landmark, landmarksOf } from '../src/ui/model/landmarks';
 import { createPlayer, KEY_SECONDS, type Player, type PlayerOptions, SLOWNESSES } from '../src/ui/model/player';
 import { stateAt, totalAngle } from '../src/ui/model/reel';
-import { backfire, BELT, coldDiesel, diesel, engineOf, HYDROGEN, hydrogen, knocking, randomNumbers, SAMPLE_IDS } from './helpers';
+import { backfire, BELT, coldDiesel, CYCLE, diesel, engineOf, HYDROGEN, hydrogen, knocking, randomNumbers, SAMPLE_IDS } from './helpers';
 
 const FRAME = 1 / 60;
 const always = (): boolean => true;
@@ -310,7 +310,7 @@ describe('まとめて進める（UI-02）', () => {
   it('行程の途中からでも 7,200° 進む', () => {
     const player = playerOf('idle-1');
     for (let i = 0; i < 7; i += 1) player.step();
-    expect(totalAngle(skipped(player, 10).record.state)).toBe(7305);
+    expect(totalAngle(skipped(player, 10).record.state, CYCLE)).toBe(7305);
   });
 
   it.each([['light-flywheel-1', 327.8], ['early-spark-1', 344.9]] as const)('%s は、%d° の逆転で終わる。過去の記録をたどるときも同じ', (id, angle) => {
@@ -329,13 +329,13 @@ describe('まとめて進める（UI-02）', () => {
   it('逆向きに回っている間も、進んだ角度の大きさで数える', () => {
     // 早すぎる点火は、逆転した後、逆向きに約 7,157° 回って止まる
     const player = skipped(playerOf('early-spark-1'), 10);
-    const from = totalAngle(player.record.state);
+    const from = totalAngle(player.record.state, CYCLE);
     skipped(player, 1);
     // 344.9° から目盛りまでの半端のぶん、最後の区間で 720° を少し超える
-    const moved = from - totalAngle(player.record.state);
+    const moved = from - totalAngle(player.record.state, CYCLE);
     expect([moved >= 720, moved < 735, player.record.state.omega < 0]).toEqual([true, true, true]);
     skipped(player, 100);
-    expect([player.record.state.omega, Math.round(from - totalAngle(player.record.state))]).toEqual([0, 7157]);
+    expect([player.record.state.omega, Math.round(from - totalAngle(player.record.state, CYCLE))]).toEqual([0, 7157]);
   });
 
   it('速さ 0 のところで操作した記録では、終わらない', () => {
@@ -730,7 +730,7 @@ describe('見せている瞬間（5.5）', () => {
       return false;
     }
     const traced = trace(player.engine, player.recordAt(position - 1).state)!;
-    expect(state).toEqual(stateAt(traced.points, elapsed));
+    expect(state).toEqual(stateAt(traced.points, elapsed, CYCLE));
     expect(events).toEqual(traced.events);
     return true;
   }

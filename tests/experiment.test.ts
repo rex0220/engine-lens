@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Controls, type Engine, type EngineDefinition, initialState, parseEngine, RANGES } from '../src/engine';
+import { type Controls, type Engine, initialState, parseEngine, type PistonDefinition, RANGES } from '../src/engine';
 import { MODELS, type SampleId, SAMPLES } from '../src/samples';
 import { BUILD_KEYS, BUILD_RANGES, buildEngine, changesFrom, controlKeysOf, differing, isDieselSettings, type NumberKey, sampleEngine, SETTING_KEYS, type SettingKey, type Settings, settingsOf, STANDARD, standardFor } from '../src/share/experiment';
 import { LAYOUT_IDS, LAYOUTS } from '../src/share/layout';
@@ -15,12 +15,12 @@ const built = (id: (typeof SAMPLE_IDS)[number], changes: Partial<Settings>): Eng
   return result.engine;
 };
 /** 定義の、その場所にある値 */
-const valuesOf = ({ crankshaft, balancer, cylinders: [cylinder], start, ...rest }: EngineDefinition) => ({
+const valuesOf = ({ crankshaft, balancer, cylinders: [cylinder], start, ...rest }: PistonDefinition) => ({
   inertia: crankshaft.inertia, ratio: cylinder!.compressionRatio, mass: cylinder!.reciprocatingMass, weight: balancer.counterweight, shaft: balancer.shaft, ...start,
   ...('octane' in rest ? { octane: rest.octane } : {}), ...('wallTemperature' in rest ? { wall: rest.wallTemperature } : {}),
   ...('hotSpot' in rest ? { supply: rest.supply, spot: rest.hotSpot } : {}), ...('belt' in rest ? { slip: rest.belt!.slip } : {}),
 });
-const nameless = (definition: EngineDefinition): EngineDefinition => ({ ...definition, name: '' });
+const nameless = (definition: Engine['definition']): PistonDefinition => ({ ...(definition as PistonDefinition), name: '' });
 
 describe('画面で変えられる値（UI-08、AD-24）', () => {
   it('見本の値は、JSON のその場所の値と、気筒の並び。多気筒の実験は、並びだけが標準と違う（AD-28・AD-29）', () => {
@@ -60,7 +60,7 @@ describe('画面で変えられる値（UI-08、AD-24）', () => {
       if (key === 'layout') continue;
       const id = holderOf(key);
       const { definition } = built(id, { [key]: other[key] });
-      expect(valuesOf(definition)).toEqual({ ...valuesOf(sampleEngine(id).definition), [key]: other[key] });
+      expect(valuesOf(nameless(definition))).toEqual({ ...valuesOf(nameless(sampleEngine(id).definition)), [key]: other[key] });
       expect(differing(settingsOf(id), { ...settingsOf(id), [key]: other[key] })).toEqual([key]);
     }
     expect([...differing(STANDARD, { ...other, layout: '4' })]).toEqual([...SETTING_KEYS]);

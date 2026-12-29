@@ -33,7 +33,7 @@ export function valveNewsIn(engine: Engine, { points, events, next, narrowest }:
 }
 
 /** ベルトのずれ（コマ）。正なら、弁が遅れる向き。計算しない実験なら 0 */
-const slipOf = ({ definition }: Engine): number => (definition.fuel === 'gasoline' ? (definition.belt?.slip ?? 0) : 0);
+const slipOf = ({ definition }: Engine): number => ('belt' in definition ? (definition.belt?.slip ?? 0) : 0);
 
 /** 始まりに添える、ずれと、仮の値と、計算していないこと */
 export const beltTopic = (engine: Engine): Topic => ({ kind: 'belt', slip: slipOf(engine), tooth: TOOTH });
@@ -77,9 +77,10 @@ export function valveTopics(engine: Engine, section: Passed & { readonly valves:
   // 「早い・遅い」ためと書けるのは、ずれているときだけ。逆転している間は、弁の開く順が違う
   const slip = slipOf(engine);
   if (slip === 0 || end < start) return topics;
-  const stroke = strokeBetween(start, end);
-  const isClosed = (each: typeof intake): boolean => valveAreaAt(each, start) === 0 && valveAreaAt(each, end) === 0;
-  const isOpen = (each: typeof intake): boolean => valveAreaAt(each, end) > 0;
+  const { period } = engine;
+  const stroke = strokeBetween(start, end, period);
+  const isClosed = (each: typeof intake): boolean => valveAreaAt(each, start, period) === 0 && valveAreaAt(each, end, period) === 0;
+  const isOpen = (each: typeof intake): boolean => valveAreaAt(each, end, period) > 0;
   const [before, after] = [from, next].map(({ chambers }) => (chambers[FIRST] as ChamberState).mass) as [number, number];
   const flow = (way: Extract<Topic, { kind: 'flow' }>['way'], mass: number): void => {
     if (mass >= LEAST_FLOW) topics.push({ kind: 'flow', way, mass });

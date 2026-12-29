@@ -1,10 +1,11 @@
 import { cylinderAngle } from './cylinders';
 import type { Engine } from './definition/compile';
 import { inspect } from './inspect';
+import { eccentricAt, type Rotor } from './rotary';
 import { kineticEnergy, type State } from './state';
 import { RADIANS_PER_DEGREE, RADIANS_PER_SECOND_PER_RPM } from './units';
 
-/** 上下と横の成分。上と、正転でピンが上死点から動き出す側が正（PHY-08）。 */
+/** 上下と横の成分。上と、正転でピンが上死点から動き出す側が正（PHY-08）。ロータリーでも、時計回りに回る軸の、上から動き出す側（右）が正。 */
 export interface Sway {
   readonly vertical: number;
   readonly horizontal: number;
@@ -13,22 +14,40 @@ export interface Sway {
 export interface Shake extends Sway {
   /**
    * 並びの真ん中から見た、力 × 位置の合計（N·m）（PHY-10）。台を傾けるように揺らす。上下の力によるものと、横の力によるもの。
-   * 位置は、1 番から最後の気筒へ向かう向きが正。間隔は仮の値（AD-30）
+   * 位置は、1 番から最後の気筒へ向かう向きが正。間隔は仮の値（AD-30）。1 ローターでは 0 とする（AD-58）
    */
   readonly couple: Sway;
+}
+
+const NONE: Sway = Object.freeze({ vertical: 0, horizontal: 0 });
+/**
+ * ローターが台を揺らす力（PHY-19）。重心は、出力軸のまわりを、軸と同じ速さで回る。自転は、台を揺らさない。
+ * おもりが 100% なら、速さが変わっている間も、ちょうど 0。
+ */
+function rotorShakeAt({ mass, eccentricity, counterweight }: Rotor, angle: number, speed: number, acceleration: number): Shake {
+  const swung = mass * eccentricity * (1 - counterweight);
+  const toward = eccentricAt(angle) * RADIANS_PER_DEGREE;
+  const [sin, cos, square] = [Math.sin(toward), Math.cos(toward), speed * speed];
+  return Object.freeze({
+    vertical: swung * (square * cos + acceleration * sin) + 0, // −0 にしない
+    horizontal: swung * (square * sin - acceleration * cos) + 0,
+    couple: NONE,
+  });
 }
 
 /**
  * 部品が動くことで、台を揺らす力。`speed` は角度の速さ（rad/s）、`acceleration` はその変わる速さ（rad/s²）。
  * 気筒の中のガスは、シリンダーヘッドとクランクを反対向きに押すので、台を上下に揺らさない（設計書 5.3）。
  */
-function shakeAt({ chambers, reciprocating }: Engine, angle: number, speed: number, acceleration: number): Shake {
+function shakeAt({ period, chambers, reciprocating, rotor }: Engine, angle: number, speed: number, acceleration: number): Shake {
+  if (rotor !== null) return rotorShakeAt(rotor, angle, speed, acceleration);
+  if (reciprocating === null) return Object.freeze({ ...NONE, couple: NONE });
   const { mass, radius, pistonAt, counterweight, shaft, spacing } = reciprocating;
   const square = speed * speed;
   const force = { vertical: 0, horizontal: 0 };
   const couple = { vertical: 0, horizontal: 0 };
   chambers.forEach(({ delay }, i) => {
-    const local = cylinderAngle(angle, delay);
+    const local = cylinderAngle(angle, delay, period);
     const { slope, curve } = pistonAt(local);
     const theta = local * RADIANS_PER_DEGREE;
     const sin = Math.sin(theta);
@@ -60,7 +79,7 @@ export interface ShakeOrders {
 /** 1 回転を分ける数。八次より上の揺れは、ごく小さい */
 const DIVISIONS = 360;
 
-/** 一定の回転数で回っているときの、一次と二次の大きさ。`plain` は、おもりもバランサー軸も無いとき。 */
+/** 一定の回転数で回っているときの、一次と二次の大きさ。`plain` は、おもりもバランサー軸も無いとき。ロータリーの二次は 0（計算の丸めだけが残る）。 */
 export function shakeOrders(engine: Engine, rpm: number): { readonly plain: ShakeOrders; readonly balanced: ShakeOrders } {
   const speed = rpm * RADIANS_PER_SECOND_PER_RPM;
   const ordersOf = (each: Engine): ShakeOrders => {
@@ -84,6 +103,11 @@ export function shakeOrders(engine: Engine, rpm: number): { readonly plain: Shak
     const shakeOf = (order: number): Shake => Object.freeze({ ...swayOf(order, (shaking) => shaking), couple: Object.freeze(swayOf(order, ({ couple }) => couple)) });
     return Object.freeze({ first: shakeOf(1), second: shakeOf(2) });
   };
-  const plain: Engine = { ...engine, reciprocating: { ...engine.reciprocating, counterweight: 0, shaft: 0 } };
+  const { reciprocating, rotor } = engine;
+  const plain: Engine = {
+    ...engine,
+    reciprocating: reciprocating === null ? null : { ...reciprocating, counterweight: 0, shaft: 0 },
+    rotor: rotor === null ? null : { ...rotor, counterweight: 0 },
+  };
   return Object.freeze({ plain: ordersOf(plain), balanced: ordersOf(engine) });
 }

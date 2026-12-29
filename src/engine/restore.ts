@@ -6,7 +6,6 @@ import { endGasTemperature, isOpenAt, LEANEST, RAPID_BURN } from './ignition';
 import { advance, type EngineEvent, MAX_OMEGA, NOTCH, sparkAngle } from './section';
 import type { Cause } from './session';
 import { areAllowed, type ChamberState, changesBetween, freezeState, isStopped, kineticEnergy, type Lit, type State } from './state';
-import { CYCLE } from './units';
 import { contactAngles, hitOf, isReachable } from './valves';
 
 /** 気筒の中身の数。無いものは負にして、あるときと区別する。数でない値は、そのまま並べて、後で断る。 */
@@ -59,7 +58,7 @@ function isHydrogenPossible(engine: Engine, { intake }: Chamber, angle: number, 
   if (hydrogen.burned < 0 || (1 + composition.air) * fuel + hydrogen.burned > mass * (1 + 1e-9)) return false;
   if (angle === 180 && fired) return false;
   if (progress === 0) return true;
-  return burn === null && isOpenAt(intake, angle) && progress > 0 && progress < 1 && volumeShareOf(engine.gas, engine.fuel, content) >= LEANEST * (1 - LEAN);
+  return burn === null && isOpenAt(intake, angle, engine.period) && progress > 0 && progress < 1 && volumeShareOf(engine.gas, engine.fuel, content) >= LEANEST * (1 - LEAN);
 }
 
 /** 自然着火の値が、ありうるものか（7.3）。`angle` は気筒の角度、`time` は状態の時刻。 */
@@ -88,7 +87,7 @@ function isPossible(engine: Engine, chamber: Chamber, { angle, time }: State, co
   // 燃料は、吸気と同じ割合か、噴ける上限までしか入らない。質量までを許すと、1 区間で 4 万 K を超える状態が開ける（1E-01）
   if (!isWithin(fuel, 0, mass * limit * (1 + 1e-9))) return false;
   if (burn !== null && (burn.age < 0 || burn.age >= burn.duration || !isWithin(burn.duration, 1e-4, 0.1))) return false;
-  const local = cylinderAngle(angle, chamber.delay);
+  const local = cylinderAngle(angle, chamber.delay, engine.period);
   const pressure = pressureOf(gas, energy, chamber.shapeAt(local).volume);
   // 質量とエネルギーが正であることも、この 2 つの範囲で決まる
   return isNearlyWithin(pressure, 1, 1e9) && isNearlyWithin(temperatureOf(propertiesOf(gas, engine.fuel, content), content), 50, 20_000) && isPhasePossible(engine, chamber, local, time, pressure, content);
@@ -104,7 +103,7 @@ export function restoreState(engine: Engine, value: State): State | null {
   if (!numbersOf(value).every(Number.isFinite) || !chambers.every(({ fired }) => typeof fired === 'boolean') || !areAllowed(controls, isDiesel(engine))) return null;
 
   if (!Number.isInteger(cycle) || !isWithin(cycle, -1e9, 1e9) || !isWithin(time, 0, 1e6)) return null;
-  if (angle < 0 || angle >= CYCLE || Math.abs(omega) > MAX_OMEGA) return null;
+  if (angle < 0 || angle >= engine.period || Math.abs(omega) > MAX_OMEGA) return null;
   // 目盛りの外の状態は、速さが 0 のものと、弁がピストンに当たったものだけ
   if ((omega !== 0 && angle % NOTCH !== 0 && hitOf(engine, value) === null) || !isReachable(engine, value)) return null;
   // 正かどうかだけでは足りない。速さ 0 の状態が通り、次の区間で「残り」が無限大になる（1R-01）
@@ -145,10 +144,10 @@ const isNear = (a: number, b: number, scale: number): boolean => Math.abs(a - b)
 /** 角度が合うか（1R-04）。差を許すのは、どちらも、途中で速さが 0 になった角度のときだけ。 */
 function anglesAgree(engine: Engine, controls: Controls, a: number, b: number): boolean {
   if (a === b) return true;
-  const { chambers, valveStops } = engine;
+  const { period, chambers, valveStops } = engine;
   const stops = [
     ...valveStops.map(({ crank }) => crank),
-    ...chambers.map(({ delay }) => crankAngle(sparkAngle(controls), delay)),
+    ...chambers.map(({ delay }) => crankAngle(sparkAngle(controls, period), delay, period)),
     ...contactAngles(engine),
   ];
   const isStop = (angle: number): boolean => angle % NOTCH === 0 || stops.includes(angle);

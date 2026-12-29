@@ -3,7 +3,7 @@ import { type Engine, initialState, inspect, isHydrogen, type Point, shake, type
 import { advance, type StepLimits } from '../src/engine/section';
 import { crankAngle, cylinderAngle } from '../src/engine/cylinders';
 import { pressureOf } from '../src/engine/gas';
-import { BELT, changed, engineOf, isDeepFrozen, type Json, run, sample, SAMPLE_IDS, totalAngle, withState } from './helpers';
+import { BELT, changed, CYCLE, engineOf, isDeepFrozen, type Json, run, sample, SAMPLE_IDS, totalAngle, withState } from './helpers';
 
 /** 始めから、進めなくなるまで（多くても `most` 区間）の、各区間の途中の値。 */
 function traces(engine: Engine, most: number): { from: State; traced: Trace }[] {
@@ -53,7 +53,7 @@ describe('1 区間の途中の値（UI-05、AD-20）', () => {
       const direction = Math.sign(totalAngle(next) - totalAngle(from));
       const { delay, shapeAt } = engine.chambers[0];
       /** 一気に燃えた後の、圧力の山の点。間引く間隔によらず入れる（7.5） */
-      const isPeak = ({ state: { angle, chambers } }: Point | { state: State }): boolean => traced.surges[0]?.highest === pressureOf(engine.gas, chambers[0].energy, shapeAt(cylinderAngle(angle, delay)).volume);
+      const isPeak = ({ state: { angle, chambers } }: Point | { state: State }): boolean => traced.surges[0]?.highest === pressureOf(engine.gas, chambers[0].energy, shapeAt(cylinderAngle(angle, delay, CYCLE)).volume);
       // 刻みの組は約 0.5° なので、1° にわずかに届かないと、次の組まで延びる
       points.forEach(({ state, elapsed: at }, index) => {
         const before = points[index - 1];
@@ -62,7 +62,7 @@ describe('1 区間の途中の値（UI-05、AD-20）', () => {
         // できごとの角度は、その気筒のもの。クランクの角度に直すと、100 万分の 1° の格子に乗る（AD-14）
         // 水素では、値が一瞬で変わる所の直前と直後と、着火の進みが動き出す前の点も残す（2cR-03。hydrogen.test.ts で確かめる）
         const isInstant = isHydrogen(engine) && at === before.elapsed && gap === 0;
-        const isPlain = !isHydrogen(engine) && index < points.length - 1 && !isPeak({ state }) && !isPeak(before) && !events.some(({ angle, cylinder }) => Math.abs((cylinder === null ? angle : crankAngle(angle, engine.chambers[cylinder]!.delay)) - state.angle) < 1e-6);
+        const isPlain = !isHydrogen(engine) && index < points.length - 1 && !isPeak({ state }) && !isPeak(before) && !events.some(({ angle, cylinder }) => Math.abs((cylinder === null ? angle : crankAngle(angle, engine.chambers[cylinder]!.delay, CYCLE)) - state.angle) < 1e-6);
         if (!isInstant && !(at > before.elapsed && gap > (isPlain ? 1 - 1e-9 : 0) && gap < 1.6 && state.time >= before.state.time)) throw new Error(JSON.stringify([before, points[index]]));
       });
       expect(points.length).toBeLessThan(25);

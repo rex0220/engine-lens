@@ -1,4 +1,4 @@
-import { type ControlChanges, type ControlKey, controlOf, createSession, CYCLE, type Engine, type Halt, type HistoryRecord, initialState, type Opening, type State, trace } from '../../engine';
+import { type ControlChanges, type ControlKey, controlOf, createSession, type Engine, type Halt, type HistoryRecord, initialState, type Opening, type State, trace } from '../../engine';
 import { collisionOf, hasEnded } from '../../explain';
 import { createLandmarks, type Landmark } from './landmarks';
 import { elapsedOf, type Leg, type Shown, shownIn, travelled } from './reel';
@@ -78,7 +78,7 @@ export interface Player {
   stepBack(): void;
   /** 気筒 `cylinder`（0 から数える）の、次の上死点か下死点、または速さが 0 になるまで進める（STP-11） */
   nextStroke(cylinder?: number): void;
-  /** 720° × `cycles` ぶん、途中を見せずに進める（UI-02） */
+  /** `cycles` サイクルぶん、途中を見せずに進める（UI-02） */
   skip(cycles: number): void;
   /** 残っている記録へ移る。範囲の外なら、いちばん近いところへ */
   seek(position: number): void;
@@ -151,7 +151,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
   const look = (): void => {
     if (motion === 'skip') return; // 終わるまで、始めたところを見せる
     const [leg] = legs;
-    if (leg !== undefined && isAnimated) shown = shownIn(leg, spent);
+    if (leg !== undefined && isAnimated) shown = shownIn(leg, spent, engine.period);
     else if (shown.elapsed !== null || shown.state !== session.current.state) shown = still();
     if (shown.elapsed === null) isFresh = false; // 途中の表示に戻しても、見せ終えたことは変わらない（1S-02）
   };
@@ -252,7 +252,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       const from = session.current.state;
       halt = session.step();
       const { cause, state } = session.current;
-      if (halt === null && cause.type === 'section') skipping.done += travelled(from, state);
+      if (halt === null && cause.type === 'section') skipping.done += travelled(from, state, engine.period);
       if (halt !== null || skipping.done >= skipping.whole || (cause.type === 'section' && hasEnded(engine, state))) {
         settle();
         return;
@@ -288,7 +288,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       return slowness;
     },
     get progress() {
-      return motion === 'skip' ? { done: Math.floor(skipping.done / CYCLE), whole: skipping.whole / CYCLE } : null;
+      return motion === 'skip' ? { done: Math.floor(skipping.done / engine.period), whole: skipping.whole / engine.period } : null;
     },
     get halt() {
       return halt;
@@ -349,7 +349,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       const start = Math.max(first, session.oldest);
       for (let from = session.record(start), position = start + 1; position <= session.current.position; position += 1) {
         const next = session.record(position);
-        if (next.cause.type === 'section') sections.push({ from: from.state, position, size: travelled(from.state, next.state) });
+        if (next.cause.type === 'section') sections.push({ from: from.state, position, size: travelled(from.state, next.state, engine.period) });
         from = next;
       }
       const whole = sections.reduce((sum, { size }) => sum + size, 0);
@@ -357,7 +357,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     },
     skip(cycles) {
       if (!begin()) return;
-      skipping = { done: 0, whole: cycles * CYCLE };
+      skipping = { done: 0, whole: cycles * engine.period };
       motion = 'skip';
     },
     seek(position) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type ControlChanges, CYCLE, initialState, inspect } from '../src/engine';
+import { type ControlChanges, initialState, inspect } from '../src/engine';
 import { decodeShare, encodeShare, MAX_LENGTH } from '../src/share';
 import { type Settings, settingsOf, SLIPS } from '../src/share/experiment';
 import { FIRST_LOOK, TABS, WAVES } from '../src/share/look';
@@ -9,7 +9,7 @@ import { openText, textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { BELT, picker, randomNumbers, SAMPLE_IDS, withState } from './helpers';
+import { BELT, CYCLE, picker, randomNumbers, SAMPLE_IDS, withState } from './helpers';
 import { bits, built, checkRecord, opened, problem, rangesFor, read, start, swapped, valueOf, written } from './shared';
 
 // ベルトのずれの実験の共有 URL（SHR-01〜06、docs/architecture.md 9.7・9.9）。ほかの実験と同じ決まりは share.test.ts、定義から作った状態の検査は restore-belt.test.ts で確かめる。

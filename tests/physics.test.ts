@@ -6,7 +6,7 @@ import { AMBIENT, burnDuration, DIESEL_OIL, GASOLINE, GASOLINE_WITH_OCTANE, gasR
 import { advance } from '../src/engine/section';
 import { gasTorque, kineticEnergy } from '../src/engine/state';
 import type { SampleId } from '../src/samples';
-import { BELT, changed, engineOf, HYDROGEN, integrate, type Moment, move, PLAIN, rateOf, run, sample, SAMPLE_IDS, totalAngle, withState, ZERO } from './helpers';
+import { BELT, changed, CYCLE, engineOf, HYDROGEN, integrate, type Moment, move, PLAIN, rateOf, run, sample, SAMPLE_IDS, totalAngle, withState, ZERO } from './helpers';
 
 const RAD = Math.PI / 180;
 const { heatAtVolume: cv, constant: R, gamma, wallTransfer, wallTemperature } = WORKING_GAS;
@@ -139,10 +139,10 @@ describe('弁の流れ（PHY-02）', () => {
   });
 
   it('弁と絞りの面積', () => {
-    const valve = { open: -10, close: 220, area: 4e-4 };
-    expect(valveAreaAt(valve, 105)).toBeCloseTo(4e-4, 15);
-    expect([valveAreaAt(valve, 710), valveAreaAt(valve, 220), valveAreaAt(valve, 400)]).toEqual([0, 0, 0]);
-    expect(valveAreaAt(valve, 0)).toBeCloseTo(4e-4 * Math.sin((Math.PI * 10) / 230) ** 2, 15); // 720° をまたいで開いている
+    const valve = { open: -10, close: 220, area: 4e-4, crossing: null };
+    expect(valveAreaAt(valve, 105, CYCLE)).toBeCloseTo(4e-4, 15);
+    expect([valveAreaAt(valve, 710, CYCLE), valveAreaAt(valve, 220, CYCLE), valveAreaAt(valve, 400, CYCLE)]).toEqual([0, 0, 0]);
+    expect(valveAreaAt(valve, 0, CYCLE)).toBeCloseTo(4e-4 * Math.sin((Math.PI * 10) / 230) ** 2, 15); // 720° をまたいで開いている
     expect(inSeries(3, 4)).toBeCloseTo(12 / 5, 15);
     expect([inSeries(0, 4), inSeries(3, 0), inSeries(0, 0)]).toEqual([0, 0, 0]); // NaN にならない
   });

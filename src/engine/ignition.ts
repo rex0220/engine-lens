@@ -52,18 +52,18 @@ export const isRich = ({ gas, fuel }: Engine, content: ChamberState, isGathering
   volumeShareOf(gas, fuel, content) >= (isGathering ? LEANEST_LOWERED : LEANEST);
 
 /**
- * これから進む側で、弁が開いているか。`angle` は気筒の角度。ちょうど開く・閉じる角度では、進む向きで決まる。
+ * これから進む側で、弁が開いているか。`angle` は気筒の角度、`period` は 1 サイクルの長さ。ちょうど開く・閉じる角度では、進む向きで決まる。
  * 引き算をすると、丸めで、ちょうどの角度を見分けられないことがある。停留点と同じ直し方をした角度どうしを比べる。
  */
-export function isOpenToward(valve: Valve, angle: number, direction: Direction): boolean {
-  const [open, close] = [foldAngle(valve.open), foldAngle(valve.close)];
+export function isOpenToward(valve: Valve, angle: number, direction: Direction, period: number): boolean {
+  const [open, close] = [foldAngle(valve.open, period), foldAngle(valve.close, period)];
   const [isAfter, isBefore] = direction > 0 ? [angle >= open, angle < close] : [angle > open, angle <= close];
   return open < close ? isAfter && isBefore : isAfter || isBefore;
 }
 /** 弁が開いているか。ちょうど開く・閉じる角度では、閉じている */
-export const isOpenAt = (valve: Valve, angle: number): boolean => isOpenToward(valve, angle, 1) && isOpenToward(valve, angle, -1);
+export const isOpenAt = (valve: Valve, angle: number, period: number): boolean => isOpenToward(valve, angle, 1, period) && isOpenToward(valve, angle, -1, period);
 /** 水素に、熱い所で火が付きうるところか。濃さは見ない（PHY-15） */
-export const mayLight = ({ intake }: Chamber, angle: number, direction: Direction, { burn }: ChamberState): boolean => burn === null && isOpenToward(intake, angle, direction);
+export const mayLight = ({ period }: Engine, { intake }: Chamber, angle: number, direction: Direction, { burn }: ChamberState): boolean => burn === null && isOpenToward(intake, angle, direction, period);
 
 /**
  * 着火の進みを、いま足し上げているか（PHY-11・PHY-15）。足していなければ null。`angle` は、気筒の角度。
@@ -75,7 +75,7 @@ export function gatheringOf(engine: Engine, chamber: Chamber, angle: number, dir
   const { definition, fuel } = engine;
   const { fired, burn, autoignition } = content;
   if (autoignition === null || autoignition.progress >= 1) return null;
-  if (definition.fuel === 'hydrogen') return mayLight(chamber, angle, direction, content) && isRich(engine, content, autoignition.progress > 0) ? WITHOUT_FLAME : null;
+  if (definition.fuel === 'hydrogen') return mayLight(engine, chamber, angle, direction, content) && isRich(engine, content, autoignition.progress > 0) ? WITHOUT_FLAME : null;
   const { exhaust } = chamber;
   if (!(direction > 0 ? angle >= 180 && angle < exhaust.open : angle > 180 && angle <= exhaust.open)) return null;
   if (definition.fuel === 'diesel') return autoignition.injected === null ? null : WITHOUT_FLAME;

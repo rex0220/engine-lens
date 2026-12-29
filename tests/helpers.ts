@@ -1,4 +1,4 @@
-import { type ChamberState, type Controls, createSession, type Engine, type Halt, initialState, mapCylinders, parseEngine, restoreState, type Session, type State } from '../src/engine';
+import { type ChamberState, type Controls, createSession, type CylinderDefinition, type Engine, type Halt, initialState, mapCylinders, parseEngine, restoreState, type Session, type State } from '../src/engine';
 import * as motion from '../src/engine/motion';
 import { advance, type Balance, type EngineEvent, type StepLimits } from '../src/engine/section';
 import { freezeState } from '../src/engine/state';
@@ -108,6 +108,18 @@ export const overlapped = (slip: number, lift: number, change: (json: Json) => v
     change(json);
   });
 
+/** ロータリーのアイドルの値（設計書 10.3・10.4 の `rotary-1`）。形・質量・おもり・ポートのほかは、標準のアイドルと同じ */
+export const rotary = (change: (json: Json) => void = () => {}): Json =>
+  changed('idle-1', (json) => {
+    delete json.cylinders;
+    json.rotor = { eccentricity: 8.6, radius: 60.2, width: 46.5, compressionRatio: 10, mass: 0.84 };
+    json.balancer = { counterweight: 1, shaft: 0 };
+    json.intake = { open: 32, close: 310, area: 252, throttleArea: 25 };
+    json.exhaust = { open: 735, close: 1118, area: 252 };
+    Object.assign(json.start, { rpm: 1000, throttle: 0.124, load: 0, advance: 10 });
+    change(json);
+  });
+
 /** 2 気筒以上の並び */
 export const MULTI = LAYOUT_IDS.filter((name) => name !== '1');
 
@@ -125,6 +137,12 @@ export function engineOf(json: Json): Engine {
   return result.engine;
 }
 
+/** ピストンのエンジンの、気筒の定義。ロータリーなら例外 */
+export function cylindersOf({ definition }: Engine): readonly CylinderDefinition[] {
+  if (!('cylinders' in definition)) throw new Error('気筒がありません');
+  return definition.cylinders;
+}
+
 /** 検査で見つかったことを「種類 場所」にして返す。通れば空。 */
 export function problems(json: unknown): string[] {
   const result = parseEngine(json);
@@ -140,11 +158,14 @@ export function move(engine: Engine, state: State, limits?: StepLimits) {
   return result;
 }
 
+/** ピストンのエンジンの、1 サイクルの長さ（度）。`engine.period` を確かめるために、試験の側にも書く（AD-52） */
+export const CYCLE = 720;
 /** 収支の、機械の側と、気筒ごとの作動室の側の残りが、PHY-07 の限りに収まるか。 */
 export const isBalanced = ({ mechanical, chambers }: Balance): boolean =>
   [mechanical, ...chambers.map(({ residual }) => residual)].every(({ error, scale }) => Math.abs(error) <= Math.max(1e-6 * scale, 1e-18));
 
-export const totalAngle = ({ cycle, angle }: State): number => cycle * 720 + angle;
+/** 出力軸の角度の通算。`period` は、ピストンのエンジンなら 720 */
+export const totalAngle = ({ cycle, angle }: State, period = CYCLE): number => cycle * period + angle;
 export const rpmOf = ({ omega }: State): number => (omega * 30) / Math.PI;
 
 /** 1 つの試験で進める区間の上限。壊れた計算で、テストが終わらなくなるのを防ぐ */
@@ -162,10 +183,10 @@ export function run(engine: Engine, from: State, until: (state: State) => boolea
       halt = result.type === 'failed' ? result.reason : result.type;
       break;
     }
-    const near = totalAngle(state);
+    const near = totalAngle(state, engine.period);
     for (const event of result.events) {
       const crank = event.angle + (event.cylinder === null ? 0 : engine.chambers[event.cylinder]!.delay);
-      events.push({ ...event, angle: crank + 720 * Math.round((near - crank) / 720) });
+      events.push({ ...event, angle: crank + engine.period * Math.round((near - crank) / engine.period) });
     }
     state = result.next;
   }
@@ -306,6 +327,14 @@ export const numbersIn = (words: string): readonly string[] => [...(words.replac
 export const isDeepFrozen = (value: unknown): boolean =>
   typeof value !== 'object' || value === null || (Object.isFrozen(value) && Object.values(value).every(isDeepFrozen));
 
+/** `steps` 個となりの数。 */
+export function neighbor(value: number, steps: number): number {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, value);
+  view.setBigInt64(0, view.getBigInt64(0) + BigInt(steps));
+  return view.getFloat64(0);
+}
+
 /** 決まった順のでたらめな数（0 以上 1 未満）。 */
 export function randomNumbers(seed: number): () => number {
   let a = seed;
@@ -403,6 +432,36 @@ export function varied(name: SampleId, friction: number, heat: number): Engine {
       crankshaft.frictionPerSpeed *= friction;
     }),
   );
+  return { ...engine, fuel: { ...engine.fuel, heat: engine.fuel.heat * heat } };
+}
+/** 出力軸で `turns` 回転まで動かし、終わりの `last` 回転の平均を取る。逆転も停止もせずに回れば `end` は null */
+export function settled(engine: Engine, turns: number, last: number) {
+  let state = initialState(engine);
+  const angleOf = (): number => state.cycle * engine.period + state.angle;
+  let slowest = Infinity;
+  const [from, sum] = [360 * (turns - last), { heat: 0, wall: 0, work: 0, time: 0 }];
+  while (angleOf() < 360 * turns) {
+    const isLate = angleOf() >= from;
+    const result = advance(engine, state);
+    if (result.type !== 'moved') return { end: result.type, slowest, rpm: 0, wall: 0, work: 0, state };
+    if (isLate) {
+      for (const { burnHeat, wallHeat, gasWork } of result.balance.chambers) {
+        sum.heat += burnHeat;
+        sum.wall += wallHeat;
+        sum.work += gasWork;
+      }
+      sum.time += result.next.time - state.time;
+    }
+    state = result.next;
+    if (state.omega <= 0) return { end: result.events.at(-1)!.kind, slowest, rpm: 0, wall: 0, work: 0, state };
+    slowest = Math.min(slowest, rpmOf(state));
+  }
+  return { end: null, slowest, rpm: (last / sum.time) * 60, wall: sum.wall / sum.heat, work: sum.work / sum.heat, state };
+}
+/** 摩擦の 2 つの項と、発熱を変えたエンジン */
+export function variedFrom(json: Json, friction: number, heat: number): Engine {
+  const { crankshaft } = json;
+  const engine = engineOf({ ...json, crankshaft: { ...crankshaft, friction: crankshaft.friction * friction, frictionPerSpeed: crankshaft.frictionPerSpeed * friction } });
   return { ...engine, fuel: { ...engine.fuel, heat: engine.fuel.heat * heat } };
 }
 /** 摩擦と発熱の、9 通りの組（TST-03） */

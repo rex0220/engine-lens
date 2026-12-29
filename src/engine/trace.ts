@@ -3,7 +3,6 @@ import type { Chamber, Engine } from './definition/compile';
 import { pressureOf } from './gas';
 import { advance, type Balance, type EngineEvent, type Point, type Visit } from './section';
 import type { State } from './state';
-import { CYCLE } from './units';
 import { hitOf, type Narrowest, narrowestBetween } from './valves';
 import { shake } from './vibration';
 
@@ -43,14 +42,14 @@ export interface Trace {
 /** 途中の値を残す間隔（度） */
 const SPACING = 1;
 
-const travelled = (from: State, to: State): number => Math.abs((to.cycle - from.cycle) * CYCLE + to.angle - from.angle);
+const travelled = (from: State, to: State, period: number): number => Math.abs((to.cycle - from.cycle) * period + to.angle - from.angle);
 
 /** 区間の中で、弁とピストンのすき間がいちばん狭くなったところ。`next` で当たっていれば、当たった弁の 0（9.3） */
 function narrowestIn(engine: Engine, state: State, next: State): Narrowest | null {
   if (engine.valveTrain === null) return null;
-  // 0° は、正転で着いたときと、逆転で出たときは、720° と読む
-  const start = state.angle === 0 && next.cycle < state.cycle ? CYCLE : state.angle;
-  const end = next.angle === 0 && next.cycle > state.cycle ? CYCLE : next.angle;
+  // 0° は、正転で着いたときと、逆転で出たときは、サイクルの終わりの角度と読む
+  const start = state.angle === 0 && next.cycle < state.cycle ? engine.period : state.angle;
+  const end = next.angle === 0 && next.cycle > state.cycle ? engine.period : next.angle;
   const [valve] = hitOf(engine, next)?.valves ?? [];
   return Object.freeze(valve === undefined ? narrowestBetween(engine.valveTrain, start, end) : { valve, angle: end, clearance: 0 });
 }
@@ -78,7 +77,7 @@ export function trace(engine: Engine, state: State): Trace | null {
     latest = Object.freeze(point);
     chambers.forEach(({ energy }, i) => {
       const { delay, shapeAt } = engine.chambers[i] as Chamber;
-      const pressure = pressureOf(engine.gas, energy, shapeAt(cylinderAngle(angle, delay)).volume);
+      const pressure = pressureOf(engine.gas, energy, shapeAt(cylinderAngle(angle, delay, engine.period)).volume);
       highestPressures[i] = Math.max(highestPressures[i] as number, pressure);
       const surge = surges[i] ?? null;
       if (surge !== null && pressure > (surge.peak?.pressure ?? 0)) surges[i] = { from: surge.from, peak: { pressure, point } };
@@ -96,7 +95,7 @@ export function trace(engine: Engine, state: State): Trace | null {
     const isStarting = isHydrogen && progressOf(previous) === 0 && progressOf(point) > 0;
     if ((isInstant || isStarting) && points.at(-1) !== previous) points.push(previous);
     const last = points.at(-1);
-    if (isInstant || last === undefined || news.length > 0 || travelled(last.state, point.state) >= SPACING) points.push(latest);
+    if (isInstant || last === undefined || news.length > 0 || travelled(last.state, point.state, engine.period) >= SPACING) points.push(latest);
   };
 
   visit(latest, []);

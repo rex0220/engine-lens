@@ -1,7 +1,7 @@
-import { type Chamber, cylinderAngle, type Engine, type State, valveAreaAt, type ValveName } from '../../engine';
+import { type Chamber, type CylinderDefinition, cylinderAngle, type Engine, type State, valveAreaAt, type ValveName } from '../../engine';
 import { SAMPLES } from '../../samples';
 
-// 断面図の形（docs/architecture.md 5.7・6.5・9.5）。長さは mm。原点はクランクの中心で、x は右、y は下が正。
+// ピストンのエンジンの断面図の形（docs/architecture.md 5.7・6.5・9.5）。長さは mm。原点はクランクの中心で、x は右、y は下が正。
 //
 // ピストン・コンロッド・クランクの位置と、すき間の高さは、定義の寸法と計算の値で決まる。
 // 部品の厚みは模式で、内径 70 mm（1 気筒の見本のすべて）に合わせてある。2 気筒以上では、小さい気筒を、同じ内径まで拡大して描く。
@@ -48,14 +48,22 @@ export interface Body {
   readonly bottom: number;
 }
 
+/** 1 番の気筒と、往復する部品。この図は、ピストンのエンジンだけに使う */
+function pistonOf({ definition, reciprocating }: Engine): { readonly cylinder: CylinderDefinition; readonly reciprocating: NonNullable<Engine['reciprocating']> } {
+  const cylinder = 'cylinders' in definition ? definition.cylinders[0] : undefined;
+  if (cylinder === undefined || reciprocating === null) throw new Error('ピストンのエンジンではありません');
+  return { cylinder, reciprocating };
+}
 /** 気筒を拡大する割合。1 気筒なら 1 */
-const enlargementOf = ({ definition: { cylinders: [first, ...others] } }: Engine): number =>
-  first === undefined || others.length === 0 ? 1 : (SAMPLES['idle-1'].definition.cylinders[0]?.bore ?? first.bore) / first.bore;
+function enlargementOf(engine: Engine): number {
+  if (engine.chambers.length === 1) return 1;
+  const { bore } = pistonOf(engine).cylinder;
+  return (SAMPLES['idle-1'].definition.cylinders[0]?.bore ?? bore) / bore;
+}
 
 export function bodyOf(engine: Engine): Body {
-  const { cylinders, crankshaft, balancer } = engine.definition;
-  const [cylinder] = cylinders;
-  if (cylinder === undefined) throw new Error('気筒がありません');
+  const { crankshaft, balancer } = engine.definition;
+  const { cylinder } = pistonOf(engine);
   const { compressionRatio } = cylinder;
   const [bore, stroke, rod] = [cylinder.bore, cylinder.stroke, cylinder.rod].map((length) => length * enlargementOf(engine)) as [number, number, number];
   const headFor = (ratio: number): number => -(stroke / 2 + rod + CROWN + stroke / (ratio - 1));
@@ -91,14 +99,14 @@ export interface Pose {
 }
 
 export function poseOf(engine: Engine, state: State, cylinder = 0): Pose {
-  const { definition, reciprocating: { radius, pistonAt }, chambers, valveTrain } = engine;
+  const { chambers, valveTrain } = engine;
+  const { cylinder: { rod }, reciprocating: { radius, pistonAt } } = pistonOf(engine);
   const chamber = chambers[cylinder] as Chamber;
-  const angle = cylinderAngle(state.angle, chamber.delay);
+  const angle = cylinderAngle(state.angle, chamber.delay, engine.period);
   const enlargement = enlargementOf(engine);
-  const rod = definition.cylinders[0]?.rod ?? 0;
   /** ベルトのずれの実験では、定義の揚程で描く（9.5） */
   const liftOf = (valve: ValveName): number =>
-    valveTrain === null ? (LIFT * valveAreaAt(chamber[valve], angle)) / chamber[valve].area : valveTrain.liftAt(valve, angle) * 1000;
+    valveTrain === null ? (LIFT * valveAreaAt(chamber[valve], angle, engine.period)) / chamber[valve].area : valveTrain.liftAt(valve, angle) * 1000;
   const wrist = -(radius * 1000 + rod - pistonAt(angle).travel * 1000) * enlargement;
   return {
     angle,

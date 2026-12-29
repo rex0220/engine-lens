@@ -4,7 +4,7 @@ import type { State } from './state';
 import { CYCLE, foldAngle } from './units';
 
 // 弁とピストンのすき間と、当たる角度（docs/architecture.md 9.3）。すき間はクランクの角度だけで決まるので、
-// 当たる範囲は、エンジンを組み立てるときに 1 度だけ求める。`belt` の無い定義では、どれも計算しない（SHR-05）。
+// 当たる範囲は、エンジンを組み立てるときに 1 度だけ求める。`belt` の無い定義では、どれも計算しない（SHR-05）。ピストンだけのことなので、1 サイクルは 720° のまま（10.2）。
 
 export type ValveName = 'exhaust' | 'intake';
 /** 両方の弁を並べるときの順 */
@@ -40,7 +40,7 @@ const TOUCH = 1e-12;
 /** 1 サイクルの、できごとの角度の格子（10^-6°）の目盛りの数 */
 const WHOLE = CYCLE * 1e6;
 /** 角度の目盛りの番号。0 以上 720,000,000 未満の整数 */
-export const tickOf = (angle: number): number => Math.round(foldAngle(angle) * 1e6) % WHOLE;
+export const tickOf = (angle: number): number => Math.round(foldAngle(angle, CYCLE) * 1e6) % WHOLE;
 
 /** 1° ごとに見て、両隣より狭い角度を探し、まわりを 3 つに分けて狭めることを繰り返して詰める。 */
 function valleysOf(clearanceAt: (angle: number) => number): readonly Valley[] {
@@ -54,7 +54,7 @@ function valleysOf(clearanceAt: (angle: number) => number): readonly Valley[] {
       if (clearanceAt(low + third) <= clearanceAt(high - third)) high -= third;
       else low += third;
     }
-    const deepest = foldAngle((low + high) / 2);
+    const deepest = foldAngle((low + high) / 2, CYCLE);
     return [{ angle: deepest, clearance: clearanceAt(deepest) }];
   });
 }
@@ -120,9 +120,9 @@ export interface ValveTrainShape {
   readonly travelAt: (angle: number) => number;
 }
 export function createValveTrain({ valves, lift, gap, travelAt }: ValveTrainShape): ValveTrain {
-  const liftAt = (valve: ValveName, angle: number): number => lift * openingAt(valves[valve], angle);
+  const liftAt = (valve: ValveName, angle: number): number => lift * openingAt(valves[valve], angle, CYCLE);
   const clearanceAt = (valve: ValveName, angle: number): number => gap + travelAt(angle) - liftAt(valve, angle);
-  const folded = (valve: ValveName) => (angle: number): number => clearanceAt(valve, foldAngle(angle));
+  const folded = (valve: ValveName) => (angle: number): number => clearanceAt(valve, foldAngle(angle, CYCLE));
   const valleys = { exhaust: valleysOf(folded('exhaust')), intake: valleysOf(folded('intake')) };
   const zones = VALVE_NAMES.flatMap((valve) =>
     valleys[valve].filter(({ clearance }) => clearance <= TOUCH).map(({ angle }): TickZone => {
@@ -177,7 +177,7 @@ export interface Narrowest {
 export function narrowestBetween({ clearanceAt, valleys }: ValveTrain, start: number, end: number): Narrowest {
   const [low, high] = [Math.min(start, end), Math.max(start, end)];
   return VALVE_NAMES.flatMap((valve): readonly Narrowest[] => [
-    ...[start, end].map((angle) => ({ valve, angle, clearance: clearanceAt(valve, foldAngle(angle)) })),
+    ...[start, end].map((angle) => ({ valve, angle, clearance: clearanceAt(valve, foldAngle(angle, CYCLE)) })),
     ...valleys[valve].filter(({ angle }) => angle > low && angle < high).map((valley) => ({ valve, ...valley })),
   ]).reduce((best, each) => (each.clearance < best.clearance ? each : best));
 }

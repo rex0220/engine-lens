@@ -1,4 +1,4 @@
-import { type Balance, CYCLE, type Engine, inspect, type State, type Stroke, strokeBetween } from '../engine';
+import { type Balance, type Engine, inspect, type State, type Stroke, strokeBetween } from '../engine';
 import { hasEnded } from './belt';
 import { angleIn, cylinderCycle, gasWorkOf, othersWorkOf } from './cylinder';
 import { isGain, type Way, wayOf } from './way';
@@ -16,7 +16,7 @@ export interface Passed {
 /** 1 つの行程で、勢いを何から受け取り、何に使ったか（J）。 */
 export interface StrokeAccount {
   readonly stroke: Stroke;
-  /** 初めと終わりの、気筒の角度（度。0 以上 720 以下）。逆向きなら減る */
+  /** 初めと終わりの、気筒の角度（度。0 以上 `engine.period` 以下）。逆向きなら減る */
   readonly start: number;
   readonly end: number;
   /** 初めの勢い */
@@ -43,15 +43,15 @@ export interface StrokeAccount {
 const MIXED = 0.05;
 
 /** 行程の初めから足してあるか。行程は、上死点・下死点・速さ 0 から始まる。 */
-export const isWhole = ({ start, before }: StrokeAccount): boolean => start % 180 === 0 || before === 0;
+export const isWhole = ({ start, before }: StrokeAccount, { period }: Engine): boolean => start % (period / 4) === 0 || before === 0;
 
 /** 区間の、小さいほうのサイクル。クランクで数えるので、どの気筒でも同じ（6.6）。 */
 export const cycleOf = ({ from, next }: Pick<Passed, 'from' | 'next'>): number => Math.min(from.cycle, next.cycle);
-/** 区間の初めと終わりの、気筒の角度（度。0 以上 720 以下）。区間は、気筒の 0° もまたがない。 */
+/** 区間の初めと終わりの、気筒の角度（度。0 以上 `engine.period` 以下）。区間は、気筒の 0° もまたがない。 */
 export function endsOf(engine: Engine, { from, next }: Pick<Passed, 'from' | 'next'>, cylinder: number): readonly [start: number, end: number] {
   const cycles = [from, next].map((state) => cylinderCycle(engine, state, cylinder)) as [number, number];
   const cycle = Math.min(...cycles);
-  return [(cycles[0] - cycle) * CYCLE + angleIn(engine, from, cylinder), (cycles[1] - cycle) * CYCLE + angleIn(engine, next, cylinder)];
+  return [(cycles[0] - cycle) * engine.period + angleIn(engine, from, cylinder), (cycles[1] - cycle) * engine.period + angleIn(engine, next, cylinder)];
 }
 
 /**
@@ -66,7 +66,7 @@ export function accountsOf(engine: Engine, sections: readonly Passed[], cylinder
   for (const section of sections) {
     if (isClosed) strokes.push([]);
     strokes.at(-1)?.push(section);
-    isClosed = angleIn(engine, section.next, cylinder) % 180 === 0 || hasEnded(engine, section.next);
+    isClosed = angleIn(engine, section.next, cylinder) % (engine.period / 4) === 0 || hasEnded(engine, section.next);
   }
   return strokes.map((parts) => {
     const [first, last] = [parts[0], parts.at(-1)] as [Passed, Passed];
@@ -74,7 +74,7 @@ export function accountsOf(engine: Engine, sections: readonly Passed[], cylinder
     const [, end] = endsOf(engine, last, cylinder);
     const gas = parts.reduce((sum, { balance }) => sum + gasWorkOf(balance, cylinder), 0);
     return {
-      stroke: strokeBetween(start, middle),
+      stroke: strokeBetween(start, middle, engine.period),
       start,
       end,
       before: energyAt(first.from),

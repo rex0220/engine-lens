@@ -7,7 +7,7 @@ import { advance as advanceWith } from '../src/engine/section';
 import { gasTorque, kineticEnergy } from '../src/engine/state';
 import { LAYOUT_IDS, type LayoutId, LAYOUTS } from '../src/share/layout';
 import {
-  arranged, engineOf, ENOUGH, isBalanced, isDeepFrozen, type Json, move, MULTI, randomNumbers, rpmOf, run, totalAngle, untilZero, withState,
+  arranged, CYCLE, cylindersOf, engineOf, ENOUGH, isBalanced, isDeepFrozen, type Json, move, MULTI, neighbor, randomNumbers, rpmOf, run, totalAngle, untilZero, withState,
 } from './helpers';
 
 // 多気筒（docs/architecture.md 6.3・6.9）。画面は tests/ui/cylinders.test.tsx、共有 URL は share-multi.test.ts。
@@ -15,13 +15,6 @@ import {
 const engines = new Map(LAYOUT_IDS.map((name) => [name, engineOf(arranged(name))]));
 const engine = (name: LayoutId): Engine => engines.get(name)!;
 const delaysOf = (name: LayoutId): readonly number[] => LAYOUTS[name].delays;
-/** `steps` 個となりの数。 */
-function neighbor(value: number, steps: number): number {
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, value);
-  view.setBigInt64(0, view.getBigInt64(0) + BigInt(steps));
-  return view.getFloat64(0);
-}
 /** 始めから、`count` 区間の状態。 */
 function statesOf(target: Engine, count: number, from = initialState(target)): State[] {
   const states = [from];
@@ -52,11 +45,11 @@ describe('気筒の角度（AD-26、TST-06）', () => {
       if (delay === 0) continue;
       const strokes = [-3, -2, -1, 0, 1, 2].map((steps) => {
         const angle = neighbor(delay, steps);
-        expect(cylinderAngle(angle, delay)).toBeLessThan(720);
+        expect(cylinderAngle(angle, delay, CYCLE)).toBeLessThan(720);
         // 速さ 0 の状態は、目盛りの外でも共有できる
         const state = restoreState(engine(name), withState(still, { angle }));
         expect(state?.angle).toBe(angle);
-        expect(strokeAt(cylinderAngle(angle, delay))).toBe(inspect(engine(name), state!, cylinder).stroke);
+        expect(strokeAt(cylinderAngle(angle, delay, CYCLE), CYCLE)).toBe(inspect(engine(name), state!, cylinder).stroke);
         return inspect(engine(name), state!, cylinder).stroke;
       });
       expect(strokes, `${delay}°`).toEqual(['exhaust', 'exhaust', 'exhaust', 'intake', 'intake', 'intake']);
@@ -68,14 +61,14 @@ describe('気筒の角度（AD-26、TST-06）', () => {
       for (const [edge, before, after] of [[180, 'intake', 'compression'], [360, 'compression', 'expansion'], [540, 'expansion', 'exhaust']] as const) {
         const crank = (delay + edge) % 720;
         const strokeOf = (angle: number) => {
-          const local = cylinderAngle(angle, delay);
+          const local = cylinderAngle(angle, delay, CYCLE);
           expect(Math.abs(local - edge), `${angle}° の ${delay}° 遅れ`).toBeLessThan(1e-12);
-          return strokeAt(local);
+          return strokeAt(local, CYCLE);
         };
         // クランクの 0° の手前は、720° の手前
         expect([-6, -3, -2, -1].map((steps) => strokeOf(neighbor(crank || 720, steps))), `${cylinder + 1} 番の ${edge}°`).toEqual(Array(4).fill(before));
         expect([0, 1, 2, 3].map((steps) => strokeOf(neighbor(crank, steps))), `${cylinder + 1} 番の ${edge}°`).toEqual(Array(4).fill(after));
-        expect(cylinderAngle(crank, delay)).toBe(edge);
+        expect(cylinderAngle(crank, delay, CYCLE)).toBe(edge);
       }
     }
   });
@@ -90,7 +83,7 @@ describe('気筒の角度（AD-26、TST-06）', () => {
         const until = crank === 0 || edge === 720 ? -1 : 300;
         for (let steps = -300; steps <= until; steps += 1) {
           const angle = neighbor(crank || 720, steps);
-          const local = cylinderAngle(angle, delay);
+          const local = cylinderAngle(angle, delay, CYCLE);
           if (local < last) throw new Error(`${delay}° 遅れの ${edge}° の ${steps} 個となりで、${last}° から ${local}° に戻った`);
           last = local;
           // 引き算の丸めで境目に着く所は、境目の 1 つ手前の数
@@ -109,13 +102,13 @@ describe('気筒の角度（AD-26、TST-06）', () => {
     for (const [i, stroke] of strokes.entries()) {
       const [from, to] = [i * 180, (i + 1) * 180] as const;
       for (const [start, end] of [[from, to], [from, from + 15], [to - 15, to], [neighbor(to, -1), to], [neighbor(to, -3), to], [from, neighbor(from, 1)]] as const) {
-        expect([strokeBetween(start, end), strokeBetween(end, start)], `${start}〜${end}`).toEqual([stroke, stroke]);
+        expect([strokeBetween(start, end, CYCLE), strokeBetween(end, start, CYCLE)], `${start}〜${end}`).toEqual([stroke, stroke]);
       }
     }
   });
 
   it('遅れが 0 なら、720 も、ごく小さい負の角度も、そのまま返す（付録 D.1）', () => {
-    for (const angle of [0, 14.999999999999998, 719.9999999999999, 720, -1e-13]) expect(cylinderAngle(angle, 0)).toBe(angle);
+    for (const angle of [0, 14.999999999999998, 719.9999999999999, 720, -1e-13]) expect(cylinderAngle(angle, 0, CYCLE)).toBe(angle);
   });
 
   it('格子に乗った角度は、クランクの角度に直しても格子に乗り、同じ角度になるものは、ちょうど同じ数になる（AD-14）', () => {
@@ -124,11 +117,11 @@ describe('気筒の角度（AD-26、TST-06）', () => {
       for (let i = 0; i < 300; i += 1) {
         const crank = Math.floor(random() * 720e6) / 1e6;
         const angle = Math.round(((crank - delay + 720) % 720) * 1e6) / 1e6;
-        if (crankAngle(angle, delay) !== crank) throw new Error(`${angle}° の ${delay}° 遅れは ${crankAngle(angle, delay)}°（${crank}° のはず）`);
-        expect(Math.abs(cylinderAngle(crank, delay) - angle)).toBeLessThan(1e-9);
+        if (crankAngle(angle, delay, CYCLE) !== crank) throw new Error(`${angle}° の ${delay}° 遅れは ${crankAngle(angle, delay, CYCLE)}°（${crank}° のはず）`);
+        expect(Math.abs(cylinderAngle(crank, delay, CYCLE) - angle)).toBeLessThan(1e-9);
       }
     }
-    expect([crankAngle(360, 360), crankAngle(0, 540), crankAngle(710, 360)]).toEqual([0, 540, 350]);
+    expect([crankAngle(360, 360, CYCLE), crankAngle(0, 540, CYCLE), crankAngle(710, 360, CYCLE)]).toEqual([0, 540, 350]);
   });
 });
 
@@ -426,7 +419,8 @@ describe('途中の値（UI-05・UI-15、AD-20）', () => {
 describe('台を揺らす力と偶力（PHY-10）', () => {
   /** 部品の位置を時間で 2 回数値微分して求めた、力と偶力。エンジンの力の式は使わない。 */
   function numericShake(target: Engine, state: State): number[] {
-    const { balancer, cylinders } = target.definition;
+    const { balancer } = target.definition;
+    const cylinders = cylindersOf(target);
     const count = cylinders.length;
     /** 短い時間 `time` の後の、クランクの角度 */
     const angleAfter = (time: number): number => {
@@ -519,7 +513,7 @@ describe('履歴と、気筒の選択（STP-02〜STP-05・STP-11）', () => {
       for (let stroke = 1; stroke <= 5; stroke += 1) {
         expect(session.nextStroke(cylinder)).toBeNull();
         do plain.step();
-        while (cylinderAngle(plain.current.state.angle, delay) % 180 !== 0);
+        while (cylinderAngle(plain.current.state.angle, delay, CYCLE) % 180 !== 0);
         expect(session.current).toEqual(plain.current);
         expect(session.current.events.some((event) => event.cylinder === cylinder && event.kind.endsWith('-center'))).toBe(true);
       }

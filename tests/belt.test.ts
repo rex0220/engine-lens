@@ -3,7 +3,7 @@ import { type Engine, initialState, type ValveName, valveAreaAt } from '../src/e
 import { advance } from '../src/engine/section';
 import { foldAngle } from '../src/engine/units';
 import { mergeZones, narrowestBetween, type TickZone } from '../src/engine/valves';
-import { belted, changed, diesel, engineOf, hydrogen, isDeepFrozen, type Json, knocking, MULTI, overlapped, picker, problems, randomDefinition, randomNumbers, repeated, run, sample } from './helpers';
+import { belted, changed, CYCLE, diesel, engineOf, hydrogen, isDeepFrozen, type Json, knocking, MULTI, overlapped, picker, problems, randomDefinition, randomNumbers, repeated, run, sample } from './helpers';
 
 const VALVES: readonly ValveName[] = ['exhaust', 'intake'];
 const trainOf = (engine: Engine) => {
@@ -108,7 +108,7 @@ describe('揚程とすき間（PHY-17）', () => {
     const { chambers: [chamber] } = engine;
     for (const valve of VALVES) {
       const { area, open, close } = chamber[valve];
-      for (let angle = 0; angle < 720; angle += 3.7) expect(trainOf(engine).liftAt(valve, angle) / 0.0075).toBeCloseTo(valveAreaAt(chamber[valve], angle) / area, 14);
+      for (let angle = 0; angle < 720; angle += 3.7) expect(trainOf(engine).liftAt(valve, angle) / 0.0075).toBeCloseTo(valveAreaAt(chamber[valve], angle, CYCLE) / area, 14);
       expect(trainOf(engine).liftAt(valve, ((open + close) / 2 + 720) % 720)).toBeCloseTo(0.0075, 15);
     }
   });
@@ -177,7 +177,7 @@ describe('当たる範囲（PHY-17・STP-15、AD-48、付録 G.3）', () => {
         ratio(value)(json);
         json.intake.open = open;
       }));
-      if (foldAngle(Math.round((open + 30) * 1e6) / 1e6) !== tick) differs += 1;
+      if (foldAngle(Math.round((open + 30) * 1e6) / 1e6, CYCLE) !== tick) differs += 1;
       expect(engine.valveStops.find(({ forward }) => forward === 'intake-open')?.crank).toBe(tick);
       expect(trainOf(engine).contacts[0]?.from).toEqual({ angle: tick, valves: ['exhaust'] });
     }

@@ -3,7 +3,7 @@ import { initialState, inspect, type Point, type State, trace } from '../src/eng
 import { advance } from '../src/engine/section';
 import { sampleEngine } from '../src/share/experiment';
 import { elapsedOf, type Leg, shownIn, stateAt, totalAngle, travelled } from '../src/ui/model/reel';
-import { coldDiesel, diesel, engineOf, type Json, knocking, move, run, sample, SAMPLE_IDS } from './helpers';
+import { coldDiesel, CYCLE, diesel, engineOf, type Json, knocking, move, run, sample, SAMPLE_IDS } from './helpers';
 
 const idle = sampleEngine('idle-1');
 const early = sampleEngine('early-spark-1');
@@ -27,10 +27,10 @@ const timesIn = (points: readonly Point[], parts: number): number[] =>
 describe('区間の途中の瞬間（UI-05、5.5）', () => {
   it('点の時刻では、点の状態そのもの。範囲の外では、初めと終わりの状態', () => {
     const points = pointsOf(idle, initialState(idle));
-    for (const { elapsed, state } of points) expect(stateAt(points, elapsed)).toBe(state);
-    expect(stateAt(points, -1)).toBe(points[0]!.state);
-    expect(stateAt(points, 1)).toBe(points.at(-1)!.state);
-    expect(() => stateAt([], 0)).toThrow(RangeError);
+    for (const { elapsed, state } of points) expect(stateAt(points, elapsed, CYCLE)).toBe(state);
+    expect(stateAt(points, -1, CYCLE)).toBe(points[0]!.state);
+    expect(stateAt(points, 1, CYCLE)).toBe(points.at(-1)!.state);
+    expect(() => stateAt([], 0, CYCLE)).toThrow(RangeError);
   });
 
   // 早すぎる点火の 6〜14 区間には、点火・燃え終わり・逆転の直前と直後が入る
@@ -42,9 +42,9 @@ describe('区間の途中の瞬間（UI-05、5.5）', () => {
       const span = Math.max(...points.map(({ state }) => Math.abs(state.omega)));
       const highest = Math.max(...points.map(({ state }) => inspect(engine, state).pressure));
       advance(engine, from, { angle: 0.02, time: 5e-6 }, ({ elapsed, state }) => {
-        const shown = stateAt(points, elapsed);
+        const shown = stateAt(points, elapsed, CYCLE);
         compared += 1;
-        if (Math.abs(totalAngle(shown) - totalAngle(state)) > 2e-3) expect([id, totalAngle(state), totalAngle(shown)]).toEqual([id, totalAngle(state), totalAngle(state)]);
+        if (Math.abs(totalAngle(shown, CYCLE) - totalAngle(state, CYCLE)) > 2e-3) expect([id, totalAngle(state, CYCLE), totalAngle(shown, CYCLE)]).toEqual([id, totalAngle(state, CYCLE), totalAngle(state, CYCLE)]);
         // 止まる直前の、ごく遅い区間だけは、速さの曲がりが大きい（実測で最大 2.8%。ほかは 0.2% まで）
         expect(Math.abs(shown.omega - state.omega)).toBeLessThan(0.03 * span);
         expect(Math.abs(inspect(engine, shown).pressure - inspect(engine, state).pressure)).toBeLessThan(0.004 * highest);
@@ -59,7 +59,7 @@ describe('区間の途中の瞬間（UI-05、5.5）', () => {
     for (const from of starts(engine, 60)) {
       const points = pointsOf(engine, from);
       advance(engine, from, { angle: 0.02, time: 5e-6 }, ({ elapsed, state }) => {
-        const [shown, exact] = [stateAt(points, elapsed).chambers[0].autoignition!, state.chambers[0].autoignition!];
+        const [shown, exact] = [stateAt(points, elapsed, CYCLE).chambers[0].autoignition!, state.chambers[0].autoignition!];
         // 点火や着火のごく近くでは、刻みの違いで、前と後のどちらに入るかが変わる
         if (exact.progress === 1 || shown.progress === 1 || (shown.injected === null) !== (exact.injected === null) || (exact.progress === 0) !== (shown.progress === 0)) return;
         expect(Math.abs(shown.progress - exact.progress)).toBeLessThan(0.03);
@@ -69,7 +69,7 @@ describe('区間の途中の瞬間（UI-05、5.5）', () => {
         waited += 1;
       });
       for (const elapsed of timesIn(points, 5)) {
-        const { progress, delay, endGas } = inspect(engine, stateAt(points, elapsed)).autoignition!;
+        const { progress, delay, endGas } = inspect(engine, stateAt(points, elapsed, CYCLE)).autoignition!;
         expect([progress, delay ?? 0, endGas ?? 0].every((value) => Number.isFinite(value) && value >= 0) && progress <= 1).toBe(true);
       }
     }
@@ -80,14 +80,14 @@ describe('区間の途中の瞬間（UI-05、5.5）', () => {
     const engine = sampleEngine(id);
     for (const from of starts(engine, 60)) {
       const points = pointsOf(engine, from);
-      const direction = Math.sign(totalAngle(points.at(-1)!.state) - totalAngle(from));
-      let before = totalAngle(from);
+      const direction = Math.sign(totalAngle(points.at(-1)!.state, CYCLE) - totalAngle(from, CYCLE));
+      let before = totalAngle(from, CYCLE);
       for (const elapsed of timesIn(points, 5)) {
-        const state = stateAt(points, elapsed);
+        const state = stateAt(points, elapsed, CYCLE);
         const { angle } = state;
         expect(angle >= 0 && angle < 720).toBe(true);
-        expect(direction * (totalAngle(state) - before)).toBeGreaterThanOrEqual(-1e-9);
-        before = totalAngle(state);
+        expect(direction * (totalAngle(state, CYCLE) - before)).toBeGreaterThanOrEqual(-1e-9);
+        before = totalAngle(state, CYCLE);
         const { pressure, temperature, rpm, torque, kineticEnergy } = inspect(engine, state);
         expect([pressure, temperature, rpm, torque.net, kineticEnergy].every(Number.isFinite)).toBe(true);
       }
@@ -97,10 +97,10 @@ describe('区間の途中の瞬間（UI-05、5.5）', () => {
   it('0° をまたぐ区間でも、サイクルの番号が合う。ごくわずかに手前なら、720° にせず 0° とする', () => {
     const at = (cycle: number, angle: number, omega: number, elapsed: number): Point => ({ elapsed, state: { ...initialState(idle), cycle, angle, omega } });
     const forward = [at(3, 719, 100, 0), at(4, 1, 100, 3.5e-4)];
-    expect([stateAt(forward, 1e-4), stateAt(forward, 2.5e-4)].map(({ cycle, angle }) => [cycle, angle > 700])).toEqual([[3, true], [4, false]]);
+    expect([stateAt(forward, 1e-4, CYCLE), stateAt(forward, 2.5e-4, CYCLE)].map(({ cycle, angle }) => [cycle, angle > 700])).toEqual([[3, true], [4, false]]);
     const backward = [at(4, 1, -100, 0), at(3, 719, -100, 3.5e-4)];
-    expect([stateAt(backward, 1e-4), stateAt(backward, 2.5e-4)].map(({ cycle, angle }) => [cycle, angle > 700])).toEqual([[4, false], [3, true]]);
-    const barely = stateAt([at(0, 0, -1e-15, 0), at(-1, 719.9999999999999, -1e-15, 1)], 0.5);
+    expect([stateAt(backward, 1e-4, CYCLE), stateAt(backward, 2.5e-4, CYCLE)].map(({ cycle, angle }) => [cycle, angle > 700])).toEqual([[4, false], [3, true]]);
+    const barely = stateAt([at(0, 0, -1e-15, 0), at(-1, 719.9999999999999, -1e-15, 1)], 0.5, CYCLE);
     expect([barely.cycle, barely.angle]).toEqual([0, 0]);
   });
 
@@ -110,7 +110,7 @@ describe('区間の途中の瞬間（UI-05、5.5）', () => {
     const spark = points.find(({ state }) => state.chambers[0].fired)!;
     expect(spark.state.angle).toBeCloseTo(320, 9);
     for (const elapsed of timesIn(points, 7)) {
-      const [{ fired, burn }] = stateAt(points, elapsed).chambers;
+      const [{ fired, burn }] = stateAt(points, elapsed, CYCLE).chambers;
       expect([elapsed, fired, burn !== null]).toEqual([elapsed, elapsed >= spark.elapsed, elapsed >= spark.elapsed]);
       if (burn !== null) expect(burn.age).toBeCloseTo(elapsed - spark.elapsed, 12);
     }
@@ -120,19 +120,19 @@ describe('区間の途中の瞬間（UI-05、5.5）', () => {
     const { points, events, next } = trace(idle, initialState(idle))!;
     const leg: Leg = { position: 7, points, events, seconds: 0.4, isBackward: false };
     expect(elapsedOf(leg)).toBe(next.time);
-    expect(shownIn(leg, 0)).toEqual({ state: initialState(idle), events, position: 7, elapsed: 0 });
-    expect(shownIn(leg, 0.1).state.time).toBeCloseTo(next.time / 4, 12);
-    expect(shownIn(leg, 9).state).toBe(points.at(-1)!.state);
+    expect(shownIn(leg, 0, CYCLE)).toEqual({ state: initialState(idle), events, position: 7, elapsed: 0 });
+    expect(shownIn(leg, 0.1, CYCLE).state.time).toBeCloseTo(next.time / 4, 12);
+    expect(shownIn(leg, 9, CYCLE).state).toBe(points.at(-1)!.state);
     const back: Leg = { ...leg, isBackward: true };
-    expect(shownIn(back, 0)).toEqual({ state: points.at(-1)!.state, events, position: 7, elapsed: next.time });
-    expect(shownIn(back, 0.1).state.time).toBeCloseTo((next.time * 3) / 4, 12);
-    expect(shownIn(back, 0.4).state).toBe(points[0]!.state);
+    expect(shownIn(back, 0, CYCLE)).toEqual({ state: points.at(-1)!.state, events, position: 7, elapsed: next.time });
+    expect(shownIn(back, 0.1, CYCLE).state.time).toBeCloseTo((next.time * 3) / 4, 12);
+    expect(shownIn(back, 0.4, CYCLE).state).toBe(points[0]!.state);
   });
 
   it('進んだ角度は、向きによらず、サイクルをまたいでも数える', () => {
     const engine = engineOf(sample('idle-1'));
     const at720 = run(engine, initialState(engine), ({ cycle }) => cycle === 1).state;
     const { next } = move(engine, at720);
-    expect([travelled(initialState(engine), at720), travelled(next, at720)]).toEqual([720, 15]);
+    expect([travelled(initialState(engine), at720, CYCLE), travelled(next, at720, CYCLE)]).toEqual([720, 15]);
   });
 });

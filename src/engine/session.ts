@@ -150,7 +150,7 @@ export function createSession(engine: Engine, options: SessionOptions = {}): Ses
         const halt = step();
         if (halt !== null) return halt;
         const { cause, state } = record(position);
-        if (cause.type === 'section' && (cylinderAngle(state.angle, delay) % 180 === 0 || state.omega === 0 || hitOf(engine, state) !== null)) return null;
+        if (cause.type === 'section' && (cylinderAngle(state.angle, delay, engine.period) % (engine.period / 4) === 0 || state.omega === 0 || hitOf(engine, state) !== null)) return null;
       }
     },
     stepBack() {

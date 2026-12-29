@@ -32,7 +32,7 @@ export interface Hydrogen {
   readonly lit: Lit;
 }
 export interface ChamberState extends Gas {
-  /** この圧縮で、点火か噴射を済ませたか。自然に火が付いたときも真。気筒の角度で 180° を通ると偽に戻る（AD-15） */
+  /** この圧縮で、点火か噴射を済ませたか。自然に火が付いたときも真。圧縮の始まり（ピストンなら、気筒の角度で 180°）を通ると偽に戻る（AD-15） */
   readonly fired: boolean;
   /** 燃えている途中なら、燃え始めからの時間と、燃える時間（秒） */
   readonly burn: { readonly age: number; readonly duration: number } | null;
@@ -46,7 +46,7 @@ export interface ChamberState extends Gas {
 export interface State {
   /** 何サイクル目か。逆転すれば減る */
   readonly cycle: number;
-  /** クランクの角度（度）。0 以上 720 未満（AD-04） */
+  /** クランクの角度（度）。0 以上、1 サイクルの長さ（`engine.period`）未満（AD-04・AD-52） */
   readonly angle: number;
   /** 回転の速さ（rad/s）。正が正転 */
   readonly omega: number;
@@ -75,9 +75,9 @@ export function freezeState(state: State): State {
 }
 
 /** 回っているもの全体の運動エネルギー（J）。往復する部品のぶんを含む。 */
-export function kineticEnergy({ inertia, chambers }: Engine, angle: number, omega: number): number {
+export function kineticEnergy({ period, inertia, chambers }: Engine, angle: number, omega: number): number {
   let whole = inertia;
-  for (const { delay, shapeAt } of chambers) whole += shapeAt(cylinderAngle(angle, delay)).inertia;
+  for (const { delay, shapeAt } of chambers) whole += shapeAt(cylinderAngle(angle, delay, period)).inertia;
   return (whole * omega * omega) / 2;
 }
 
@@ -91,7 +91,7 @@ export function cylinderOf({ chambers }: Engine, state: State, cylinder: number)
 /** 1 つの気筒のガスが、クランクを回すトルク（N·m）。大気圧との差で決まる。 */
 export function cylinderTorque(engine: Engine, state: State, cylinder: number): number {
   const [{ delay, shapeAt }, { energy }] = cylinderOf(engine, state, cylinder);
-  const { volume, volumeSlope } = shapeAt(cylinderAngle(state.angle, delay));
+  const { volume, volumeSlope } = shapeAt(cylinderAngle(state.angle, delay, engine.period));
   return (pressureOf(engine.gas, energy, volume) - AMBIENT.pressure) * volumeSlope;
 }
 /** すべての気筒のガスが、クランクを回すトルク（N·m）。1 番から順に足す（AD-25）。 */

@@ -6,6 +6,7 @@ import { build, sampleEngine, settingsOf } from '../src/share/experiment';
 import { createPlayer, type Player, type PlayerOptions, type Slowness } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller, KEEP_SECONDS, type Teller } from '../src/ui/model/teller';
+import { CYCLE } from './helpers';
 
 const FRAME = 1 / 60;
 interface Playing {
@@ -124,7 +125,7 @@ describe('解説を書き換えるとき（UI-04、GEN-04）', () => {
       frame();
       age += 1;
       const { position, elapsed } = player.shown;
-      const now = strokeAt(player.recordAt(elapsed === null ? position : position - 1).state.angle);
+      const now = strokeAt(player.recordAt(elapsed === null ? position : position - 1).state.angle, CYCLE);
       const { headline } = teller.story!;
       if (now !== stroke) {
         // 前の行程の解説を書いてから、1 秒たっているか
@@ -274,7 +275,7 @@ describe('見る気筒を替えたら、解説もすぐ書き直す（UI-11、2a
       const { story } = teller;
       const delay = player.engine.chambers[cylinder]!.delay;
       const { cycle, angle } = player.recordAt(finished).state;
-      expect(story).toMatchObject({ seat: { number: cylinder + 1 }, headline: { kind: 'stroke', cycle, stroke: strokeAt(cylinderAngle(angle, delay)) } });
+      expect(story).toMatchObject({ seat: { number: cylinder + 1 }, headline: { kind: 'stroke', cycle, stroke: strokeAt(cylinderAngle(angle, delay, CYCLE), CYCLE) } });
       let kept = 0;
       while (teller.story === story && kept < 2) {
         frame();
@@ -301,7 +302,7 @@ describe('見る気筒を替えたら、解説もすぐ書き直す（UI-11、2a
           const { delay } = player.engine.chambers[cylinder]!;
           const { angle } = player.recordAt(zero).state;
           // 次の逆転が来るまでは、初めの逆転のまま
-          if (player.finished === zero) expect(teller.story).toMatchObject({ seat: { number: cylinder + 1 }, headline: { ending: 'reversed', end: cylinderAngle(angle, delay) } });
+          if (player.finished === zero) expect(teller.story).toMatchObject({ seat: { number: cylinder + 1 }, headline: { ending: 'reversed', end: cylinderAngle(angle, delay, CYCLE) } });
         }
         frame();
       }
@@ -324,7 +325,7 @@ describe('見る気筒を替えたら、解説もすぐ書き直す（UI-11、2a
     teller.see(3);
     const { cycle, angle } = player.recordAt(seen).state;
     expect(teller.story).toMatchObject({ seat: { number: 4 }, headline: { cycle, stroke: 'compression' } });
-    expect(cylinderAngle(angle, 600)).toBe(180);
+    expect(cylinderAngle(angle, 600, CYCLE)).toBe(180);
   });
 
   it('逆転の記録が捨てられた後に替えても、例外を出さず、いまの行程を書く', () => {

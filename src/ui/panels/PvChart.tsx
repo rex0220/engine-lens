@@ -21,8 +21,8 @@ function planOf(engine: Engine, span: Span, lone: State | null, cylinder: number
   const [top, bottom] = [plain ? 7 : FONT + 10, height - (plain ? 17 : 31)];
   const rows = ticksOf(0, pressure(highest), rowsIn(bottom - top), LEAST_SPAN);
   const area: Area = { left: gutterFor(rows), right: width - 14, top, bottom };
-  // いちばん大きい容積は、下死点のもの。どの気筒も同じ
-  const columns = ticksOf(0, volume(engine.chambers[0].shapeAt(180).volume), Math.min(Math.max(Math.floor((area.right - area.left) / 60), 3), 8), 1);
+  // いちばん大きい容積は、下死点（1 行程の終わり）のもの。どの気筒も同じ
+  const columns = ticksOf(0, volume(engine.chambers[0].shapeAt(engine.period / 4).volume), Math.min(Math.max(Math.floor((area.right - area.left) / 60), 3), 8), 1);
   const [x, y] = [scale(0, columns.high, area.left, area.right), scale(0, rows.high, bottom, top)];
   const draw = (samples: readonly Sample[]): string => lineOf(samples, (sample) => x(volume(sample.volume)), (sample) => y(pressure(sample.pressure)));
   return {

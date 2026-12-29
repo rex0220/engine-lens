@@ -59,7 +59,7 @@ export function VibrationPanel({ player: { engine, shown }, recent, text }: Pick
   const { near, far } = recent.at(shown.position);
   const sections = [...far, ...near];
   // 見せている途中の区間は、見せ終えてから入れる
-  const average = averageOf(lastCycleOf(shown.elapsed === null ? sections : sections.slice(0, -1)));
+  const average = averageOf(lastCycleOf(shown.elapsed === null ? sections : sections.slice(0, -1), engine.period), engine.period);
   const { rpm } = average;
   const now = shake(engine, shown.state);
   const { plain, balanced } = shakeOrders(engine, rpm ?? 0);

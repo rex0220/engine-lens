@@ -1,4 +1,4 @@
-import { CYCLE, type Engine } from '../../engine';
+import type { Engine } from '../../engine';
 import type { LayoutId } from '../../share/layout';
 import type { Text } from '../../text';
 import { degrees } from '../../text/format';
@@ -55,7 +55,7 @@ function Cylinder({ member: { stroke, burning, pose: { pin: [, pin], wrist, crow
 }
 
 /** 一覧の 1 行: 行程の帯と、点火の印。 */
-function PhaseRow({ bars, spark, number, isChosen, y, chart: { left, rowHeight }, x, text }: { readonly bars: readonly Bar[]; readonly spark: number | null; readonly number: number; readonly isChosen: boolean; readonly y: number; readonly chart: Chart; readonly x: (angle: number) => number; readonly text: Text }) {
+function PhaseRow({ bars, spark, number, isChosen, y, chart: { left, right, rowHeight }, x, text }: { readonly bars: readonly Bar[]; readonly spark: number | null; readonly number: number; readonly isChosen: boolean; readonly y: number; readonly chart: Chart; readonly x: (angle: number) => number; readonly text: Text }) {
   const middle = y + rowHeight / 2;
   return (
     <>
@@ -82,7 +82,7 @@ function PhaseRow({ bars, spark, number, isChosen, y, chart: { left, rowHeight }
         );
       })}
       {spark === null ? null : <path data-part="spark-angle" transform={`translate(${x(spark)} ${middle})`} d="M-5 -4H5L0 5z" className="fill-burning stroke-panel" strokeWidth={1} style={{ paintOrder: 'stroke' }} />}
-      {isChosen ? <rect x={left - 20} y={y} width={x(CYCLE) - left + 20} height={rowHeight} rx={2} className="fill-none stroke-here" strokeWidth={1.5} /> : null}
+      {isChosen ? <rect x={left - 20} y={y} width={right - left + 20} height={rowHeight} rx={2} className="fill-none stroke-here" strokeWidth={1.5} /> : null}
     </>
   );
 }
@@ -101,16 +101,17 @@ interface RowFigureProps {
 }
 
 /**
- * 全部の気筒の図（UI-12）。上は横から見た気筒、下は 720° の一覧。押すと、その気筒を選ぶ。
+ * 全部の気筒の図（UI-12）。上は横から見た気筒、下は 1 サイクルの一覧。押すと、その気筒を選ぶ。
  * キーボードでは、同じことを、上の「気筒」のボタンで行う。
  */
 export function RowFigure({ engine, layout, shown: { state }, cylinder: chosen, onChoose, size, isSmall, text }: RowFigureProps) {
   const { figures: { names, named }, row: t, settings: { layouts } } = text;
+  const { period } = engine;
   const body = bodyOf(engine);
   const plan = rowPlan(engine, body, size, isSmall);
   const { centers, pitch, top, axis, bottom, chart, scale } = plan;
   const members = membersOf(engine, state);
-  const x = scaleOf(0, CYCLE, chart?.left ?? 0, chart?.right ?? 0);
+  const x = scaleOf(0, period, chart?.left ?? 0, chart?.right ?? 0);
   const floor = chart === null ? 0 : chart.top + members.length * chart.rowHeight;
   return (
     <>
@@ -127,12 +128,12 @@ export function RowFigure({ engine, layout, shown: { state }, cylinder: chosen, 
             {members.map(({ spark }, i) => (
               <g key={i} data-row={i + 1} onClick={() => onChoose(i)} className="cursor-pointer">
                 <rect x={0} y={chart.top + i * chart.rowHeight} width={size.width} height={chart.rowHeight} className="fill-transparent" />
-                <PhaseRow bars={barsOf(engine.chambers[i] ?? engine.chambers[0])} spark={spark} number={i + 1} isChosen={i === chosen} y={chart.top + i * chart.rowHeight} chart={chart} x={x} text={text} />
+                <PhaseRow bars={barsOf(engine.chambers[i] ?? engine.chambers[0], period)} spark={spark} number={i + 1} isChosen={i === chosen} y={chart.top + i * chart.rowHeight} chart={chart} x={x} text={text} />
               </g>
             ))}
             <path data-part="now" d={`M${x(state.angle)} ${chart.top - 3}V${floor + 3}`} className="stroke-here" strokeWidth={2} pointerEvents="none" />
-            {[0, 180, 360, 540, 720].map((angle) => (
-              <text key={angle} x={angle === CYCLE ? chart.right + 6 : x(angle)} y={floor + FONT + 2} textAnchor={angle === CYCLE ? 'end' : 'middle'}>
+            {[0, 1, 2, 3, 4].map((i) => (i * period) / 4).map((angle) => (
+              <text key={angle} x={angle === period ? chart.right + 6 : x(angle)} y={floor + FONT + 2} textAnchor={angle === period ? 'end' : 'middle'}>
                 {degrees(angle)}
               </text>
             ))}

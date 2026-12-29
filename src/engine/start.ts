@@ -5,7 +5,7 @@ import { isOpenToward } from './ignition';
 import { directInjection } from './injection';
 import { advance } from './section';
 import { type ChamberState, freezeState, kineticEnergy, type State } from './state';
-import { CYCLE, RADIANS_PER_SECOND_PER_RPM } from './units';
+import { RADIANS_PER_SECOND_PER_RPM } from './units';
 
 /** 1 気筒だけを、ほとんど同じ速さで回すための、ごく重いはずみ車（kg·m²） */
 const HEAVY = 1e9;
@@ -20,9 +20,9 @@ function filled({ gas, fuel, ignitionDelay }: Engine, { shapeAt }: Chamber, angl
 }
 /** キックで始めるときの、吸い込んだばかりのガス。直噴で、吸気弁がもう閉じていれば、噴いた後にする（DEF-14、2cA-02） */
 function fresh(engine: Engine, chamber: Chamber, angle: number): ChamberState {
-  const { gas, fuel, definition } = engine;
+  const { gas, fuel, definition, period } = engine;
   const content = filled(engine, chamber, angle, AMBIENT.temperature, fuel.share, 0);
-  if (definition.fuel !== 'hydrogen' || definition.supply !== 'direct' || isOpenToward(chamber.intake, angle, 1)) return content;
+  if (definition.fuel !== 'hydrogen' || definition.supply !== 'direct' || isOpenToward(chamber.intake, angle, 1, period)) return content;
   const { injected, enthalpy } = directInjection(gas, fuel, content) ?? { injected: 0, enthalpy: 0 };
   return { ...content, mass: content.mass + injected, energy: content.energy + enthalpy, fuel: content.fuel + injected };
 }
@@ -34,7 +34,7 @@ function fresh(engine: Engine, chamber: Chamber, angle: number): ChamberState {
 function turned(engine: Engine, chamber: Chamber, from: State): ChamberState | null {
   const alone: Engine = { ...engine, inertia: HEAVY, chambers: [{ ...chamber, delay: 0 }], valveStops: engine.valveStops.filter(({ cylinder }) => cylinder === 0) };
   let state = from;
-  while (state.angle !== CYCLE - chamber.delay) {
+  while (state.angle !== engine.period - chamber.delay) {
     const result = advance(alone, state);
     if (result.type !== 'moved') return null;
     state = result.next;
@@ -45,7 +45,7 @@ function turned(engine: Engine, chamber: Chamber, from: State): ChamberState | n
 function start(engine: Engine): State | null {
   const { from, rpm, ...controls } = engine.definition.start;
   const isRunning = from === 'running';
-  // 弁とピストンの当たる範囲は、ほとんどが 0° を含む。下死点なら、どの定義でも範囲の外（AD-50）
+  // 弁とピストンの当たる範囲は、ほとんどが 0° を含む。下死点なら、どの定義でも範囲の外（AD-50）。ロータリーには、弁とピストンも、キックも無い
   const angle = isRunning ? (engine.valveTrain === null ? 0 : 540) : 180;
   const omega = rpm * RADIANS_PER_SECOND_PER_RPM;
   const [chamber] = engine.chambers;

@@ -1,4 +1,4 @@
-import { AMBIENT, type Chamber, type ChamberState, type ControlKey, controlOf, type Controls, CYCLE, type Engine, type EngineEvent, type EventKind, type Halt, type HistoryRecord, inspect, isDiesel, isHydrogen, isIgnitionOn, sparkAngle, type State, strokeAt, strokeBetween, type Surge, valveAreaAt } from '../engine';
+import { AMBIENT, type Chamber, type ChamberState, type ControlKey, controlOf, type Controls, type Engine, type EngineEvent, type EventKind, type Halt, type HistoryRecord, inspect, isDiesel, isHydrogen, isIgnitionOn, sparkAngle, type State, strokeAt, strokeBetween, type Surge, valveAreaAt } from '../engine';
 import { collisionOf, hasEnded } from './belt';
 import { angleIn, gasWorkOf, othersWorkOf } from './cylinder';
 import { type HydrogenNews, isBackfire } from './hydrogen';
@@ -57,7 +57,7 @@ const seatOf = ({ chambers: { length: count } }: Engine, cylinder: number): Seat
 
 /**
  * 見ている気筒の角度で書いた、できごと。ほかの気筒のものは入れない。
- * 速さが 0 になるのは、いつも区間の終わりで、どの気筒のものでもない。正転で着く 0° は、見出しと同じく 720° と書く。
+ * 速さが 0 になるのは、いつも区間の終わりで、どの気筒のものでもない。正転で着く 0° は、見出しと同じく、サイクルの終わりの角度（ピストンなら 720°）で書く。
  */
 function ownEvents(engine: Engine, section: Passage, cylinder: number): readonly EngineEvent[] {
   const [, end] = endsOf(engine, section, cylinder);
@@ -69,15 +69,15 @@ function ownEvents(engine: Engine, section: Passage, cylinder: number): readonly
 const othersSparks = ({ events }: Passage, cylinder: number): readonly Remaining[] =>
   events.flatMap(({ kind, angle, cylinder: owner }) => (kind === 'spark' && owner !== null && owner !== cylinder ? [{ kind, angle, cylinder: owner + 1 }] : []));
 
-const isStroke = ({ start, end }: Pick<StrokeAccount, 'start' | 'end'>): boolean => start !== end && end % 180 === 0;
+const isStroke = ({ start, end }: Pick<StrokeAccount, 'start' | 'end'>, { period }: Engine): boolean => start !== end && end % (period / 4) === 0;
 
 /** 行程の収支と、初めの記録が欠けていれば、その断り。 */
-function accountTopics(account: StrokeAccount, isPrevious = false): readonly Topic[] {
-  if (!isWhole(account)) {
+function accountTopics(engine: Engine, account: StrokeAccount, isPrevious = false): readonly Topic[] {
+  if (!isWhole(account, engine)) {
     const why = account.isFirst ? 'first' : account.count === 1 ? 'only' : 'lost';
     return [{ kind: 'account', account, extent: 'part', isPrevious }, { kind: 'partial', why }];
   }
-  return [{ kind: 'account', account, extent: isStroke(account) || account.after === 0 ? 'whole' : 'so-far', isPrevious }];
+  return [{ kind: 'account', account, extent: isStroke(account, engine) || account.after === 0 ? 'whole' : 'so-far', isPrevious }];
 }
 
 /**
@@ -91,9 +91,9 @@ export function ignitionOf(engine: Engine, section: Pick<Passage, 'from' | 'next
   const { controls, chambers } = section.next;
   const content = chambers[cylinder] as ChamberState;
   const [start, end] = endsOf(engine, section, cylinder);
-  if (end < start || strokeBetween(start, end) !== 'compression') return null;
+  if (end < start || strokeBetween(start, end, engine.period) !== 'compression') return null;
   // 進角を途中で大きくすると、点火の角度を通り過ぎていることがある。ちょうどその角度から出る区間も、点火しない（1C-06）
-  const isPast = end >= sparkAngle(controls);
+  const isPast = end >= sparkAngle(controls, engine.period);
   if (content.fired) return phaseOf(content) ?? (isDiesel(engine) ? 'unlit' : 'after');
   if ('injection' in controls) {
     if (!controls.injection) return 'injection-off';
@@ -104,7 +104,7 @@ export function ignitionOf(engine: Engine, section: Pick<Passage, 'from' | 'next
   return isPast ? 'missed' : 'before';
 }
 /** 点火の角度が来るはずだったのに、その前に火が付いたか */
-const isBeforeSpark = ({ controls }: State, angle: number): boolean => isIgnitionOn(controls) && angle < sparkAngle(controls);
+const isBeforeSpark = ({ period }: Engine, { controls }: State, angle: number): boolean => isIgnitionOn(controls) && angle < sparkAngle(controls, period);
 /** この区間で火が付いたなら、そのこと（2bD-02） */
 function litIn(engine: Engine, { next, burn, events }: Passage, cylinder: number): JustLit | null {
   const knock = eventOf(events, 'knock', cylinder);
@@ -112,14 +112,14 @@ function litIn(engine: Engine, { next, burn, events }: Passage, cylinder: number
   const lit = eventOf(events, 'ignition', cylinder);
   if (lit === null) return null;
   const delay = delayOf(engine, next, lit, cylinder);
-  if (lit.waited === null || delay === null) return { kind: 'early', isBeforeSpark: isBeforeSpark(next, lit.angle) };
+  if (lit.waited === null || delay === null) return { kind: 'early', isBeforeSpark: isBeforeSpark(engine, next, lit.angle) };
   return { kind: 'lit', injected: lit.waited.angle, delay, hasFuel: burn?.isReal === true };
 }
 function ignitionTopics(engine: Engine, account: StrokeAccount, sections: readonly Passage[], cylinder: number): readonly Topic[] {
   const { next } = sections.at(-1) as Passage;
   const phase = ignitionOf(engine, sections.at(-1) as Passage, cylinder);
   if (phase === null) return [];
-  if (phase === 'missed' || phase === 'injection-missed') return [{ kind: 'ignition', phase, angle: sparkAngle(next.controls) }];
+  if (phase === 'missed' || phase === 'injection-missed') return [{ kind: 'ignition', phase, angle: sparkAngle(next.controls, engine.period) }];
   if (phase === 'waiting') return [{ kind: 'ignition', phase, angle: (next.chambers[cylinder] as ChamberState).autoignition?.injected?.angle as number }];
   if (phase !== 'after' && phase !== 'lit') return [{ kind: 'ignition', phase }];
   const parts = sections.slice(-account.count);
@@ -139,8 +139,8 @@ function ignitionTopics(engine: Engine, account: StrokeAccount, sections: readon
 }
 
 /** 直近の行程のうち、いちばん勢いを失ったもの。いまの行程なら、書かない。 */
-function worstTopics(accounts: readonly StrokeAccount[]): readonly Topic[] {
-  const compared = accounts.slice(-COMPARED).filter(isWhole);
+function worstTopics(engine: Engine, accounts: readonly StrokeAccount[]): readonly Topic[] {
+  const compared = accounts.slice(-COMPARED).filter((account) => isWhole(account, engine));
   const lost = ({ before, after }: StrokeAccount): number => before - after;
   const [worst] = [...compared].sort((a, b) => lost(b) - lost(a));
   if (worst === undefined || worst === accounts.at(-1)) return [];
@@ -194,7 +194,7 @@ function burnTopics(engine: Engine, { from, next, burn, surge, air }: Passage, e
         return [{ kind: 'injected', angle, mass: event.injected, air: air as number, lit: lit && delay && { angle: lit.angle, delay }, hasFuel: lit === null || hasFuel }];
       }
       case 'ignition': {
-        if (event.waited === null) return [{ kind: 'early', angle, isBeforeSpark: isBeforeSpark(next, angle) }];
+        if (event.waited === null) return [{ kind: 'early', angle, isBeforeSpark: isBeforeSpark(engine, next, angle) }];
         // 同じ区間で噴いたなら、噴射の話題に書いてある
         if (eventOf(events, 'injection', cylinder) !== null) return [];
         const [start, end] = endsOf(engine, { from, next }, cylinder);
@@ -256,7 +256,7 @@ function hydrogenTopics(engine: Engine, section: Passage, events: readonly Engin
         // この区間で付いた火の燃え終わりは、できごとの行に書く
         if (burn === null || (firstLit >= 0 && i > firstLit)) return [];
         // 「点火から」と書けるのは、この圧縮で火花を出した後の火だけ。180° より前は、前の回の火花（8.6）
-        const isSpark = fired && !(sparked > i) && angle >= 180 && valveAreaAt(intake, angle) === 0;
+        const isSpark = fired && !(sparked > i) && angle >= 180 && valveAreaAt(intake, angle, engine.period) === 0;
         return [{ kind: 'burnt', angle, duration: burn.duration, since: isSpark ? 'spark' : 'ignition', returned: lit === null ? back : null }];
       }
       default:
@@ -289,7 +289,7 @@ function tellSection(engine: Engine, sections: readonly Passage[], urgent: reado
   const headline: Headline = {
     kind: 'section',
     cycle: cycleOf(section),
-    stroke: strokeBetween(start, end),
+    stroke: strokeBetween(start, end, engine.period),
     start,
     end,
     isBackward: end < start,
@@ -301,13 +301,13 @@ function tellSection(engine: Engine, sections: readonly Passage[], urgent: reado
   const unlit: readonly Topic[] = over === null ? [] : [{ kind: 'unlit', unlit: over }];
 
   const choose = (): readonly Topic[] => {
-    const told = accountTopics(account);
+    const told = accountTopics(engine, account);
     if (hit !== null) return [hit, ...told];
     if (ending !== null) {
       const fire = endingFire(engine, section, own, cylinder);
       // 入りきらなければ、収支の断りより、火が付いたことを残す（8.6）
       const kept = fire.length > 0 && urgent.length + told.length + fire.length > TOPICS ? told.slice(0, 1) : told;
-      return [...kept, ...unlit, ...fire, ...ignitionTopics(engine, account, sections, cylinder), ...worstTopics(accounts)];
+      return [...kept, ...unlit, ...fire, ...ignitionTopics(engine, account, sections, cylinder), ...worstTopics(engine, accounts)];
     }
     const usual = [pressureTopic(engine, section, cylinder), energyTopic(engine, section, cylinder)];
     const burning = isHydrogen(engine) ? hydrogenTopics(engine, section, own, cylinder) : burnTopics(engine, section, own, cylinder);
@@ -433,15 +433,15 @@ export function explainRun(engine: Engine, sections: readonly Passage[], cylinde
   // 境目に着いたところでは、次に進む行程を書く。速さが 0 なら、ガスの押す向きへ回り出す
   const isBack = collision?.isBackward ?? (next.omega === 0 ? inspect(engine, next).torque.gas : next.omega) < 0;
   const at = angleIn(engine, next, cylinder);
-  const angle = isBack ? (at === 0 ? CYCLE : at) - A_LITTLE : at;
+  const angle = isBack ? (at === 0 ? engine.period : at) - A_LITTLE : at;
 
   const accounts = accountsOf(engine, sections, cylinder);
-  const isOver = hasEnded(engine, next) || at % 180 === 0;
+  const isOver = hasEnded(engine, next) || at % (engine.period / 4) === 0;
   const finished = accounts.at(isOver ? -1 : -2);
   const [latest] = [...sections].reverse().flatMap((section) => milestonesIn(engine, section, cylinder).slice(-1).map((event) => ({ ...event, cycle: cycleOf(section) })));
-  const topics: Topic[] = finished === undefined ? [{ kind: 'first-stroke' }] : accountTopics(finished, collision === null).slice(0, 1) as Topic[];
+  const topics: Topic[] = finished === undefined ? [{ kind: 'first-stroke' }] : accountTopics(engine, finished, collision === null).slice(0, 1) as Topic[];
   if (latest !== undefined) topics.push({ kind: 'latest', ...latest });
   // サイクルの番号は、クランクで数える
   const cycle = collision?.cycle ?? next.cycle - (isBack && next.angle === 0 ? 1 : 0);
-  return { seat: seatOf(engine, cylinder), headline: { kind: 'stroke', cycle, stroke: collision?.stroke ?? strokeAt(angle), isBackward: isBack }, topics, events: [] };
+  return { seat: seatOf(engine, cylinder), headline: { kind: 'stroke', cycle, stroke: collision?.stroke ?? strokeAt(angle, engine.period), isBackward: isBack }, topics, events: [] };
 }

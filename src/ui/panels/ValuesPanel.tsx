@@ -1,4 +1,4 @@
-import { type ChamberState, CYCLE, type Engine, inspect, isDiesel, isHydrogen } from '../../engine';
+import { type ChamberState, type Engine, inspect, isDiesel, isHydrogen } from '../../engine';
 import { accountsOf, canAutoignite, chargeIn, eventOf, knockingIn, narrowerOf, returnedIn } from '../../explain';
 import { clearanceText, returnedText, type Text } from '../../text';
 import { degrees, fineDegrees, fixed, ignitionDelay, mass, millimeters, percent, progress, signed, temperature, time, torque, volume } from '../../text/format';
@@ -128,9 +128,9 @@ function Ignition({ text, ...seen }: Seen) {
   const { autoignition } = inspect(engine, state, cylinder);
   if (autoignition === null) return null;
   const { delay, endGas } = autoignition;
-  const near = lastCycleOf(finishedOf(seen));
+  const near = lastCycleOf(finishedOf(seen), engine.period);
   const knock = (): string => {
-    const found = knockingIn(near, averageOf(near).degrees >= CYCLE, cylinder);
+    const found = knockingIn(near, averageOf(near, engine.period).degrees >= engine.period, cylinder);
     if (found.kind === 'knock') return percent(found.left, 1);
     return { early: t.title, none, unknown }[found.kind];
   };
@@ -157,7 +157,7 @@ function Hydrogen({ text, ...seen }: Seen) {
   const { hydrogen, autoignition } = inspect(engine, state, cylinder);
   if (hydrogen === null || autoignition === null) return null;
   // 閉じたときの空気と、戻ったガスは、見せ終えた区間だけから読む（2cB-07）
-  const near = lastCycleOf(finishedOf(seen));
+  const near = lastCycleOf(finishedOf(seen), engine.period);
   const charge = chargeIn(near);
   const rows: readonly Row[] = [
     [t.share, percent(hydrogen.share, 1), t.shareNote],

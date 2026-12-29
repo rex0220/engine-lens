@@ -1,7 +1,7 @@
-import { type Chamber, crankAngle, CYCLE, cylinderAngle, type Engine, inspect, isIgnitionOn, sparkAngle, type State, type Stroke, strokeAt } from '../../engine';
+import { type Chamber, crankAngle, cylinderAngle, type Engine, inspect, isIgnitionOn, sparkAngle, type State, type Stroke, strokeAt } from '../../engine';
 import { type Body, type Pose, poseOf } from './cutaway';
 
-// 並びの図の、値と場所（docs/architecture.md 6.5、UI-12）。上に、横から見た全気筒、下に、クランクの角度で 720° の一覧を置く。
+// 並びの図の、値と場所（docs/architecture.md 6.5、UI-12）。上に、横から見た全気筒、下に、クランクの角度で 1 サイクルの一覧を置く。
 // ピストンとピンの高さは、断面図と同じ計算の値。気筒の間隔は、模式。
 
 /** 1 つの気筒の、いまのようす。 */
@@ -13,9 +13,10 @@ export interface Member {
   readonly spark: number | null;
 }
 export function membersOf(engine: Engine, state: State): readonly Member[] {
+  const { period } = engine;
   return engine.chambers.map(({ delay }, i) => {
     const { stroke, burning } = inspect(engine, state, i);
-    return { stroke, burning, pose: poseOf(engine, state, i), spark: isIgnitionOn(state.controls) ? crankAngle(sparkAngle(state.controls), delay) : null };
+    return { stroke, burning, pose: poseOf(engine, state, i), spark: isIgnitionOn(state.controls) ? crankAngle(sparkAngle(state.controls, period), delay, period) : null };
   });
 }
 
@@ -25,11 +26,12 @@ export interface Bar {
   readonly from: number;
   readonly to: number;
 }
-export function barsOf({ delay }: Pick<Chamber, 'delay'>): readonly Bar[] {
-  // クランクの 0° から 180° ごとに区切ると、行程の途中から始まることがある。行程の替わるところで区切る
-  const first = delay % 180;
-  const edges = [0, ...Array.from({ length: 4 }, (_, i) => first + i * 180), CYCLE].filter((edge, i, all) => edge !== all[i - 1]);
-  return edges.slice(0, -1).map((from, i) => ({ stroke: strokeAt(cylinderAngle(from, delay)), from, to: edges[i + 1] ?? CYCLE }));
+export function barsOf({ delay }: Pick<Chamber, 'delay'>, period: number): readonly Bar[] {
+  const stroke = period / 4;
+  // クランクの 0° から 1 行程ごとに区切ると、行程の途中から始まることがある。行程の替わるところで区切る
+  const first = delay % stroke;
+  const edges = [0, ...Array.from({ length: 4 }, (_, i) => first + i * stroke), period].filter((edge, i, all) => edge !== all[i - 1]);
+  return edges.slice(0, -1).map((from, i) => ({ stroke: strokeAt(cylinderAngle(from, delay, period), period), from, to: edges[i + 1] ?? period }));
 }
 
 /** 目盛りの文字の大きさ（ピクセル）。chart.tsx の FONT と同じ */

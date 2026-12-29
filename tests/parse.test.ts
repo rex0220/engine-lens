@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { advance, initialState, parseEngine } from '../src/engine';
 import { foldAngle } from '../src/engine/units';
 import { LAYOUT_IDS, LAYOUTS } from '../src/share/layout';
-import { arranged, belted, changed, coldDiesel, diesel, engineOf, hydrogen, isDeepFrozen, type Json, knocking, MULTI, problems, randomNumbers, repeated, sample, SAMPLE_IDS } from './helpers';
+import { arranged, belted, changed, coldDiesel, CYCLE, diesel, engineOf, hydrogen, isDeepFrozen, type Json, knocking, MULTI, problems, randomNumbers, repeated, sample, SAMPLE_IDS } from './helpers';
 
 const broken = (change: (json: Json) => void): string[] => problems(changed('idle-1', change));
 /** "a.b[0].c" の場所の値を書き換える。 */
@@ -373,7 +373,7 @@ describe('検査を通った定義（DEF-05・DEF-06・ENG-06）', () => {
         for (const each of [angle, crank]) expect([each, each >= 0 && each < 720]).toEqual([Math.round(each * 1e6) / 1e6, true]);
       }
       expect(engineOf(json).valveStops.slice(0, 4).map(({ angle }) => Math.round(angle * 1e6))).toEqual([open, close, begin, end].map((angle) => (Math.round(angle * 1e6) + teeth * 15e6 + 1440e6) % 720e6));
-      if ([open, end].some((angle) => foldAngle(angle) !== Math.round(foldAngle(angle) * 1e6) / 1e6)) differs += 1;
+      if ([open, end].some((angle) => foldAngle(angle, CYCLE) !== Math.round(foldAngle(angle, CYCLE) * 1e6) / 1e6)) differs += 1;
     }
     expect(differs).toBeGreaterThan(50);
   });

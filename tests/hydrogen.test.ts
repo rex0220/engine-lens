@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AMBIENT, type ControlChanges, createSession, type Engine, initialState, inspect, isHydrogen, type State, trace, valveAreaAt, withControls } from '../src/engine';
 import { directInjection } from '../src/engine/injection';
 import { advance, type EngineEvent } from '../src/engine/section';
-import { backfire, diesel, engineOf, held, hydrogen, isBalanced, type Json, knocking, move, problems, rateOf, rpmOf, run, sample, totalAngle, withState, ZERO } from './helpers';
+import { backfire, CYCLE, diesel, engineOf, held, hydrogen, isBalanced, type Json, knocking, move, problems, rateOf, rpmOf, run, sample, totalAngle, withState, ZERO } from './helpers';
 
 const mg = (kg: number): number => kg * 1e6;
 const named = <K extends EngineEvent['kind']>(events: readonly EngineEvent[], kind: K) => events.filter((event): event is EngineEvent & { readonly kind: K } => event.kind === kind);
@@ -255,12 +255,12 @@ describe('熱い所での着火（PHY-15、AD-41〜43）', () => {
           if (b.progress > a.progress) {
             gathered += 1;
             expect((b.progress - a.progress) / (span / delay)).toBeCloseTo(1, 5);
-            expect(valveAreaAt(engine.chambers[0].intake, middle)).toBeGreaterThan(0);
+            expect(valveAreaAt(engine.chambers[0].intake, middle, CYCLE)).toBeGreaterThan(0);
             expect([a.burn, b.burn]).toEqual([null, null]);
             for (const each of [last, now]) expect(inspect(engine, each).hydrogen?.share).toBeGreaterThan(0.04 * (1 - 2e-9));
           } else if (span > 0 && b.progress === a.progress) {
             // 足していないのは、弁が閉じているか、燃えているか、薄いとき
-            const isIdle = valveAreaAt(engine.chambers[0].intake, middle) === 0 || a.burn !== null || (inspect(engine, last).hydrogen?.share ?? 0) < 0.04;
+            const isIdle = valveAreaAt(engine.chambers[0].intake, middle, CYCLE) === 0 || a.burn !== null || (inspect(engine, last).hydrogen?.share ?? 0) < 0.04;
             expect(isIdle, `${last.angle}`).toBe(true);
           } else if (b.progress < a.progress) expect(b.progress).toBe(0);
           last = now;
@@ -418,7 +418,7 @@ describe('バックファイア（PHY-15、AD-45）', () => {
       let [state, isCounting, compared, uncounted] = [initialState(engine), false, 0, 0];
       for (let i = 0; i < 400; i += 1) {
         let [last, counted, whole] = [state, 0, 0];
-        const isOpen = (angle: number): boolean => valveAreaAt(intake, angle) > 0;
+        const isOpen = (angle: number): boolean => valveAreaAt(intake, angle, CYCLE) > 0;
         const result = advance(engine, state, undefined, ({ state: now }) => {
           if (now.time > last.time && isOpen((last.angle + now.angle) / 2)) {
             const isOut = inspect(engine, now).pressure > AMBIENT.pressure;
@@ -432,7 +432,7 @@ describe('バックファイア（PHY-15、AD-45）', () => {
         });
         if (result.type !== 'moved') break;
         const { next, returned: [returned] } = result;
-        if (valveAreaAt(exhaust, state.angle) === 0 && valveAreaAt(exhaust, next.angle) === 0) {
+        if (valveAreaAt(exhaust, state.angle, CYCLE) === 0 && valveAreaAt(exhaust, next.angle, CYCLE) === 0) {
           expect(mg(Math.abs((returned ?? NaN) - counted)), `${state.cycle} サイクル目 ${state.angle}°`).toBeLessThan(0.01); // 向きの変わる組の中の、入ったぶん
           compared += 1;
           if (whole - counted > 1e-7) uncounted += 1;

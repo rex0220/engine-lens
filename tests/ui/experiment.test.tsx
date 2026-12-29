@@ -9,7 +9,7 @@ import { createPlayer, type Player } from '../../src/ui/model/player';
 import { averageOf, createRecent } from '../../src/ui/model/recent';
 import { ComparePanel } from '../../src/ui/panels/ComparePanel';
 import { Cutaway } from '../../src/ui/panels/Cutaway';
-import { changed, engineOf } from '../helpers';
+import { changed, CYCLE, engineOf } from '../helpers';
 import { button, choose, figure, history, meter, part, pass, press, region, select, settle, show, slide, slider } from './page';
 import { frame, setCalm, setCost } from './setup';
 
@@ -404,7 +404,7 @@ describe('振動（UI-09・PHY-08、5.7・5.10）', () => {
     press('10 サイクル');
     settle();
     const player = skipped('balancer-1', 10);
-    const { rpm } = averageOf(createRecent(player).at(player.latest).near);
+    const { rpm } = averageOf(createRecent(player).at(player.latest).near, CYCLE);
     const { plain, balanced } = shakeOrders(player.engine, rpm!);
     const newtons = (value: number): string => `${Math.round(value).toLocaleString('en-US')} N`;
     expect(Object.fromEntries(rows())).toEqual({

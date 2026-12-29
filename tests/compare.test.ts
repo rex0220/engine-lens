@@ -7,7 +7,7 @@ import { type Comparer, createComparer, differencesBetween, type Outcome } from 
 import { openStart, openText, textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player, type PlayerOptions } from '../src/ui/model/player';
 import { averageOf, createRecent, lastCycleOf } from '../src/ui/model/recent';
-import { BELT, coldDiesel, diesel, engineOf, type Json, knocking, move, SAMPLE_IDS, totalAngle } from './helpers';
+import { BELT, coldDiesel, CYCLE, cylindersOf, diesel, engineOf, type Json, knocking, move, SAMPLE_IDS, totalAngle } from './helpers';
 
 const always = (): boolean => true;
 function settle(player: Player): void {
@@ -43,11 +43,11 @@ describe('直近の 720° ぶん（1A-07）', () => {
     const player = untilHalt(playerOf('light-flywheel-1'));
     const { near, far } = createRecent(player).at(player.latest);
     expect(far).toEqual([]);
-    const { degrees, rpm } = averageOf(near);
+    const { degrees, rpm } = averageOf(near, CYCLE);
     expect([Math.round(degrees), Math.round(rpm!)]).toEqual([447, 267]);
     const [first, last] = [player.recordAt(0).state, player.record.state];
     expect(rpm!).toBeCloseTo(degrees / 6 / (last.time - first.time), 6);
-    expect(averageOf([])).toEqual({ degrees: 0, rpm: null });
+    expect(averageOf([], CYCLE)).toEqual({ degrees: 0, rpm: null });
   });
 
   it('続いた区間の終わりから、720° に初めて届くところまでを取る。途中の区間で終わっても同じ', () => {
@@ -55,10 +55,10 @@ describe('直近の 720° ぶん（1A-07）', () => {
     const recent = createRecent(player);
     const whole = recent.at(player.latest);
     const sections = [...whole.far, ...whole.near];
-    expect(lastCycleOf(sections)).toEqual(whole.near);
-    expect(lastCycleOf(sections.slice(0, -1))).toEqual(createRecent(player).at(player.latest - 1).near);
-    expect(lastCycleOf(sections.slice(0, 7))).toEqual(sections.slice(0, 7));
-    expect(lastCycleOf([])).toEqual([]);
+    expect(lastCycleOf(sections, CYCLE)).toEqual(whole.near);
+    expect(lastCycleOf(sections.slice(0, -1), CYCLE)).toEqual(createRecent(player).at(player.latest - 1).near);
+    expect(lastCycleOf(sections.slice(0, 7), CYCLE)).toEqual(sections.slice(0, 7));
+    expect(lastCycleOf([], CYCLE)).toEqual([]);
   });
 });
 
@@ -114,7 +114,7 @@ describe('動かした結果（UI-08、5.11）', () => {
     loaded.step();
     loaded.control({ load: 1000 });
     const { zero: stop } = outcomeOf(untilHalt(loaded));
-    expect([stop!.kind, stop!.stroke, stop!.stroke === strokeAt(stop!.angle), stop!.ignition]).toEqual(['stopped', 'intake', true, null]);
+    expect([stop!.kind, stop!.stroke, stop!.stroke === strokeAt(stop!.angle, CYCLE), stop!.ignition]).toEqual(['stopped', 'intake', true, null]);
   });
 
   it('逆向きに回っていて速さが 0 になれば、逆向きと分かる', () => {
@@ -373,7 +373,7 @@ describe('回転の揺れと、偶力と、止まった所（UI-15、6.6）', ()
     settle(player);
     const { couples, average } = createComparer(player, settings).outcome;
     // 1 気筒ぶんの力 × 気筒の間隔。間隔は、内径の 8/7 倍（仮の値）
-    const [cylinder] = engine.definition.cylinders;
+    const [cylinder] = cylindersOf(engine);
     const [bore, radius, rod] = [cylinder!.bore, cylinder!.stroke / 2, cylinder!.rod].map((length) => length / 1000) as [number, number, number];
     const unit = cylinder!.reciprocatingMass * radius * ((average.rpm! * Math.PI) / 30) ** 2 * ((bore * 8) / 7);
     expect(couples!.first / (unit * Math.hypot(1 - 0.3, 0.3))).toBeCloseTo(1, 9);
@@ -393,7 +393,7 @@ describe('回転の揺れと、偶力と、止まった所（UI-15、6.6）', ()
     while (player.firstZero === null) player.step();
     settle(player);
     const { angle, chambers } = player.recordAt(player.firstZero).state;
-    expect([strokeAt(angle), chambers[1]!.fired]).toEqual(['intake', true]);
+    expect([strokeAt(angle, CYCLE), chambers[1]!.fired]).toEqual(['intake', true]);
     expect(createComparer(player, settings).outcome.zero).toEqual({ kind: 'reversed', cycle: 0, stroke: 'intake', angle, isBackward: false, ignition: null });
   });
 });

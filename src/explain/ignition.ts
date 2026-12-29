@@ -83,7 +83,7 @@ export type Knocking =
   | { readonly kind: 'knock'; readonly angle: number; readonly left: number }
   | { readonly kind: 'early'; readonly angle: number }
   | { readonly kind: 'none' | 'unknown' };
-/** `isWhole` は、区間が 720° ぶん揃っているか */
+/** `isWhole` は、区間が 1 サイクルぶん揃っているか */
 export function knockingIn(sections: readonly Between[], isWhole: boolean, cylinder: number): Knocking {
   const found = sections.flatMap(({ events }) => events.filter((event) => event.cylinder === cylinder)).flatMap((event): readonly Knocking[] => {
     if (event.kind === 'knock') return [{ kind: 'knock', angle: event.angle, left: event.left }];

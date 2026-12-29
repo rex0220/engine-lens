@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { advance, CYCLE, cylinderAngle, DEFAULT_HISTORY_LIMIT, type EventKind, inspect, MOST_SLIP, shakeOrders, TOOTH, trace } from '../src/engine';
+import { advance, cylinderAngle, DEFAULT_HISTORY_LIMIT, type EventKind, inspect, MOST_SLIP, shakeOrders, TOOTH, trace } from '../src/engine';
 import { AMBIENT, DIESEL_OIL, GASOLINE, HYDROGEN_DIRECT, HYDROGEN_PORT, volumeShareOf, WORKING_GAS } from '../src/engine/gas';
 import { dieselDelay, gasolineDelay, hydrogenDelay, LEANEST, RAPID_BURN } from '../src/engine/ignition';
 import { collisionOf, isNarrow, LEAST_BACKFIRE } from '../src/explain';
@@ -16,7 +16,7 @@ import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, README_URLS } from 
 import { createComparer, type Outcome } from '../src/ui/model/compare';
 import { type Opened, openText, textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player, SKIPS, SLOWNESSES } from '../src/ui/model/player';
-import { BELT, HYDROGEN, IGNITED, PLAIN, SINGLES } from './helpers';
+import { BELT, CYCLE, HYDROGEN, IGNITED, PLAIN, SINGLES } from './helpers';
 
 // 使い方の案内の文と決まり（HLP-02・05）と、README・LICENSE（REL-02）。docs/architecture.md 5.13。ダイアログは tests/ui/help.test.tsx。
 
@@ -511,7 +511,7 @@ describe('案内の中身（HLP-02）', () => {
 
       // 2 気筒: ピストンが一緒に動く。一次の揺れが残り、180° にすると、消えて偶力が出る
       const [one, two] = twin.engine.chambers;
-      for (let angle = 0; angle < CYCLE; angle += NOTCH) expect(two!.shapeAt(cylinderAngle(angle, two!.delay)).volume).toBeCloseTo(one.shapeAt(angle).volume, 15);
+      for (let angle = 0; angle < CYCLE; angle += NOTCH) expect(two!.shapeAt(cylinderAngle(angle, two!.delay, CYCLE)).volume).toBeCloseTo(one.shapeAt(angle).volume, 15);
       const ordersOf = ({ engine }: Player, rpm = STANDARD.rpm) => {
         const { first, second } = shakeOrders(engine, rpm).balanced;
         return { first: Math.hypot(first.vertical, first.horizontal), second: Math.hypot(second.vertical, second.horizontal), couple: Math.hypot(first.couple.vertical, first.couple.horizontal) };
@@ -531,7 +531,7 @@ describe('案内の中身（HLP-02）', () => {
           const { state } = four.record;
           const result = advance(four.engine, state);
           if (result.type !== 'moved') throw new Error('進めない');
-          const at = cylinderAngle(state.angle, delay);
+          const at = cylinderAngle(state.angle, delay, CYCLE);
           if (at >= 180 && at < 360) {
             const mine = result.balance.chambers[cylinder]!.gasWork;
             own += mine;

@@ -102,20 +102,23 @@ export function burnDuration({ burn }: FuelProperties, omega: number): number {
   return (burn.angle * (rpm / burn.rpm) ** burn.power) / (6 * rpm);
 }
 
-/** 弁の時期（度）と、いちばん広いときの有効な面積（m²）。 */
+/** 弁の時期（度）と、いちばん広いときの有効な面積（m²）。ロータリーのポートも同じ形にする。 */
 export interface Valve {
   readonly open: number;
   readonly close: number;
   readonly area: number;
+  /** ロータリーの排気口を、ローターの頂点が通り過ぎる間の角度（度）。その間、一定の割合で開き切る（AD-55）。弁と吸気口は null */
+  readonly crossing: number | null;
 }
 /** その角度での、弁の開き。0〜1。開閉の間を sin² でつなぐ。通り道の面積も揚程も、これに比例する（AD-47） */
-export function openingAt({ open, close }: Valve, angle: number): number {
-  const since = foldAngle(angle - open);
+export function openingAt({ open, close, crossing }: Valve, angle: number, period: number): number {
+  const since = foldAngle(angle - open, period);
   const duration = close - open;
-  return since < duration ? Math.sin((Math.PI * since) / duration) ** 2 : 0;
+  if (!(since < duration)) return 0;
+  return crossing === null ? Math.sin((Math.PI * since) / duration) ** 2 : Math.min(1, since / crossing, (duration - since) / crossing);
 }
 /** その角度での、弁の有効な面積（m²）。 */
-export const valveAreaAt = (valve: Valve, angle: number): number => valve.area * openingAt(valve, angle);
+export const valveAreaAt = (valve: Valve, angle: number, period: number): number => valve.area * openingAt(valve, angle, period);
 /** 弁と絞りが直列に並ぶときの、有効な面積。 */
 export const inSeries = (a: number, b: number): number => (a > 0 && b > 0 ? (a * b) / Math.hypot(a, b) : 0);
 

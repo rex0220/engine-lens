@@ -5,7 +5,7 @@ import { build, BUILD_RANGES, buildEngine, canDivide, isSingleOnly, sampleEngine
 import { divide, isLayoutId, LAYOUT_IDS, LAYOUTS } from '../src/share/layout';
 import { figuresFor, FIRST_LOOK, type Look, lookFor } from '../src/share/look';
 import { LANGUAGES, type Language, nameSetting, TEXTS, writeSetting } from '../src/text';
-import { MULTI } from './helpers';
+import { cylindersOf, MULTI } from './helpers';
 
 // 気筒の並びと、多気筒の実験（DEF-09〜11、UI-14、設計書 6.4・6.5）。
 
@@ -78,7 +78,7 @@ describe('多気筒の実験と、組み替え（UI-14、AD-29）', () => {
     const settings: Settings = { ...STANDARD, layout: '6', mass: 0.3, ratio: 9.5 };
     const { settings: kept, engine } = build('six-1', settings);
     expect(kept).toBe(settings);
-    expect(engine.definition.cylinders.map(({ reciprocatingMass }) => reciprocatingMass)).toEqual(Array(6).fill(0.3 / 6));
+    expect(cylindersOf(engine).map(({ reciprocatingMass }) => reciprocatingMass)).toEqual(Array(6).fill(0.3 / 6));
     expect(build('six-1').settings).toEqual({ ...STANDARD, layout: '6' });
   });
 

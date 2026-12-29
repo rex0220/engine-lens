@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AMBIENT, CYCLE, type Engine, initialState, inspect, type Opening, type State, trace } from '../src/engine';
+import { AMBIENT, type Engine, initialState, inspect, type Opening, type State, trace } from '../src/engine';
 import { explainRun, type Story, type Topic, type ValveNews, valveNewsIn } from '../src/explain';
 import { build, type Settings, settingsOf } from '../src/share/experiment';
 import { clearanceText, type Language, LANGUAGES, tellStory, TEXTS } from '../src/text';
@@ -7,7 +7,7 @@ import * as f from '../src/text/format';
 import { createPlayer, type Player, type PlayerOptions } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { backingIn, barely, BELT, belted, engineOf, hittingAtZero, type Json, numbersIn, overlapped, SAMPLE_IDS, toldEvents } from './helpers';
+import { backingIn, barely, BELT, belted, CYCLE, engineOf, hittingAtZero, type Json, numbersIn, overlapped, SAMPLE_IDS, toldEvents } from './helpers';
 
 // 弁とピストンの衝突と、狭くなったすき間と、ずれのためのガスの出入りの解説（docs/architecture.md 9.6、GEN-04・STP-15・UI-05・UI-19）。
 

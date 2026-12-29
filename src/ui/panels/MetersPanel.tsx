@@ -10,7 +10,7 @@ export function MetersPanel({ player: { engine, shown }, cylinder, text: { meter
   const { delay } = engine.chambers[cylinder] as Chamber;
   const nameOf = (key: keyof typeof t.of): string => (engine.chambers.length > 1 ? t.of[key](cylinder + 1) : t[key]);
   const rows: readonly { readonly label: string; readonly value: string; readonly note?: string }[] = [
-    { label: nameOf('angle'), value: degrees(cylinderAngle(state.angle, delay)) },
+    { label: nameOf('angle'), value: degrees(cylinderAngle(state.angle, delay, engine.period)) },
     { label: t.speed, value: speed(reading.rpm) },
     { label: nameOf('pressure'), value: pressure(reading.pressure) },
     { label: nameOf('temperature'), value: temperature(reading.temperature) },

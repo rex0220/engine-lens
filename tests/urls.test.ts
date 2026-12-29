@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { CYCLE, type State } from '../src/engine';
+import { type State } from '../src/engine';
 import { isOpenAt } from '../src/engine/ignition';
 import { collisionOf } from '../src/explain';
 import { decodeShare } from '../src/share';
@@ -10,7 +10,7 @@ import { TEXTS, tellStory } from '../src/text';
 import { openText, textOf } from '../src/ui/model/opened';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { BELT, HYDROGEN, IGNITED, isBalanced, move } from './helpers';
+import { BELT, CYCLE, HYDROGEN, IGNITED, isBalanced, move } from './helpers';
 
 // 別の CPU で作った共有 URL を開く（TST-04、SHR-01・SHR-04、docs/architecture.md 5.15・6.9・7.9・8.9・9.9）。
 // 一覧は scripts/write-urls.mjs が作る。公開した後は書き直さない。ここが通らなくなったら、公開した URL も開けなくなっている。
@@ -168,7 +168,7 @@ it('v1.3.0 の一覧に、2 つの実験と、入れ方と、水素のすべて�
     if (!result.ok) throw new Error(`${result.problem}: ${text}`);
     const { sample, settings: { supply }, engine, opening: { state: { angle, omega, chambers: [{ burn, autoignition, hydrogen }] } } } = result.shared;
     seen.add(sample);
-    cases.add(`${supply}: ${[isOpenAt(engine.chambers[0].intake, angle) ? '開' : '閉', burn === null ? '炎なし' : '炎あり', autoignition!.progress === 0 ? '0' : '途中', hydrogen!.lit, ...(omega < 0 ? ['逆向き'] : [])].join('・')}`);
+    cases.add(`${supply}: ${[isOpenAt(engine.chambers[0].intake, angle, CYCLE) ? '開' : '閉', burn === null ? '炎なし' : '炎あり', autoignition!.progress === 0 ? '0' : '途中', hydrogen!.lit, ...(omega < 0 ? ['逆向き'] : [])].join('・')}`);
     for (const { kind } of events) cases.add(`${supply}: ${kind}`);
     if (events.filter(({ kind }) => kind === 'intake-ignition').length > 1) cases.add(`${supply}: 1 つの区間に何度も`);
     if (angle === 180 && autoignition!.progress > 0) cases.add(`${supply}: 180° で進みの途中`);

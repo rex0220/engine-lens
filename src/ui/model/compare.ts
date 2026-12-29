@@ -1,4 +1,4 @@
-import { type Collision, type ControlKey, controlOf, type Controls, CYCLE, type EventKind, isDiesel, isHydrogen, RADIANS_PER_SECOND_PER_RPM, type Shake, shakeOrders, type State, type Stroke, strokeBetween } from '../../engine';
+import { type Collision, type ControlKey, controlOf, type Controls, type EventKind, isDiesel, isHydrogen, RADIANS_PER_SECOND_PER_RPM, type Shake, shakeOrders, type State, type Stroke, strokeBetween } from '../../engine';
 import { type Backfire, backfireIn, canAutoignite, type Charge, chargeIn, collisionOf, cycleOf, endsOf, type Ignition, ignitionOf, type Knocking, knockingIn, type Lag, lagIn, type ValveNews } from '../../explain';
 import { CONTROL_KEYS, differing, type SettingKey, type Settings } from '../../share/experiment';
 import type { Player } from './player';
@@ -19,20 +19,20 @@ export interface Zero {
   /** 区間のあるサイクル */
   readonly cycle: number;
   readonly stroke: Stroke;
-  /** 0 以上 720 以下 */
+  /** 0 以上 `engine.period` 以下 */
   readonly angle: number;
   readonly isBackward: boolean;
   /** 点火の前か後か。正転の圧縮だけに付ける（5.9） */
   readonly ignition: Ignition | null;
 }
 
-/** 直近の 720° で、いちばん新しく、正転で吸気弁が閉じたとき（8.5）。open は、閉じていない。unknown は、記録が足りない */
+/** 直近の 1 サイクルで、いちばん新しく、正転で吸気弁が閉じたとき（8.5）。open は、閉じていない。unknown は、記録が足りない */
 export type Closing =
-  /** `rate` は、1 秒あたりに入った空気（kg/s）。720° に届かないか、途中で速さが 0 になったか、その吸気で火が付いていれば null */
+  /** `rate` は、1 秒あたりに入った空気（kg/s）。1 サイクルに届かないか、途中で速さが 0 になったか、その吸気で火が付いていれば null */
   | { readonly kind: 'closed'; readonly charge: Charge; readonly rate: number | null }
   | { readonly kind: 'open' | 'unknown' };
 
-/** 弁とピストン（9.5）。apart は、当たっていない。unknown は、記録が 720° に届かない */
+/** 弁とピストン（9.5）。apart は、当たっていない。unknown は、記録が 1 サイクルに届かない */
 export type Contact =
   | ({ readonly kind: 'hit' } & Collision)
   | ({ readonly kind: 'apart' } & Pick<ValveNews['narrowest'], 'valves' | 'clearance'>)
@@ -54,7 +54,7 @@ export interface Outcome {
   readonly isOpened: boolean;
   /** 何サイクル目の値か */
   readonly cycle: number;
-  /** 直近の 720° ぶん */
+  /** 直近の 1 サイクルぶん */
   readonly average: Average;
   /** 同じ範囲の、全気筒の中の最高圧力と、台を揺らす力の最大。まだ進めていなければ null */
   readonly highestPressure: number | null;
@@ -87,18 +87,18 @@ function zeroAt(player: Player, position: number): Zero {
   return {
     kind: has('collision') ? 'collided' : has('reversed') ? 'reversed' : 'stopped',
     cycle: cycleOf({ from, next }),
-    stroke: strokeBetween(start, end),
+    stroke: strokeBetween(start, end, player.engine.period),
     angle: end,
     isBackward: end < start,
     ignition: ignitionOf(player.engine, { from, next }, FIRST),
   };
 }
 
-/** 回転の揺れ（UI-15）: いちばん速いときと遅いときの差 ÷ 平均。720° に届かないか、途中で速さが 0 になれば null。 */
-export function swingOf(sections: readonly Section[]): number | null {
-  const { degrees, rpm } = averageOf(sections);
+/** 回転の揺れ（UI-15）: いちばん速いときと遅いときの差 ÷ 平均。1 サイクル（`period` 度）に届かないか、途中で速さが 0 になれば null。 */
+export function swingOf(sections: readonly Section[], period: number): number | null {
+  const { degrees, rpm } = averageOf(sections, period);
   const slowest = Math.min(...sections.map((section) => section.slowest));
-  if (rpm === null || degrees < CYCLE || slowest === 0) return null;
+  if (rpm === null || degrees < period || slowest === 0) return null;
   return (Math.max(...sections.map(({ fastest }) => fastest)) - slowest) / (rpm * RADIANS_PER_SECOND_PER_RPM);
 }
 /** 平均の回転数で一定に回るときの、一次と二次の偶力。上下と横を合わせた大きさ。 */
@@ -149,11 +149,11 @@ export function createComparer(player: Player, settings: Settings): Comparer {
   const recent = createRecent(player);
   return {
     get outcome() {
-      const { oldest, seen: position, firstZero, firstControl, isOpened } = player;
+      const { engine: { period }, oldest, seen: position, firstZero, firstControl, isOpened } = player;
       const { state } = player.recordAt(position);
       const { near } = recent.at(position, FIRST);
-      const average = averageOf(near);
-      const isWhole = average.degrees >= CYCLE;
+      const average = averageOf(near, period);
+      const isWhole = average.degrees >= period;
       const most = (values: readonly number[]): number | null => (values.length === 0 ? null : Math.max(...values));
       return {
         settings,
@@ -166,7 +166,7 @@ export function createComparer(player: Player, settings: Settings): Comparer {
         average,
         highestPressure: most(near.map(({ highestOfAll }) => highestOfAll)),
         strongestShake: most(near.map(({ strongestShake }) => strongestShake)),
-        swing: swingOf(near),
+        swing: swingOf(near, period),
         couples: couplesOf(player, average.rpm),
         ...ignitionsIn(player, state, near, isWhole),
         ...hydrogenIn(player, near, isWhole),

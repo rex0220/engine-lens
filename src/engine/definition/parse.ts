@@ -1,6 +1,8 @@
 import { firstState } from '../start';
-import { compileEngine, type Engine } from './compile';
-import { between, DIESEL_CONTROLS, GASOLINE_CONTROLS, type Range, type Span } from './ranges';
+import { snapAngle } from '../units';
+import { compressionLimits, flankFault, mouthAreaOf, type RotarySize, wallFaceOf } from '../rotary';
+import { compileEngine, type Engine, MM2, rotarySizeOf } from './compile';
+import { ANY, between, DIESEL_CONTROLS, GASOLINE_CONTROLS, type Range, type Span } from './ranges';
 import type {
   BalancerDefinition,
   BeltDefinition,
@@ -9,6 +11,10 @@ import type {
   Diagnostic,
   EngineDefinition,
   FuelName,
+  IntakeDefinition,
+  PistonDefinition,
+  RotaryDefinition,
+  RotorDefinition,
   StartDefinition,
   SupplyName,
   ValveDefinition,
@@ -42,19 +48,27 @@ const CYLINDER = {
   reciprocatingMass: between(0.001, 5), // 合計 0.01 kg を、6 気筒に分けられるように（6.3）
   delay: { accepts: (value: number) => value >= 0 && value < 720, expected: '0 以上 720 未満' },
 } satisfies Readonly<Record<Exclude<keyof CylinderDefinition, 'id'>, Range>>;
-// 面積とピストンの面積の比は、別に調べる
-const INTAKE: Readonly<Record<keyof ValveDefinition, Range>> = {
-  open: between(-60, 40),
-  close: between(150, 280),
-  area: POSITIVE,
+type ValveRanges = Readonly<Record<keyof ValveDefinition, Range>>;
+/** 弁とポートの時期。面積は、ピストンの面積か、部屋の壁との比で、別に調べる */
+const PISTON_VALVES: Readonly<Record<'intake' | 'exhaust', ValveRanges>> = {
+  intake: { open: between(-60, 40), close: between(150, 280), area: POSITIVE },
+  exhaust: { open: between(440, 570), close: between(680, 780), area: POSITIVE },
 };
-/** 絞り。軽油の定義には無い */
-const THROTTLED = { ...INTAKE, throttleArea: POSITIVE };
-const EXHAUST: Readonly<Record<keyof ValveDefinition, Range>> = {
-  open: between(440, 570),
-  close: between(680, 780),
-  area: POSITIVE,
+/** 排気の close は、open と比べる */
+const ROTARY_PORTS: typeof PISTON_VALVES = {
+  intake: { open: between(-60, 80), close: between(250, 380), area: POSITIVE },
+  exhaust: { open: between(640, 800), close: ANY, area: POSITIVE },
 };
+/** 形が決まらなければ、時期の範囲も決まらない */
+const ANY_VALVE: ValveRanges = { open: ANY, close: ANY, area: POSITIVE };
+/** ロータリーの形（10.3） */
+const ROTOR = {
+  eccentricity: between(3, 25),
+  radius: between(20, 250), // eccentricity との比は、別に調べる
+  width: between(15, 200),
+  compressionRatio: between(4, 25), // 形で決まる上限と下限は、別に調べる
+  mass: between(0.01, 5),
+} satisfies Readonly<Record<keyof RotorDefinition, Range>>;
 const START_RPM = between(100, 6000);
 /** 着火の遅れの式が使える範囲（AD-31） */
 const OCTANE = between(80, 100);
@@ -86,11 +100,22 @@ const ROD_PER_STROKE = { min: 1, max: 5 };
 /** ピストンの面積に対する、弁と絞りの面積の割合 */
 const VALVE_SHARE = { min: 0.01, max: 0.3 };
 const THROTTLE_SHARE = { min: 0.0001, max: 0.3 };
+/** ロータリーの頂点までの長さの、偏心量に対する割合 */
+const RADIUS_PER_ECCENTRICITY = { min: 5, max: 11 };
+/** ロータリーの排気口が、開いてから閉じるまで（度） */
+const EXHAUST_SPAN = between(365, 450);
+/** 1 室の壁の弦 × 幅に対する、ポートと絞りの面積の割合 */
+const PORT_SHARE = { min: 0.005, max: 0.15 };
+const PORT_THROTTLE_SHARE = { min: 0.00005, max: 0.15 };
 /** 十進でちょうど境目の値が、2 進の丸め誤差で外れないように広げる割合 */
 const ROUNDING = 1e-12;
 /** ほかの値 `base` の min〜max 倍に入っているか。 */
 const isWithin = (value: number, base: number, { min, max }: { readonly min: number; readonly max: number }): boolean =>
   value >= base * min * (1 - ROUNDING) && value <= base * max * (1 + ROUNDING);
+
+/** 知らせに書く、上限と下限。書いた数を入れれば通るように、小数点の後 `digits` 桁で、上限は切り捨て、下限は切り上げる（3aR-02） */
+const atMost = (limit: number, digits: number): number => Math.floor(limit * 10 ** digits) / 10 ** digits;
+const atLeast = (limit: number, digits: number): number => Math.ceil(limit * 10 ** digits) / 10 ** digits;
 
 const FUELS: readonly FuelName[] = ['gasoline', 'diesel', 'hydrogen'];
 const SUPPLIES: readonly SupplyName[] = ['port', 'direct'];
@@ -111,10 +136,26 @@ const isFields = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const keysOf = <T extends object>(ranges: T): (keyof T & string)[] => Object.keys(ranges) as (keyof T & string)[];
 
-/** 形と値は正しいが、まだ動かせないところ（DEF-08・DEF-09・DEF-11〜15、設計書 6.3・7.3・8.3・9.3）。 */
-function unsupportedIn({ balancer, cylinders, start, ...definition }: EngineDefinition): readonly Diagnostic[] {
+type Report = (where: string, message: string) => void;
+
+/** 形と値は正しいが、まだ動かせないところ（DEF-08・DEF-09・DEF-11〜16、設計書 6.3・7.3・8.3・9.3・10.3）。 */
+function unsupportedIn(definition: EngineDefinition): readonly Diagnostic[] {
   const found: Diagnostic[] = [];
-  const report = (where: string, message: string): void => void found.push({ kind: 'unsupported', where, message });
+  const report: Report = (where, message) => void found.push({ kind: 'unsupported', where, message });
+  if ('rotor' in definition) unsupportedRotary(definition, report);
+  else unsupportedPistons(definition, report);
+  return found;
+}
+/** ロータリーの定義に、書けないもの。型の上では書けないが、JSON には書いてあるかもしれない */
+function unsupportedRotary(definition: RotaryDefinition, report: Report): void {
+  const { fuel, start, balancer }: Pick<EngineDefinition, 'fuel' | 'start' | 'balancer'> = definition;
+  if (fuel !== 'gasoline') report('fuel', `ロータリーには、まだ${fuel === 'diesel' ? '軽油' : '水素'}を使えません。`);
+  if ('octane' in definition) report('octane', 'ロータリーでは、まだノッキングを計算できません。');
+  if ('belt' in definition) report('belt', 'ロータリーには弁が無いので、ベルトのずれは計算できません。');
+  if (start.from !== 'running') report('start.from', 'ロータリーは、まだキックでは始められません。');
+  if (balancer.shaft !== 0) report('balancer.shaft', 'ロータリーには、まだバランサー軸を付けられません。');
+}
+function unsupportedPistons({ balancer, cylinders, start, ...definition }: PistonDefinition, report: Report): void {
   if (!DELAYS.some((delays) => delays.length === cylinders.length && delays.every((delay, i) => delay === cylinders[i]?.delay))) {
     report('cylinders', 'この気筒の数と遅れの並びは、まだ動かせません。');
   }
@@ -129,15 +170,57 @@ function unsupportedIn({ balancer, cylinders, start, ...definition }: EngineDefi
   if ('octane' in definition && 'belt' in definition) report('belt', 'ノッキングとベルトのずれは、まだ一緒に計算できません。');
   if (cylinders.length > 1 && definition.fuel === 'diesel') report('fuel', '気筒が 2 つ以上のエンジンには、まだ軽油を使えません。');
   if (cylinders.length > 1 && definition.fuel === 'hydrogen') report('fuel', '気筒が 2 つ以上のエンジンには、まだ水素を使えません。');
-  return found;
+}
+
+type Numbers<K extends string> = Readonly<Partial<Record<K, number>>>;
+/** ロータリーの、項目をまたぐ範囲（10.3）。比べる値が、どれも正しいときだけ調べる。 */
+function checkRotary(rotor: Numbers<keyof RotorDefinition>, intake: Numbers<'area' | 'throttleArea'>, exhaust: Numbers<keyof ValveDefinition>, report: Report): void {
+  const { eccentricity, radius, width, compressionRatio } = rotor;
+  const { open, close } = exhaust;
+  const isTimed = open !== undefined && close !== undefined && EXHAUST_SPAN.accepts(snapAngle(close - open));
+  if (open !== undefined && close !== undefined && !isTimed) {
+    const { min, max } = EXHAUST_SPAN;
+    report('exhaust.close', `排気口が開く角度（${open}°）の ${min}〜${max}° 後（${snapAngle(open + min)} 以上 ${snapAngle(open + max)} 以下）にしてください。`);
+  }
+  if (eccentricity === undefined || radius === undefined) return;
+  if (!isWithin(radius, eccentricity, RADIUS_PER_ECCENTRICITY)) {
+    report('rotor.radius', `偏心量（${eccentricity} mm）の ${RADIUS_PER_ECCENTRICITY.min}〜${RADIUS_PER_ECCENTRICITY.max} 倍にしてください。`);
+    return;
+  }
+  if (width === undefined) return;
+  const size = rotarySizeOf({ eccentricity, radius, width });
+  if (compressionRatio !== undefined) checkFlank(size, compressionRatio, report);
+  checkPorts(size, { ...intake, exhaust: exhaust.area }, isTimed ? mouthAreaOf(size, open, close) : null, report);
+}
+/** 圧縮比が高すぎると、ローターの横腹がハウジングに当たる。低すぎると、横腹がへこむ（AD-54） */
+function checkFlank(size: RotarySize, compressionRatio: number, report: Report): void {
+  const fault = flankFault(size, compressionRatio);
+  if (fault === null) return;
+  const limits = compressionLimits(size);
+  report('rotor.compressionRatio', fault === 'touching'
+    ? `この形では ${atMost(limits.touching, 2)} までにしてください。それより高いと、ローターの横腹がハウジングに当たります。`
+    : `この形では ${atLeast(limits.flat, 2)} からにしてください。それより低いと、ローターの横腹がへこみます。`);
+}
+/** ポートと絞りの面積。`mouth` は、時期で決まる排気口の広さ（m²）。時期が誤っていれば null で、排気の上限が決まらないので、上限を調べない（AD-55、3aR-04） */
+function checkPorts(size: RotarySize, areas: Numbers<'area' | 'throttleArea' | 'exhaust'>, mouth: number | null, report: Report): void {
+  const face = wallFaceOf(size) / MM2;
+  const check = (where: string, area: number | undefined, { min, max }: typeof PORT_SHARE, most = Infinity): void => {
+    if (area === undefined) return;
+    const [lowest, highest] = [face * min, face * max];
+    if (area < lowest * (1 - ROUNDING)) report(where, `${atLeast(lowest, 1)} mm² 以上（1 室の壁の、弦 × 幅の ${min * 100}% 以上）にしてください。`);
+    else if (area > most && most < highest) report(where, `この時期の口は ${atMost(most, 1)} mm² までです。それ以下にしてください。`);
+    else if (area > highest * (1 + ROUNDING)) report(where, `${atMost(highest, 1)} mm² 以下（1 室の壁の、弦 × 幅の ${max * 100}% 以下）にしてください。`);
+  };
+  check('intake.area', areas.area, PORT_SHARE);
+  check('intake.throttleArea', areas.throttleArea, PORT_THROTTLE_SHARE);
+  if (mouth === null) check('exhaust.area', areas.exhaust, { ...PORT_SHARE, max: Infinity });
+  else check('exhaust.area', areas.exhaust, PORT_SHARE, mouth / MM2);
 }
 
 /** `JSON.parse` した値を検査し、動かせるエンジンにする。見つかる誤りは、まとめて返す（DEF-02・DEF-03・DEF-08）。 */
 export function parseEngine(input: unknown): ParseResult {
   const errors: Diagnostic[] = [];
-  const report = (where: string, message: string): void => {
-    errors.push({ kind: 'error', where, message });
-  };
+  const report: Report = (where, message) => void errors.push({ kind: 'error', where, message });
   const failed = (diagnostics: readonly Diagnostic[]): ParseResult => ({ ok: false, diagnostics });
 
   if (!isFields(input)) {
@@ -202,20 +285,25 @@ export function parseEngine(input: unknown): ParseResult {
   // 燃料が決まらなければ、ガソリンの形とみなして、ほかの誤りも知らせる
   const isDiesel = top.fuel === 'diesel';
   const isHydrogen = top.fuel === 'hydrogen';
+  // 形は、cylinders か rotor の、どちらか 1 つで決まる（DEF-16）
+  const [hasCylinders, hasRotor] = [Object.hasOwn(top, 'cylinders'), Object.hasOwn(top, 'rotor')];
+  const isRotary = hasRotor && !hasCylinders;
+  const ports = hasCylinders === hasRotor ? { intake: ANY_VALVE, exhaust: ANY_VALVE } : isRotary ? ROTARY_PORTS : PISTON_VALVES;
   /** その燃料では、必ず書く項目 */
   const own = isDiesel ? ['wallTemperature'] : isHydrogen ? ['supply', 'hotSpot'] : [];
   checkFields(
     top,
     '',
-    ['format', 'version', 'name', 'crankshaft', 'balancer', 'cylinders', 'intake', 'exhaust', 'fuel', 'start', ...own],
-    isDiesel || isHydrogen ? [] : ['octane', 'belt'],
+    ['format', 'version', 'name', 'crankshaft', 'balancer', isRotary ? 'rotor' : 'cylinders', 'intake', 'exhaust', 'fuel', 'start', ...own],
+    ['rotor', ...(isDiesel || isHydrogen ? [] : ['octane', 'belt'])],
   );
+  if (hasRotor && hasCylinders) report('rotor', 'cylinders と一緒には書けません。ピストンなら cylinders、ロータリーなら rotor だけを書いてください。');
   const name = read(top, '', 'name', isText(100), '1〜100 文字の文字列');
   const crankshaft = readNumbers(section('crankshaft', keysOf(CRANKSHAFT)), 'crankshaft', CRANKSHAFT);
   const balancer = readNumbers(section('balancer', keysOf(BALANCER)), 'balancer', BALANCER);
-  const intakeRanges: Partial<typeof THROTTLED> = isDiesel ? INTAKE : THROTTLED;
-  const intake = readNumbers<keyof typeof THROTTLED>(section('intake', keysOf(intakeRanges)), 'intake', intakeRanges);
-  const exhaust = readNumbers(section('exhaust', keysOf(EXHAUST)), 'exhaust', EXHAUST);
+  const intakeRanges: ValveRanges & { readonly throttleArea?: Range } = isDiesel ? ports.intake : { ...ports.intake, throttleArea: POSITIVE }; // 軽油には、絞りが無い
+  const intake = readNumbers<keyof IntakeDefinition>(section('intake', keysOf(intakeRanges)), 'intake', intakeRanges);
+  const exhaust = readNumbers(section('exhaust', keysOf(ports.exhaust)), 'exhaust', ports.exhaust);
   const fuel = read(top, '', 'fuel', (v): v is FuelName => FUELS.some((known) => known === v), `${FUELS.map((known) => `"${known}"`).join('・')} のどれか`);
 
   const octane = isDiesel || isHydrogen ? undefined : readNumber(top, '', 'octane', OCTANE);
@@ -233,6 +321,9 @@ export function parseEngine(input: unknown): ParseResult {
     ...readNumbers(startFields, 'start', controlRanges as Readonly<Record<string, Range>>),
     [toggle]: read(startFields, 'start', toggle, (v): v is boolean => typeof v === 'boolean', 'true か false '),
   };
+
+  const rotor = isRotary ? readNumbers(section('rotor', keysOf(ROTOR)), 'rotor', ROTOR) : undefined;
+  if (rotor !== undefined) checkRotary(rotor, intake, exhaust, report);
 
   const cylinders: Partial<CylinderDefinition>[] = [];
   const list = read(top, '', 'cylinders', (v): v is readonly unknown[] => Array.isArray(v), '配列') ?? [];
@@ -275,7 +366,7 @@ export function parseEngine(input: unknown): ParseResult {
 
   // 誤りが無ければ、すべての項目がそろっている
   const definition = {
-    name, crankshaft, balancer, cylinders, intake, exhaust, fuel,
+    name, crankshaft, balancer, ...(rotor === undefined ? { cylinders } : { rotor }), intake, exhaust, fuel,
     ...(octane === undefined ? {} : { octane }), // 書いていなければ、項目も作らない。公開した定義の形を変えないため（SHR-05）
     ...(belt === undefined ? {} : { belt }),
     ...(wallTemperature === undefined ? {} : { wallTemperature }),
@@ -286,6 +377,9 @@ export function parseEngine(input: unknown): ParseResult {
   if (unsupported.length > 0) return failed(unsupported);
   const engine = compileEngine(definition);
   // 値がどれも範囲の中でも、組み合わせが極端だと、2 番から後の気筒を初めの角度まで回せない（2aC-01）
-  if (firstState(engine) === null) return failed([{ kind: 'unsupported', where: 'cylinders', message: 'この値の組み合わせでは、2 番から後の気筒の、初めの状態を計算できません。' }]);
+  if (firstState(engine) === null) {
+    const [where, others] = isRotary ? ['rotor', 'B 室と C 室'] : ['cylinders', '2 番から後の気筒'];
+    return failed([{ kind: 'unsupported', where, message: `この値の組み合わせでは、${others}の、初めの状態を計算できません。` }]);
+  }
   return { ok: true, engine };
 }

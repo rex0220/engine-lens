@@ -9,11 +9,11 @@ export interface CrankshaftDefinition {
   readonly frictionPerSpeed: number;
 }
 
-/** 往復する部品の揺れを消すおもり。「往復する部品の質量 × クランクの半径」を 1 とする割合（AD-21）。 */
+/** 台の揺れを消すおもり。「往復する部品の質量 × クランクの半径」を 1 とする割合（AD-21）。ロータリーでは「ローターの質量 × 偏心量」（AD-58）。 */
 export interface BalancerDefinition {
-  /** クランクの、ピンの反対側に付ける釣り合いおもり */
+  /** クランクの、ピンの反対側に付ける釣り合いおもり。ロータリーでは、出力軸の、偏心の反対側 */
   readonly counterweight: number;
-  /** クランクと逆の向きに、同じ速さで回るバランサー軸のおもり */
+  /** クランクと逆の向きに、同じ速さで回るバランサー軸のおもり。ロータリーでは 0 */
   readonly shaft: number;
 }
 
@@ -29,6 +29,19 @@ export interface CylinderDefinition {
   readonly delay: number;
 }
 
+/** ロータリーのローターと、それを囲むハウジングの形（DEF-16）。 */
+export interface RotorDefinition {
+  /** 偏心量。出力軸の中心から、ローターの中心まで */
+  readonly eccentricity: number;
+  /** ローターの中心から、頂点まで */
+  readonly radius: number;
+  readonly width: number;
+  readonly compressionRatio: number;
+  /** 質量（kg） */
+  readonly mass: number;
+}
+
+/** 弁。ロータリーではポートで、角度は、その部屋の出力軸の角度（1 サイクルは 1,080°） */
 export interface ValveDefinition {
   /** 開く角度・閉じる角度（度）。720° をまたぐときは、開く側を負にするか、閉じる側を 720 より大きくする */
   readonly open: number;
@@ -82,9 +95,11 @@ interface CommonDefinition {
   readonly name: string;
   readonly crankshaft: CrankshaftDefinition;
   readonly balancer: BalancerDefinition;
+  readonly exhaust: ValveDefinition;
+}
+interface CylindersDefinition extends CommonDefinition {
   /** 先頭が 1 番 */
   readonly cylinders: readonly CylinderDefinition[];
-  readonly exhaust: ValveDefinition;
 }
 /** タイミングベルトのずれと、弁の揚程（DEF-15）。 */
 export interface BeltDefinition {
@@ -93,7 +108,7 @@ export interface BeltDefinition {
   /** 弁の揚程の、いちばん大きい値（mm）。吸気弁と排気弁で同じ */
   readonly lift: number;
 }
-export interface GasolineDefinition extends CommonDefinition {
+export interface GasolineDefinition extends CylindersDefinition {
   readonly fuel: 'gasoline';
   /** オクタン価。書かなければ、ノッキングを計算しない（DEF-12、SHR-05） */
   readonly octane?: number;
@@ -103,7 +118,7 @@ export interface GasolineDefinition extends CommonDefinition {
   readonly start: StartPoint & GasolineControls;
 }
 /** 軽油の定義。絞りは無い（DEF-13） */
-export interface DieselDefinition extends CommonDefinition {
+export interface DieselDefinition extends CylindersDefinition {
   readonly fuel: 'diesel';
   /** 壁の温度（℃） */
   readonly wallTemperature: number;
@@ -113,7 +128,7 @@ export interface DieselDefinition extends CommonDefinition {
 /** 水素の入れ方。`port` は吸気管への噴射、`direct` は、吸気弁が閉じた瞬間の直噴（AD-39） */
 export type SupplyName = 'port' | 'direct';
 /** 水素の定義。操作は、ガソリンと同じ（DEF-14） */
-export interface HydrogenDefinition extends CommonDefinition {
+export interface HydrogenDefinition extends CylindersDefinition {
   readonly fuel: 'hydrogen';
   readonly supply: SupplyName;
   /** 熱い所（排気弁や点火プラグ）の温度（℃）。火が付くかどうかだけに使い、ガスへ伝わる熱は計算しない */
@@ -121,8 +136,17 @@ export interface HydrogenDefinition extends CommonDefinition {
   readonly intake: IntakeDefinition;
   readonly start: StartPoint & GasolineControls;
 }
+/** ピストンのエンジンの定義。 */
+export type PistonDefinition = GasolineDefinition | DieselDefinition | HydrogenDefinition;
+/** ロータリーの定義（AD-53）。`cylinders` の代わりに `rotor` を書く。燃料はガソリンだけで、ノッキングとベルトのずれは計算しない */
+export interface RotaryDefinition extends CommonDefinition {
+  readonly fuel: 'gasoline';
+  readonly rotor: RotorDefinition;
+  readonly intake: IntakeDefinition;
+  readonly start: StartPoint & GasolineControls;
+}
 /** 動かせる定義。 */
-export type EngineDefinition = GasolineDefinition | DieselDefinition | HydrogenDefinition;
+export type EngineDefinition = PistonDefinition | RotaryDefinition;
 
 /** 検査で見つかったこと。`error` は書き誤り、`unsupported` は、正しいがまだ動かせないもの（DEF-08）。 */
 export interface Diagnostic {

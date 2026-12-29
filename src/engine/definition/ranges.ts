@@ -18,6 +18,8 @@ export const between = (min: number, max: number): Span => ({
   accepts: (value) => value >= min && value <= max,
   expected: `${min} 以上 ${max} 以下`,
 });
+/** ほかの値と比べて決まる範囲。その値が無ければ、数であることだけを調べる */
+export const ANY: Range = { accepts: () => true, expected: '数' };
 const LOAD = between(0, 1000);
 const ADVANCE = between(-20, 60);
 /** 運転中に変えられる値の決まり。数の範囲と、入り切りする値の名前。 */

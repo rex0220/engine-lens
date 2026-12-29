@@ -3,19 +3,19 @@ import type { Engine } from './definition/compile';
 import { airOf, isBurning, pressureOf, propertiesOf, temperatureOf, volumeShareOf } from './gas';
 import { endGasTemperature, gatheringOf } from './ignition';
 import { cylinderOf, cylinderTorque, gasTorque, isStopped, kineticEnergy, type State } from './state';
-import { CYCLE, RADIANS_PER_SECOND_PER_RPM } from './units';
+import { RADIANS_PER_SECOND_PER_RPM } from './units';
 import { type Hit, hitOf, type ValveName } from './valves';
 
 export type Stroke = 'intake' | 'compression' | 'expansion' | 'exhaust';
 const STROKES: readonly Stroke[] = ['intake', 'compression', 'expansion', 'exhaust'];
 
-/** 気筒の角度（度。0 以上 720 未満）の行程。ちょうど 180° は圧縮とする。 */
-export const strokeAt = (angle: number): Stroke => STROKES[Math.floor(angle / 180)] as Stroke;
+/** 気筒の角度（度。0 以上 `period` 未満）の行程。1 行程は、1 サイクルの 4 分の 1。境目ちょうどは、後の行程とする。 */
+export const strokeAt = (angle: number, period: number): Stroke => STROKES[Math.floor(angle / (period / 4))] as Stroke;
 /**
- * 1 区間の行程。`start` と `end` は、区間の両端の気筒の角度（度。0 以上 720 以下）。区間は、行程の境目をまたがない。
+ * 1 区間の行程。`start` と `end` は、区間の両端の気筒の角度（度。0 以上 `period` 以下）。区間は、行程の境目をまたがない。
  * 両端の平均で決めると、境目のごく手前から始まる区間では、丸めで境目そのものになる（2aC-02）。
  */
-export const strokeBetween = (start: number, end: number): Stroke => strokeAt(Math.min(start, end));
+export const strokeBetween = (start: number, end: number, period: number): Stroke => strokeAt(Math.min(start, end), period);
 
 /** 弁の、いまの揚程と、ピストンとのすき間（m）。当たっていれば、すき間はちょうど 0 */
 export interface ValveReading {
@@ -35,12 +35,14 @@ export interface Collision extends Hit {
 function collisionOf(engine: Engine, state: State): Collision | null {
   const hit = hitOf(engine, state);
   if (hit === null) return null;
+  const { period } = engine;
   const { angle, cycle } = state;
-  if (hit.isBackward) return Object.freeze({ ...hit, angle, stroke: strokeAt(angle), cycle });
+  if (hit.isBackward) return Object.freeze({ ...hit, angle, stroke: strokeAt(angle, period), cycle });
   const isWrapped = angle === 0;
-  const end = isWrapped ? CYCLE : angle;
+  const end = isWrapped ? period : angle;
+  const stroke = period / 4;
   // 正転で行程の境目ちょうどに着いたなら、終わったほうの行程
-  return Object.freeze({ ...hit, angle: end, stroke: strokeAt(Math.ceil(end / 180) * 180 - 180), cycle: isWrapped ? cycle - 1 : cycle });
+  return Object.freeze({ ...hit, angle: end, stroke: strokeAt(Math.ceil(end / stroke) * stroke - stroke, period), cycle: isWrapped ? cycle - 1 : cycle });
 }
 
 /** 状態から読み取った値。SI 単位で、回転数だけ rpm。行程・圧力・温度・容積・燃えているか・自然着火・水素は、選んだ気筒のもの。 */
@@ -92,11 +94,12 @@ export interface Reading {
 
 /** いまの状態を読む。状態は変えない。`cylinder` は、読む気筒の番号（0 から数える）。無い番号なら例外 */
 export function inspect(engine: Engine, state: State, cylinder = 0): Reading {
+  const { period } = engine;
   const { angle, omega, controls } = state;
   const [chamber, content] = cylinderOf(engine, state, cylinder);
-  const local = cylinderAngle(angle, chamber.delay);
+  const local = cylinderAngle(angle, chamber.delay, period);
   const { volume } = chamber.shapeAt(local);
-  const inertiaHalfSlope = engine.chambers.reduce((sum, { delay, shapeAt }) => sum + shapeAt(cylinderAngle(angle, delay)).inertiaHalfSlope, 0);
+  const inertiaHalfSlope = engine.chambers.reduce((sum, { delay, shapeAt }) => sum + shapeAt(cylinderAngle(angle, delay, period)).inertiaHalfSlope, 0);
   const gas = gasTorque(engine, state);
   const collision = collisionOf(engine, state);
   // 止まっている間は、抵抗がガスのトルクをちょうど打ち消す。当たるのと同時に速さが 0 になったときも、弁がピストンを止めているので、
@@ -121,7 +124,7 @@ export function inspect(engine: Engine, state: State, cylinder = 0): Reading {
     return Object.freeze({ exhaust: read('exhaust'), intake: read('intake'), collision });
   };
   return Object.freeze({
-    stroke: collision?.stroke ?? strokeAt(local),
+    stroke: collision?.stroke ?? strokeAt(local, period),
     pressure,
     temperature,
     volume,

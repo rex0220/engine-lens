@@ -2,9 +2,10 @@ import { type Piston, pistonAt } from '../crank';
 import { crankAngle, mapCylinders, type PerCylinder } from '../cylinders';
 import { DIESEL_OIL, type FuelProperties, GASOLINE, GASOLINE_WITH_OCTANE, type GasProperties, HYDROGEN_DIRECT, HYDROGEN_PORT, type Valve, WORKING_GAS } from '../gas';
 import { dieselDelay, gasolineDelay, hydrogenDelay, type IgnitionDelay } from '../ignition';
-import { foldAngle, snapAngle, ZERO_CELSIUS } from '../units';
+import { crossingOf, flankOf, ROOM_DELAYS, roomShape, ROTARY_CYCLE, type RotarySize, type Rotor, rotorInertia, sweptOf } from '../rotary';
+import { CYCLE, foldAngle, snapAngle, ZERO_CELSIUS } from '../units';
 import { createValveTrain, type ValveTrain } from '../valves';
-import type { CylinderDefinition, EngineDefinition, ValveDefinition } from './types';
+import type { CylinderDefinition, EngineDefinition, GasolineDefinition, PistonDefinition, RotaryDefinition, RotorDefinition, ValveDefinition } from './types';
 
 /** ある角度での、作動室の形。角度はラジアンで微分する。 */
 export interface Shape {
@@ -29,7 +30,7 @@ export interface Chamber {
   readonly exhaust: Valve;
 }
 
-/** 台を揺らす部品（PHY-08・PHY-10）。どの気筒も同じ。回転の計算には使わない（AD-21）。 */
+/** ピストンのエンジンの、台を揺らす部品（PHY-08・PHY-10）。どの気筒も同じ。回転の計算には使わない（AD-21）。 */
 export interface Reciprocating {
   /** 1 気筒の、往復する部品の質量（kg） */
   readonly mass: number;
@@ -44,7 +45,7 @@ export interface Reciprocating {
 }
 
 export type ValveEvent = 'intake-open' | 'intake-close' | 'exhaust-open' | 'exhaust-close';
-/** 弁の開閉の角度（どちらも 0 以上 720 未満）と、正転・逆転で通ったときのできごと。 */
+/** 弁の開閉の角度（どちらも 0 以上 `engine.period` 未満）と、正転・逆転で通ったときのできごと。 */
 export interface ValveStop {
   readonly cylinder: number;
   /** 気筒の角度と、それをクランクの角度に直したもの（AD-26） */
@@ -57,7 +58,9 @@ export interface ValveStop {
 /** 検査を通ったエンジン。中まで凍結してあり、動かしている間は変わらない（DEF-05）。値は SI 単位（ENG-06）。 */
 export interface Engine {
   readonly definition: EngineDefinition;
-  /** はずみ車とクランクの慣性（kg·m²） */
+  /** 1 サイクルの長さ（出力軸の角度、度）。4 分の 1 が 1 行程。ピストンは 720、ロータリーは 1,080（AD-52） */
+  readonly period: number;
+  /** はずみ車とクランクの慣性（kg·m²）。ロータリーでは、ローターのぶんを含む（PHY-19） */
   readonly inertia: number;
   readonly friction: number;
   readonly frictionPerSpeed: number;
@@ -71,11 +74,15 @@ export interface Engine {
   readonly valveStops: readonly ValveStop[];
   /** 弁とピストンの位置と、当たる角度（PHY-17）。定義に `belt` が無ければ null（SHR-05） */
   readonly valveTrain: ValveTrain | null;
-  readonly reciprocating: Reciprocating;
+  /** ピストンのエンジンだけ。ロータリーなら null */
+  readonly reciprocating: Reciprocating | null;
+  /** ロータリーだけ。ピストンのエンジンなら null（AD-53） */
+  readonly rotor: Rotor | null;
 }
 
 const MM = 1e-3;
-const MM2 = 1e-6;
+/** 1 mm² は何 m² か */
+export const MM2 = 1e-6;
 /** 気筒の間隔の、内径に対する割合。内径 70 mm で 80 mm。仮の値（AD-30） */
 const SPACING = 8 / 7;
 
@@ -84,7 +91,7 @@ export const TOOTH = 15;
 
 /** 弁の角度は格子にそろえ、流れの計算と、できごとの角度の両方で使う（AD-14）。`shift` は、ベルトのずれで遅れる角度（PHY-16）。 */
 const compileValve = ({ open, close, area }: ValveDefinition, shift: number): Valve =>
-  Object.freeze({ open: snapAngle(open + shift), close: snapAngle(close + shift), area: area * MM2 });
+  Object.freeze({ open: snapAngle(open + shift), close: snapAngle(close + shift), area: area * MM2, crossing: null });
 
 const radiusOf = ({ stroke }: CylinderDefinition): number => (stroke * MM) / 2;
 
@@ -120,19 +127,25 @@ export const isDiesel = ({ definition }: Engine): boolean => definition.fuel ===
 /** 水素のエンジンか */
 export const isHydrogen = ({ definition }: Engine): boolean => definition.fuel === 'hydrogen';
 
+/** 書いてあれば、オクタン価。ロータリーには書けない（DEF-12） */
+const octaneOf = (definition: GasolineDefinition | RotaryDefinition): number | null => ('rotor' in definition ? null : (definition.octane ?? null));
 function fuelOf(definition: EngineDefinition): FuelProperties {
   if (definition.fuel === 'diesel') return DIESEL_OIL;
   if (definition.fuel === 'hydrogen') return definition.supply === 'port' ? HYDROGEN_PORT : HYDROGEN_DIRECT;
-  return definition.octane === undefined ? GASOLINE : GASOLINE_WITH_OCTANE;
+  return octaneOf(definition) === null ? GASOLINE : GASOLINE_WITH_OCTANE;
 }
 function ignitionDelayOf(definition: EngineDefinition): IgnitionDelay | null {
   if (definition.fuel === 'diesel') return dieselDelay;
   if (definition.fuel === 'hydrogen') return hydrogenDelay(definition.hotSpot + ZERO_CELSIUS);
-  return definition.octane === undefined ? null : gasolineDelay(definition.octane);
+  const octane = octaneOf(definition);
+  return octane === null ? null : gasolineDelay(octane);
 }
 
-/** 検査を通った定義から、エンジンを作る。気筒は、遅れのほかは同じもの（6.3）。 */
-export function compileEngine(definition: EngineDefinition): Engine {
+/** 作動室と、それを動かす部品。ピストンとロータリーで違うのは、ここだけ。 */
+type Parts = Pick<Engine, 'period' | 'chambers' | 'valveTrain' | 'reciprocating' | 'rotor'>;
+
+/** 気筒は、遅れのほかは同じもの（6.3）。 */
+function pistonParts(definition: PistonDefinition): Parts {
   const [cylinder, ...others] = definition.cylinders;
   if (cylinder === undefined) throw new Error('気筒がありません');
   const belt = definition.fuel === 'gasoline' ? (definition.belt ?? null) : null;
@@ -142,30 +155,15 @@ export function compileEngine(definition: EngineDefinition): Engine {
   const radius = radiusOf(cylinder);
   const pistonOf = (angle: number): Piston => pistonAt(radius, cylinder.rod * MM, angle);
   const throttleArea = definition.fuel === 'diesel' ? null : definition.intake.throttleArea * MM2;
-  const chambers = mapCylinders([cylinder, ...others], (each): Chamber => ({ delay: each.delay, shapeAt: cylinderShape(each), intake, throttleArea, exhaust }));
-  // 720 を足し引きすると、最後の桁が格子の数からずれる。丸め直して、同じ角度の停留点が分かれないようにする（2dC-02）
-  const stopAt = (angle: number): number => snapAngle(foldAngle(angle));
-  const valveStops = [
-    { angle: stopAt(intake.open), forward: 'intake-open', backward: 'intake-close' },
-    { angle: stopAt(intake.close), forward: 'intake-close', backward: 'intake-open' },
-    { angle: stopAt(exhaust.open), forward: 'exhaust-open', backward: 'exhaust-close' },
-    { angle: stopAt(exhaust.close), forward: 'exhaust-close', backward: 'exhaust-open' },
-  ] as const;
-  const valveTrain = belt === null ? null : createValveTrain({
-    valves: { intake, exhaust },
-    lift: belt.lift * MM,
-    gap: (cylinder.stroke * MM) / (cylinder.compressionRatio - 1),
-    travelAt: (angle) => pistonOf(angle).travel,
-  });
-  return deepFreeze({
-    definition,
-    ...definition.crankshaft,
-    gas: definition.fuel === 'diesel' ? { ...WORKING_GAS, wallTemperature: definition.wallTemperature + ZERO_CELSIUS } : WORKING_GAS,
-    fuel: fuelOf(definition),
-    ignitionDelay: ignitionDelayOf(definition),
-    chambers,
-    valveStops: chambers.flatMap(({ delay }, index) => valveStops.map((stop) => ({ cylinder: index, crank: crankAngle(stop.angle, delay), ...stop }))),
-    valveTrain,
+  return {
+    period: CYCLE,
+    chambers: mapCylinders([cylinder, ...others], (each): Chamber => ({ delay: each.delay, shapeAt: cylinderShape(each), intake, throttleArea, exhaust })),
+    valveTrain: belt === null ? null : createValveTrain({
+      valves: { intake, exhaust },
+      lift: belt.lift * MM,
+      gap: (cylinder.stroke * MM) / (cylinder.compressionRatio - 1),
+      travelAt: (angle) => pistonOf(angle).travel,
+    }),
     reciprocating: {
       mass: cylinder.reciprocatingMass,
       radius,
@@ -173,5 +171,59 @@ export function compileEngine(definition: EngineDefinition): Engine {
       spacing: cylinder.bore * MM * SPACING,
       ...definition.balancer,
     },
+    rotor: null,
+  };
+}
+
+/** ハウジングとローターの大きさ。定義の検査（parse.ts）も、同じ値で調べる */
+export const rotarySizeOf = ({ eccentricity, radius, width }: Omit<RotorDefinition, 'compressionRatio' | 'mass'>): RotarySize => ({ eccentricity: eccentricity * MM, radius: radius * MM, width: width * MM });
+
+/** 3 つの部屋は、遅れのほかは同じもの（10.3）。 */
+function rotaryParts({ rotor, balancer: { counterweight }, intake, exhaust }: RotaryDefinition): Parts {
+  const { compressionRatio, mass } = rotor;
+  const size = rotarySizeOf(rotor);
+  const flank = flankOf(size, compressionRatio);
+  if (flank === null) throw new Error('ローターの横腹が、へこんでいます');
+  const room = roomShape(size, flank, compressionRatio);
+  const port = compileValve(exhaust, 0);
+  const chamber: Omit<Chamber, 'delay'> = {
+    // 往復する部品は無い。ローターの慣性は、角度によらないので、はずみ車に足す
+    shapeAt: (angle) => ({ ...room(angle), inertia: 0, inertiaHalfSlope: 0 }),
+    intake: compileValve(intake, 0),
+    throttleArea: intake.throttleArea * MM2,
+    exhaust: Object.freeze({ ...port, crossing: crossingOf(port.open, port.close) }),
+  };
+  return {
+    period: ROTARY_CYCLE,
+    chambers: mapCylinders(ROOM_DELAYS, (delay): Chamber => ({ delay, ...chamber })),
+    valveTrain: null,
+    reciprocating: null,
+    rotor: { ...size, flank, swept: sweptOf(size), mass, counterweight },
+  };
+}
+
+/** 検査を通った定義から、エンジンを作る。 */
+export function compileEngine(definition: EngineDefinition): Engine {
+  const parts = 'rotor' in definition ? rotaryParts(definition) : pistonParts(definition);
+  const { period, chambers, rotor } = parts;
+  const [{ intake, exhaust }] = chambers;
+  // 1 サイクルの長さを足し引きすると、最後の桁が格子の数からずれる。丸め直して、同じ角度の停留点が分かれないようにする（2dC-02）
+  const stopAt = (angle: number): number => snapAngle(foldAngle(angle, period));
+  const valveStops = [
+    { angle: stopAt(intake.open), forward: 'intake-open', backward: 'intake-close' },
+    { angle: stopAt(intake.close), forward: 'intake-close', backward: 'intake-open' },
+    { angle: stopAt(exhaust.open), forward: 'exhaust-open', backward: 'exhaust-close' },
+    { angle: stopAt(exhaust.close), forward: 'exhaust-close', backward: 'exhaust-open' },
+  ] as const;
+  const { crankshaft } = definition;
+  return deepFreeze({
+    definition,
+    ...crankshaft,
+    inertia: rotor === null ? crankshaft.inertia : crankshaft.inertia + rotorInertia(rotor, rotor.mass),
+    gas: definition.fuel === 'diesel' ? { ...WORKING_GAS, wallTemperature: definition.wallTemperature + ZERO_CELSIUS } : WORKING_GAS,
+    fuel: fuelOf(definition),
+    ignitionDelay: ignitionDelayOf(definition),
+    ...parts,
+    valveStops: chambers.flatMap(({ delay }, index) => valveStops.map((stop) => ({ cylinder: index, crank: crankAngle(stop.angle, delay, period), ...stop }))),
   } satisfies Engine);
 }

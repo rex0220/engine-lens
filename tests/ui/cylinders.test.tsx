@@ -9,6 +9,7 @@ import { degrees, pressure } from '../../src/text/format';
 import { createPlayer } from '../../src/ui/model/player';
 import { button, choose, figure, history, meter, part, pass, press, region, select, settle, show, slide } from './page';
 import { frame } from './setup';
+import { CYCLE } from '../helpers';
 
 // 多気筒の画面（UI-11〜15、docs/architecture.md 6.4・6.5・6.9）。値の欄は cylinder-values.test.tsx、共有 URL は share-multi.test.tsx。
 
@@ -58,7 +59,7 @@ describe('気筒を選ぶ（UI-11）', () => {
       cylinder(i + 1);
       const reading = inspect(engine, state, i);
       expect([chosen(), history(), meter('回転数')]).toEqual([String(i + 1), '30 / 30', `${Math.round(reading.rpm)} rpm`]);
-      expect([meter(`${i + 1} 番の角度`), meter(`${i + 1} 番の圧力`)]).toEqual([degrees(cylinderAngle(state.angle, delay)), pressure(reading.pressure)]);
+      expect([meter(`${i + 1} 番の角度`), meter(`${i + 1} 番の圧力`)]).toEqual([degrees(cylinderAngle(state.angle, delay, CYCLE)), pressure(reading.pressure)]);
       expect(figure().getAttribute('aria-label')).toContain(`${i + 1} 番、`);
       expect(screen.getByRole('img', { name: /^PV 線図/ }).getAttribute('aria-label')).toBe(`PV 線図: ${i + 1} 番`);
       seen.add(`${part('near', /^波形/)!.innerHTML} ${part('near', /^PV 線図/)!.innerHTML}`);

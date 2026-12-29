@@ -1,17 +1,17 @@
-import { type ChamberState, CYCLE, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeBetween, trace, type Trace } from '../../engine';
+import { type ChamberState, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeBetween, trace, type Trace } from '../../engine';
 import { angleIn, cylinderCycle, eventOf, type IgnitionPhase, newsIn, type Passage, phaseOf, valveNewsIn } from '../../explain';
 import type { Player } from './player';
 import { travelled } from './reel';
 
 // 直近の区間の、途中の値（docs/architecture.md 5.8）。波形・PV 線図・値の欄・解説で使う。
-// いまの記録から 1,440° さかのぼるぶんだけを持ち、範囲から外れたら捨てる。
+// いまの記録から 2 サイクル（ピストンなら 1,440°）さかのぼるぶんだけを持ち、範囲から外れたら捨てる。
 // 計算の結果は気筒によらないので、見る気筒を替えても、計算し直さない（6.5）。
 
 /** 途中の 1 点の、図に描く値。SI 単位で、回転数だけ rpm。速さと正味トルクのほかは、選んだ気筒のもの。 */
 export interface Sample {
   /** 区間の初めからの時間（秒） */
   readonly elapsed: number;
-  /** 区間のあるサイクルで数えた、気筒の角度（度。0 以上 720 以下）。720° に着いた点は、0° にしない */
+  /** 区間のあるサイクルで数えた、気筒の角度（度。0 以上 `engine.period` 以下）。サイクルの終わりに着いた点は、0° にしない */
   readonly angle: number;
   readonly volume: number;
   readonly pressure: number;
@@ -45,9 +45,9 @@ export interface Section extends Passage {
 
 /** 続いた区間。どちらも古い順で、`far` のすぐ後が `near`。 */
 export interface Span {
-  /** 直近の 720° ぶん */
+  /** 直近の 1 サイクルぶん */
   readonly near: readonly Section[];
-  /** その前の 720° ぶん */
+  /** その前の 1 サイクルぶん */
   readonly far: readonly Section[];
 }
 
@@ -59,7 +59,7 @@ export interface Recent {
 /** 状態から、図に描く値を読む。`cycle` は、角度を数える気筒のサイクル。 */
 export function sampleOf(engine: Engine, cycle: number, state: State, elapsed: number, cylinder = 0): Sample {
   const { volume, pressure, temperature, rpm, torque } = inspect(engine, state, cylinder);
-  const angle = (cylinderCycle(engine, state, cylinder) - cycle) * CYCLE + angleIn(engine, state, cylinder);
+  const angle = (cylinderCycle(engine, state, cylinder) - cycle) * engine.period + angleIn(engine, state, cylinder);
   return { elapsed, angle, volume, pressure, temperature, speed: rpm, torque: torque.net, cylinderTorque: torque.cylinderGas, ignition: phaseOf(state.chambers[cylinder] as ChamberState) };
 }
 
@@ -112,7 +112,7 @@ function readSection(engine: Engine, { position, from, result }: Traced, cylinde
     hydrogen: newsIn(engine, result, cylinder),
     valves: valveNewsIn(engine, result),
     cycle,
-    stroke: strokeBetween(first?.angle ?? 0, last?.angle ?? 0),
+    stroke: strokeBetween(first?.angle ?? 0, last?.angle ?? 0, engine.period),
     samples,
     elapsed,
     highestOfAll: highestPressure,
@@ -122,14 +122,14 @@ function readSection(engine: Engine, { position, from, result }: Traced, cylinde
   };
 }
 
-/** 続いた区間の終わりから、720° に届くまでの区間。古い順。 */
-export function lastCycleOf(sections: readonly Section[]): readonly Section[] {
+/** 続いた区間の終わりから、1 サイクル（`period` 度）に届くまでの区間。古い順。 */
+export function lastCycleOf(sections: readonly Section[], period: number): readonly Section[] {
   let sum = 0;
   let first = sections.length;
-  while (first > 0 && sum < CYCLE) {
+  while (first > 0 && sum < period) {
     first -= 1;
     const { from, next } = sections[first] as Section;
-    sum += travelled(from, next);
+    sum += travelled(from, next, period);
   }
   return sections.slice(first);
 }
@@ -139,8 +139,8 @@ export interface Average {
   readonly degrees: number;
   readonly rpm: number | null;
 }
-export function averageOf(sections: readonly Section[]): Average {
-  const degrees = sections.reduce((sum, { from, next }) => sum + travelled(from, next), 0);
+export function averageOf(sections: readonly Section[], period: number): Average {
+  const degrees = sections.reduce((sum, { from, next }) => sum + travelled(from, next, period), 0);
   const seconds = sections.reduce((sum, { elapsed }) => sum + elapsed, 0);
   return { degrees, rpm: seconds > 0 ? degrees / 6 / seconds : null };
 }
@@ -149,6 +149,7 @@ const NOTHING: Span = Object.freeze({ near: [], far: [] });
 
 export function createRecent(history: Pick<Player, 'engine' | 'oldest' | 'recordAt'>): Recent {
   const { engine } = history;
+  const { period } = engine;
   /** 終わりの記録の番号から引く */
   let kept = new Map<number, Traced>();
   /** 前に求めた範囲。`spans` は、気筒ごと */
@@ -159,15 +160,15 @@ export function createRecent(history: Pick<Player, 'engine' | 'oldest' | 'record
     const [near, far]: [Traced[], Traced[]] = [[], []];
     const used = new Map<number, Traced>();
     // 向きによらず、進んだ大きさを足す。区間は途中で切らない（1A-07）
-    for (let at = position, sum = 0; at > history.oldest && sum < 2 * CYCLE; at -= 1) {
+    for (let at = position, sum = 0; at > history.oldest && sum < 2 * period; at -= 1) {
       const { cause, state } = history.recordAt(at);
       if (cause.type !== 'section') continue;
       const { state: from } = history.recordAt(at - 1);
       const before = kept.get(at);
       const traced = before?.from === from ? before : traceFrom(engine, from, at);
       used.set(at, traced);
-      (sum < CYCLE ? near : far).push(traced);
-      sum += travelled(from, state);
+      (sum < period ? near : far).push(traced);
+      sum += travelled(from, state, period);
     }
     kept = used;
     return { record, near: near.reverse(), far: far.reverse(), spans: [] };
