@@ -1,0 +1,19 @@
+/* 「作る」の並びの案（設計書 11.5、付録 I.6）。欄の名前: bench は操作、draw は図、parts は部品、check は検査 */
+.build { display: grid; min-height: 0; flex: 1; gap: 0.5rem; grid-template-columns: minmax(0, 1fr); }
+.build > * { min-width: 0; min-height: 0; }
+.entry { display: grid; gap: 0 1.25rem; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); }
+@media (max-width: 47.99rem) { .shape { flex: none; height: clamp(13rem, 62vw, 20rem); } .json { height: 24rem; } }
+@media (min-width: 48rem) {
+  .build { grid-template-columns: minmax(0, 1fr) min(54%, 34rem); grid-template-rows: minmax(12rem, 1.5fr) minmax(7rem, 1fr); }
+  .draw { grid-area: 1 / 1 / 3 / 2; }
+}
+@media (min-width: 75rem) and (orientation: landscape) {
+  .page { min-height: 37.5rem; }
+  .build { grid-template-columns: minmax(0, 1fr) min(54%, 46rem); }
+}
+/* 図の部品。押せることと、選んであることを示す */
+.pick [data-part], .pick [data-room] { cursor: pointer; }
+.pick-cylinder :is([data-part='piston'], [data-part='rod'], [data-part='gas']),
+.pick-crank :is([data-part='flywheel'], [data-part='crank'], [data-part='arm']),
+.pick-intake [data-part='intake'], .pick-exhaust [data-part='exhaust'], .pick-start [data-part='plug'],
+.pick-rotor [data-part='rotor'], .pick-intake [data-part='intake-port'] { stroke: var(--color-here); stroke-width: 2.5; }
