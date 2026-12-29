@@ -1,4 +1,4 @@
-// 10.4・10.6 の説明の根拠。使い方: node --import ./hooks.mjs check-why.mjs wall|settle|shake|forced
+// 10.4・10.6 の説明の根拠。使い方: node --import ./hooks.mjs check-why.mjs wall|settle|shake|inertia
 import { shakeOrders } from '../../src/engine/vibration.ts';
 import { CYCLE } from '../../src/engine/units.ts';
 import { rotaryShape } from './shape.mjs';

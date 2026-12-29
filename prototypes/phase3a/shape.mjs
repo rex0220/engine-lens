@@ -30,6 +30,20 @@ function heightOf(c, area) {
   return low;
 }
 
+/** 横腹がハウジングに当たらない、いちばん高いふくらみ（AD-54）。容積がいちばん小さいときに、弧の真ん中が、短い軸の壁（中心から R − e）に触れる */
+export const highestOf = ({ e, R }) => R / 2 - 2 * e;
+/** ハウジングの弧の長さ（m）。`from` から `to`（度）まで。シンプソンの公式 */
+export function arcBetween({ e, R }, from, to, parts = 64) {
+  const speed = (t) => Math.sqrt(9 * e * e + R * R + 6 * e * R * Math.cos(2 * t * DEGREE));
+  const step = (to - from) / parts; let sum = speed(from) + speed(to);
+  for (let i = 1; i < parts; i += 1) sum += speed(from + i * step) * (i % 2 === 0 ? 2 : 4);
+  return (sum * step * DEGREE) / 3;
+}
+/** 外周の排気口の両端（ハウジングの角度）。開くときに頂点が着く所から、閉じるときに次の頂点が離れる所まで（AD-55） */
+export const mouthOf = ({ open, close }) => [middleOf(open) + 60, middleOf(close) - 60];
+/** 排気口の広さ（m²）。有効な面積は、これを越えられない */
+export const mouthAreaOf = (shape, exhaust) => shape.b * arcBetween(shape, ...mouthOf(exhaust));
+
 /** ハウジングの弧の長さの、角度による変わり方。∫√(9e² + R² + 6eR·cos2t) dt を、cos2kt の足し算にしたもの */
 function arcTerms({ e, R }, terms = 8, points = 64) {
   const speed = (t) => Math.sqrt(9 * e * e + R * R + 6 * e * R * Math.cos(2 * t));
