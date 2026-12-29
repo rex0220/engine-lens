@@ -1,7 +1,7 @@
 // 断面図と、1,080° の一覧の見本（設計書 10.5）。使い方: node --import ./hooks.mjs cutaway.mjs 書き出す先.html
 // 長さは mm。原点は出力軸の中心で、x は右、y は下が正。形はどれも shape.mjs の計算のとおりで、壁の厚み・歯の数・プラグの形は模式
 import { writeFileSync } from 'node:fs';
-import { centerAt, flankAt, housingAt, insideBy, isInRotor, middleOf, roomOf, rotaryShape } from './shape.mjs';
+import { centerAt, flankAt, housingAt, intakeOutline, middleOf, rotaryShape } from './shape.mjs';
 import { PORTS, ROTOR } from './model.mjs';
 
 const MM = 1e-3;
@@ -23,16 +23,8 @@ const housing = `M${list(range(0, 360, 180).map((t) => housingAt(shape, t)))}z`;
 const shell = `M${list(range(0, 360, 180).map((t) => outside(t, WALL)))}z`;
 export const strokeOf = (theta, i) => STROKES[Math.floor((((theta - i * 360) % 1080) + 1080) % 1080 / 270)];
 
-/** 吸気口の形。開いている間だけ A 室に見える所を、中の 1 点から見た向きごとに、二分法で縁を探す */
-export function intakeOutline() {
-  // 1 サイクルぶんを 6° おきに見る。見えている間は続いているので、開く・閉じる角度ちょうどで見えなければ、その外でも見えない
-  const { open, close } = PORTS.intake; const angles = [open, close, ...range(-240, 834, 179)];
-  const fits = (point) => { if (Math.hypot(point.x, point.y) > shape.R + shape.e || insideBy(shape, point) < 1 * MM) return false; let seen = false; for (const a of angles) if (!isInRotor(shape, a, point) && roomOf(shape, a, point) === 0) { if (a <= open || a >= close) return false; seen = true; } return seen; };
-  const inside = []; for (let x = -60; x <= 20; x += 5) for (let y = -10; y <= 60; y += 5) if (fits({ x: x * MM, y: y * MM })) inside.push({ x: x * MM, y: y * MM });
-  const middle = { x: inside.reduce((s, p) => s + p.x, 0) / inside.length, y: inside.reduce((s, p) => s + p.y, 0) / inside.length };
-  return range(0, 350, 35).map((a) => { let [low, high] = [0, 80 * MM]; const along = (d) => ({ x: middle.x + d * Math.sin((a * Math.PI) / 180), y: middle.y + d * Math.cos((a * Math.PI) / 180) }); for (let i = 0; i < 12; i += 1) { const d = (low + high) / 2; if (fits(along(d))) low = d; else high = d; } return along(low); });
-}
-const begun = performance.now(); const port = `M${list(intakeOutline())}z`; console.log(`吸気口の縁 ${(performance.now() - begun).toFixed(0)} ms`);
+/** 吸気口の縁（shape.mjs）。12 回の二分法なので、組み立てるときに 1 回だけ求める */
+const begun = performance.now(); const port = `M${list(intakeOutline(shape, PORTS.intake))}z`; console.log(`吸気口の縁 ${(performance.now() - begun).toFixed(0)} ms`);
 
 const gear = (radius, teeth, turn, depth) => { const points = []; for (let i = 0; i < teeth * 4; i += 1) { const a = ((i + 0.5) / (teeth * 4)) * 2 * Math.PI + (turn * Math.PI) / 180; const r = radius + (i % 4 < 2 ? depth : -depth); points.push(`${(r * Math.sin(a)).toFixed(2)} ${(-r * Math.cos(a)).toFixed(2)}`); } return `M${points.join('L')}z`; };
 
@@ -68,10 +60,11 @@ export function section({ theta, width, height, chosen = 0, lang = 'ja', small =
   // 排気口は、つながっている部屋の色を付ける
   const linked = [0, 1, 2].filter((i) => { const local = (((theta - i * 360) % 1080) + 1080) % 1080; return local > PORTS.exhaust.open || local < PORTS.exhaust.close - 1080; });
   if (linked.length > 0) parts.push(`<path d="${outPort}" fill="${COLORS.exhaust}" opacity="0.75"/>`);
-  parts.push(`<path d="${port}" fill="#21222c" stroke="${COLORS.intake}" stroke-width="1.4" stroke-dasharray="3 2"/>`);
+  parts.push(`<path d="${port}" fill="#21222c" stroke="${COLORS.intake}" stroke-width="1.6"/>`);
   parts.push(`<path d="${rotor}" fill="#c3c8dc"/>`);
-  // 吸気口は横の壁にあるので、ローターの後ろに隠れる。隠れた縁も、細い点線で見せる（3aB-06）
-  parts.push(`<path data-part="hidden-port" d="${port}" fill="none" stroke="#1f6f86" stroke-width="1.2" stroke-dasharray="2.4 2.4" opacity="0.75"/>`);
+  // 吸気口は横の壁にあるので、ローターの後ろに隠れる。見えている縁は実線、隠れた縁は、ローターの形で切り抜いた細い点線（3aB-06・3aR-06）
+  const clip = `rotor-${theta}-${width}-${lang}`;
+  parts.push(`<clipPath id="${clip}"><path d="${rotor}"/></clipPath><path data-part="hidden-port" clip-path="url(#${clip})" d="${port}" fill="none" stroke="#1f6f86" stroke-width="1.2" stroke-dasharray="2.4 2.4" opacity="0.75"/>`);
   parts.push(`<path d="${rooms[chosen]}" fill="none" stroke="#f1fa8c" stroke-width="${2 / k}" stroke-linejoin="round"/>`);
   // 歯車。ローターの内歯は半径 3e で 36 枚、動かない歯車は 2e で 24 枚
   parts.push(`<g transform="translate(${cx.toFixed(2)} ${cy.toFixed(2)})"><path d="${gear(3 * e, 36, turn + 90, 0.9)}" fill="#30323f"/><circle r="${(2.35 * e).toFixed(2)}" fill="#7d84a5"/></g>`);
@@ -118,7 +111,7 @@ export function strokesChart({ theta, width, height, chosen = 0, lang = 'ja' }) 
 }
 const big = [0, 45, 105, 180, 270, 345, 400, 460].map((theta) => section({ theta, width: 480, height: 360 }));
 const cases = [
-  section({ theta: 530, width: 480, height: 360, spark: true }), section({ theta: 535, width: 480, height: 360, burning: 0, spark: true }), section({ theta: 540, width: 480, height: 360, burning: 0 }), section({ theta: 555, width: 480, height: 360, burning: 0, lang: 'en' }),
+  section({ theta: 530, width: 480, height: 360, burning: 0, spark: true }), section({ theta: 535, width: 480, height: 360, burning: 0, spark: true }), section({ theta: 540, width: 480, height: 360, burning: 0 }), section({ theta: 555, width: 480, height: 360, burning: 0, lang: 'en' }),
   section({ theta: 780, width: 480, height: 360, chosen: 1 }), section({ theta: 600, width: 480, height: 360, chosen: 2, shake: 1 }),
   section({ theta: 105, width: 352, height: 250, lang: 'en' }), section({ theta: 535, width: 292, height: 260, lang: 'en', burning: 0 }), section({ theta: 555, width: 292, height: 260, lang: 'en', burning: 0 }), section({ theta: 555, width: 292, height: 260, burning: 0 }), section({ theta: 105, width: 180, height: 120, small: true }), section({ theta: 180, width: 620, height: 230, lang: 'en' }),
   strokesChart({ theta: 105, width: 480, height: 200 }), strokesChart({ theta: 105, width: 480, height: 200, lang: 'en' }), strokesChart({ theta: 600, width: 292, height: 180, chosen: 1, lang: 'en' }),

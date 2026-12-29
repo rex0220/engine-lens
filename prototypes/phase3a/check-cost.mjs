@@ -1,4 +1,4 @@
-// 1 区間の時間、初めの状態、履歴のメモリー、URL の長さ、刻みの誤差。使い方: CYCLE=1080 node --expose-gc --import ./hooks.mjs check-cost.mjs [time|memory|length|steps|fine|story|split]
+// 1 区間の時間、初めの状態、履歴のメモリー、URL の長さ、刻みの誤差。使い方: CYCLE=1080 node --expose-gc --import ./hooks.mjs check-cost.mjs [time|memory|length|steps|fine|story|split|shake]
 import { restoreState } from '../../src/engine/restore.ts';
 import { trace } from '../../src/engine/trace.ts';
 import { advance, firstState, IS_LONG, pressureOf, rotary, rpmOf } from './model.mjs';
@@ -50,4 +50,10 @@ if (what === 'split') {
   };
   for (let i = 1; i <= 4; i += 1) cycle(`${i} サイクル目`);
   for (const throttle of [1, 0.05, 0]) { state = { ...state, controls: { ...state.controls, throttle } }; cycle(`絞りを ${throttle * 100}% にした直後`); cycle('その次'); }
+}
+// おもりが無いときの、台を揺らす力。大きさは m·e·√(ω⁴ + α²) で、m·e·ω² になるのは、速さが変わらないときだけ（3aR-08）
+if (what === 'shake') for (const [name, start] of [['アイドル', {}], ['全開', { throttle: 1 }]]) {
+  const engine = rotary({ start }); let state = firstState(engine); let most = 0;
+  for (let i = 0; i < 72; i += 1) { let before = null; state = advance(engine, state, undefined, ({ state: now }) => { if (before !== null && now.time > before.time) most = Math.max(most, Math.hypot(1, (now.omega - before.omega) / (now.time - before.time) / now.omega ** 2) - 1); before = now; }).next; }
+  console.log(`${name}の 1 サイクル目: m·e·ω² より、最大 ${(100 * most).toFixed(2)}% 大きい`);
 }

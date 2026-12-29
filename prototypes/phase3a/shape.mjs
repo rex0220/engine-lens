@@ -41,8 +41,12 @@ export function arcBetween({ e, R }, from, to, parts = 64) {
 }
 /** 外周の排気口の両端（ハウジングの角度）。開くときに頂点が着く所から、閉じるときに次の頂点が離れる所まで（AD-55） */
 export const mouthOf = ({ open, close }) => [middleOf(open) + 60, middleOf(close) - 60];
-/** 排気口の広さ（m²）。有効な面積は、これを越えられない */
+/** 排気口の広さ（m²） */
 export const mouthAreaOf = (shape, exhaust) => shape.b * arcBetween(shape, ...mouthOf(exhaust));
+/** 排気の有効な面積の上限（m²）。1 室の壁の弦 × 幅の 15% と、口の広さの、小さいほう（3aA-02・3aR-04） */
+export const mostExhaustOf = (shape, exhaust) => Math.min(0.15 * S3 * shape.R * shape.b, mouthAreaOf(shape, exhaust));
+/** 横腹の形の誤り。へこむか、ちょうど平らなら `low`（3aR-02）、ハウジングに当たるなら `high`。上限ちょうどは通す */
+export const flawOf = (shape) => (!(shape.height > 0) ? 'low' : shape.height > highestOf(shape) ? 'high' : null);
 
 /** ハウジングの弧の長さの、角度による変わり方。∫√(9e² + R² + 6eR·cos2t) dt を、cos2kt の足し算にしたもの */
 function arcTerms({ e, R }, terms = 8, points = 64) {
@@ -136,4 +140,15 @@ export function areaBetween(shape, theta, which = 0, N = 4000) {
   for (let i = 0; i <= N; i += 1) points.push(housingAt(shape, m - 60 + (120 * i) / N));
   for (let i = 0; i <= N; i += 1) points.push(flankAt(shape, theta, which, 1 - (2 * i) / N));
   return Math.abs(points.reduce((sum, p, i) => { const q = points[(i + 1) % points.length]; return sum + p.x * q.y - q.x * p.y; }, 0)) / 2;
+}
+/** 吸気口の縁（35 点）。横の壁の、開いている間だけ A 室に見える所を、中の 1 点から見た向きごとに、二分法で探す。口を置けなければ null */
+export function intakeOutline(shape, { open, close }) {
+  const MM = 1e-3; const range = (from, to, n) => Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n);
+  // 1 サイクルぶんを 6° おきに見る。開く・閉じる角度ちょうどで見える点も、入れない。離れた時期に 2〜4° だけ見える点があるので、求めた縁は、1° おきでも確かめる
+  const [coarse, fine] = [[open, close, ...range(-240, 834, 179)], [open, close, ...range(-240, 839, 1079)]];
+  const fits = (point, angles = coarse) => { if (Math.hypot(point.x, point.y) > shape.R + shape.e || insideBy(shape, point) < 1 * MM) return false; let seen = false; for (const a of angles) if (!isInRotor(shape, a, point) && roomOf(shape, a, point) === 0) { if (a <= open || a >= close) return false; seen = true; } return seen; };
+  const inside = []; for (let x = -60; x <= 20; x += 5) for (let y = -10; y <= 60; y += 5) if (fits({ x: x * MM, y: y * MM })) inside.push({ x: x * MM, y: y * MM });
+  if (inside.length === 0) return null;
+  const middle = { x: inside.reduce((s, p) => s + p.x, 0) / inside.length, y: inside.reduce((s, p) => s + p.y, 0) / inside.length };
+  return range(0, 350, 35).map((a) => { let [low, high] = [0, 80 * MM]; const along = (d) => ({ x: middle.x + d * Math.sin((a * Math.PI) / 180), y: middle.y + d * Math.cos((a * Math.PI) / 180) }); const search = (angles) => { for (let i = 0; i < 12; i += 1) { const d = (low + high) / 2; if (fits(along(d), angles)) low = d; else high = d; } }; search(coarse); if (!fits(along(low), fine)) { [low, high] = [0, low]; search(fine); } return along(low); });
 }

@@ -1,11 +1,12 @@
 // ポートの場所: 外周の排気口は、時期と頂点の通る所から決まる。横の壁の吸気口は、開いている間だけ A 室に見える所（UI-20）
-// 使い方: node --import ./hooks.mjs check-ports.mjs [all]。all は、排気口の開き方と広さを、形と時期の範囲の全部で
-import { arcBetween, housingAt, insideBy, isInRotor, middleOf, mouthAreaOf, mouthOf, roomOf, rotaryShape } from './shape.mjs';
+// 使い方: node --import ./hooks.mjs check-ports.mjs [all|intake]。all は、排気口の開き方と広さを、形と時期の範囲の全部で。intake は、吸気口の縁の見え始め・見え終わりを、形と時期を替えて
+import { arcBetween, flawOf, housingAt, insideBy, intakeOutline, isInRotor, middleOf, mostExhaustOf, mouthAreaOf, mouthOf, roomOf, rotaryShape } from './shape.mjs';
 import { peripheral, PORTS, ROTOR } from './model.mjs';
 import { openingAt } from '../../src/engine/gas.ts';
 
 const MM = 1e-3;
 if (process.argv[2] === 'all') { all(); process.exit(); }
+if (process.argv[2] === 'intake') { ends(); process.exit(); }
 const shape = rotaryShape({ e: ROTOR.eccentricity * MM, R: ROTOR.radius * MM, b: ROTOR.width * MM, ratio: 10 });
 const { intake, exhaust } = PORTS;
 const [from, to] = [middleOf(exhaust.open) + 60, middleOf(exhaust.close) - 60];
@@ -25,7 +26,7 @@ const angles = [40, 60, 80, 100, 130, 160, 190, 220, 250, 280, 300];
 console.log(`吸気口の、A 室に見えている面積（mm²）と、sin² の開き（いちばん広いとき ${intake.area} mm²）`);
 for (const a of angles) console.log(`  ${a}°: ${area(points.filter(({ point }) => !isInRotor(shape, a, point) && roomOf(shape, a, point) === 0)).toFixed(0)} / ${(intake.area * openingAt(intake, a)).toFixed(0)}`);
 // 断面図に描く形（cutaway.mjs）の、A 室に見えている広さと、見え始める・見え終わる角度
-{ const { intakeOutline } = await import('./cutaway.mjs'); const outline = intakeOutline(); const inPort = ({ x, y }) => outline.reduce((isIn, p, i) => { const q = outline[(i + 1) % outline.length]; return (p.y > y) !== (q.y > y) && x < ((q.x - p.x) * (y - p.y)) / (q.y - p.y) + p.x ? !isIn : isIn; }, false);
+{ const outline = intakeOutline(shape, intake); const inPort = ({ x, y }) => outline.reduce((isIn, p, i) => { const q = outline[(i + 1) % outline.length]; return (p.y > y) !== (q.y > y) && x < ((q.x - p.x) * (y - p.y)) / (q.y - p.y) + p.x ? !isIn : isIn; }, false);
   const drawn = []; for (let x = -72; x <= 20; x += 1) for (let y = -10; y <= 72; y += 1) { const point = { x: x * MM, y: y * MM }; if (inPort(point)) drawn.push(point); }
   const isSeen = (point, a) => !isInRotor(shape, a, point) && roomOf(shape, a, point) === 0; const edge = outline.flatMap((p, i) => { const q = outline[(i + 1) % outline.length]; return range10.map((j) => ({ x: p.x + (q.x - p.x) * j, y: p.y + (q.y - p.y) * j })); });
   const seen = []; for (let a = -100; a < 500; a += 0.5) if (edge.some((point) => isSeen(point, a))) seen.push(a);
@@ -48,5 +49,18 @@ function all() {
     console.log(`R/e ${K}: 差の最大 ${worst.gap.toFixed(4)}（${worst.open}〜${worst.open + worst.length}°）`);
   }
   console.log(`いちばん狭い口の幅は、1 室の壁の弦の ${(narrow * 100).toFixed(2)}%`);
-  for (const [K, open, close] of [[7, 735, 1118], [7, 735, 1100], [5, 800, 1250]]) { const shape = shapeOf(K); console.log(`R/e ${K}、${open}〜${close}°: 幅 ${(arcBetween(shape, ...mouthOf({ open, close })) / MM).toFixed(2)} mm、広さ ${(mouthAreaOf(shape, { open, close }) * 1e6).toFixed(1)} mm²（弦 × 幅の 15% は ${(0.15 * Math.sqrt(3) * ROTOR.radius * ROTOR.width).toFixed(0)}）`); }
+  for (const [K, open, close] of [[7, 735, 1118], [7, 735, 1100], [5, 800, 1250]]) { const shape = shapeOf(K); console.log(`R/e ${K}、${open}〜${close}°: 幅 ${(arcBetween(shape, ...mouthOf({ open, close })) / MM).toFixed(2)} mm、広さ ${(mouthAreaOf(shape, { open, close }) * 1e6).toFixed(1)} mm²（弦 × 幅の 15% は ${(0.15 * Math.sqrt(3) * ROTOR.radius * ROTOR.width).toFixed(1)}）、有効な面積の上限 ${(mostExhaustOf(shape, { open, close }) * 1e6).toFixed(1)} mm²`); }
+}
+/** 吸気口の縁の、見え始めと見え終わり。開く・閉じる角度からのずれ（3aR-01） */
+function ends() {
+  for (const K of process.argv[3] === undefined ? [5, 7, 11] : [Number(process.argv[3])]) for (const ratio of [4, 10, 14]) {
+    const shape = rotaryShape({ e: K === 7 ? ROTOR.eccentricity * MM : (ROTOR.radius * MM) / K, R: ROTOR.radius * MM, b: ROTOR.width * MM, ratio }); if (flawOf(shape) !== null) continue;
+    const list = [[32, 310], [-60, 250], [-60, 380], [80, 250], [80, 380], [0, 270]].map(([open, close]) => {
+      const outline = intakeOutline(shape, { open, close }); if (outline === null) return `${open}〜${close}° 口を置けない`;
+      const edge = outline.flatMap((p, i) => { const q = outline[(i + 1) % outline.length]; return Array.from({ length: 10 }, (_, j) => ({ x: p.x + ((q.x - p.x) * j) / 10, y: p.y + ((q.y - p.y) * j) / 10 })); });
+      const seen = []; for (let a = -240; a < 840; a += 0.25) if (edge.some((point) => !isInRotor(shape, a, point) && roomOf(shape, a, point) === 0)) seen.push(a);
+      return `${open}〜${close}° +${seen[0] - open}・${seen.at(-1) - close}`;
+    });
+    console.log(`R/e ${K}、圧縮比 ${ratio}: ${list.join('、')}`);
+  }
 }
