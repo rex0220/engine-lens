@@ -19,8 +19,8 @@ const PERIOD = 1080;
 const ROOMS = 3;
 /** 1 つの状態の値の数。全体が 5、部屋ごとに 6、操作が 4 */
 const COUNT = 5 + 6 * ROOMS + 4;
-const [CYCLE_AT, ANGLE, OMEGA] = [0, 1, 2];
-const [MASS, ENERGY, FIRED] = [0, 1, 3];
+const [CYCLE_AT, ANGLE, OMEGA, START_ENERGY] = [0, 1, 2, 4];
+const [MASS, ENERGY, FIRED, AGE, DURATION] = [0, 1, 3, 4, 5];
 /** 部屋 `room`（0 から数える）の、`part` 番目の値の場所 */
 const placeOf = (room: number, part: number): number => 5 + 6 * room + part;
 /** 並びを替えられる、ピストンの実験 */
@@ -246,6 +246,34 @@ describe('ロータリーの、他人の作った URL の検査（SHR-02、10.7�
     }
   });
 
+  it('点火の手前で「燃え始めた直後」と書いた URL は、直前の記録が無くても断る。サイクルの始まりの勢いを書き換えたものも（3aS-01・02）', () => {
+    const edited = (text: string, ...changes: readonly (readonly [number, string])[]): string => {
+      const now = valueOf(text, 'now');
+      return problem(text.replace(now, changes.reduce((list, [place, value]) => swapped(list, place, value), now)));
+    };
+    for (const [room, count] of [35, 59, 83].entries()) {
+      const text = withoutLast(textAt(count));
+      const [age, duration] = [placeOf(room, AGE), placeOf(room, DURATION)];
+      const values = valueOf(text, 'now').split(',');
+      expect([room, values[age], values[duration], problem(text)]).toEqual([room, '', '', 'ok']);
+      for (const [a, d] of [['0', '0.006'], ['0', '0.1'], ['0.000001', '0.006']] as const) expect([room, a, d, edited(text, [age, a], [duration, d])]).toEqual([room, a, d, 'impossible']);
+    }
+    const text = withoutLast(textAt(72));
+    expect([problem(text), edited(text, [START_ENERGY, '1'])]).toEqual(['ok', 'impossible']);
+  });
+
+  it('燃えたまま逆転して、圧縮の始まりを通った記録も、往復して同じ（3aS-01）', () => {
+    const { settings, engine } = built(ROTARY, { inertia: 0.001, rpm: 1727, throttle: 1, advance: 60 });
+    const player = createPlayer(engine);
+    let left = 0;
+    for (let i = 0; i < 40; i += 1) {
+      player.step();
+      checkRecord(player, ROTARY, settings);
+      left += player.record.state.chambers.filter(({ burn, fired }) => burn !== null && !fired).length;
+    }
+    expect(left).toBeGreaterThan(5);
+  });
+
   it.each([1, 2, 3])('種 %d: でたらめに書き換えても、例外が出ない。読めたものは、書き直すと同じになり、動かしても解説が壊れない', (seed) => {
     const random = randomNumbers(2400 + seed);
     const seen = new Map<string, number>();
@@ -273,30 +301,33 @@ describe('ロータリーの、他人の作った URL の検査（SHR-02、10.7�
   it.each([1, 2])('種 %d: 検査を通る、でたらめな状態を開いて動かしても、どの部屋の解説も「前と後」も壊れない', (seed) => {
     const random = randomNumbers(2500 + seed);
     const pick = picker(random);
-    let tried = 0;
-    for (let i = 0; i < 24; i += 1) {
+    let [tried, burning] = [0, 0];
+    // 燃え方の検査（10.3）で断られるものが多いので、通るものが 20 個になるまで作る
+    for (let i = 0; i < 400 && tried < 20; i += 1) {
       const { settings, engine } = built(ROTARY, { inertia: pick(0.001, 10), ratio: pick(4, 14), weight: random() });
       const isStill = random() < 0.4;
       const angle = isStill ? random() * 1079.99 : 15 * Math.floor(random() * 72);
       const chambers = mapCylinders(engine.chambers, ({ delay, shapeAt }) => {
         const temperature = pick(50, 20_000);
         const mass = (pick(1, 1e9) * shapeAt(cylinderAngle(angle, delay, PERIOD)).volume) / (engine.gas.constant * temperature);
-        const duration = pick(1e-4, 0.1);
+        const duration = pick(0.000683, 0.0574); // 点火の速さで作れる範囲（10.3）
         return { mass, energy: mass * engine.gas.heatAtVolume * temperature, fuel: mass * engine.fuel.share * random(), fired: random() < 0.5, burn: random() < 0.5 ? null : { age: duration * random() * 0.999, duration }, autoignition: null, hydrogen: null };
       });
       const state: State = {
-        cycle: Math.round(pick(-1e9, 1e9)), angle, omega: isStill ? 0 : (random() < 0.5 ? -1 : 1) * pick(1e-9, 2000), time: pick(1e-9, 1e6), cycleEnergy: pick(1e-12, 1e6), chambers,
+        cycle: Math.round(pick(-1e9, 1e9)), angle, omega: isStill ? 0 : (random() < 0.5 ? -1 : 1) * pick(1e-9, 2000), time: pick(0.06, 1e6), cycleEnergy: pick(1e-12, 1e6), chambers,
         controls: { throttle: random(), load: pick(0.1, 1000), advance: pick(-20, 60), spark: random() < 0.9 },
       };
       const text = encodeShare({ sample: ROTARY, settings, engine, opening: { state }, look: { ...FIRST_LOOK, cylinder: i % ROOMS } });
       if (text === null) continue;
       tried += 1;
+      burning += chambers.filter(({ burn }) => burn !== null).length;
       const { player } = opened(text);
       for (let n = 0; n < 3; n += 1) {
         expectSound(player, settings, text);
         player.step();
       }
     }
-    expect(tried).toBeGreaterThan(12);
+    expect(tried).toBe(20);
+    expect(burning).toBeGreaterThan(10);
   });
 });

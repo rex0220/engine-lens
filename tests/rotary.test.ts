@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AMBIENT, createSession, cylinderAngle, type Engine, initialState, inspect, mapCylinders, restoreState, shake, shakeOrders, type State, strokeAt, trace } from '../src/engine';
 import { crankAngle } from '../src/engine/cylinders';
+import { burnDuration } from '../src/engine/gas';
 import { advance as advanceWith } from '../src/engine/section';
 import { gasTorque, kineticEnergy } from '../src/engine/state';
 import { sampleEngine } from '../src/share/experiment';
@@ -150,6 +151,83 @@ describe('行程と、進めて戻すこと（STP-04・STP-11、ENG-04）', () =
     const piston = sampleEngine('idle-1');
     const half = statesOf(piston, 12).at(-1)!;
     expect([half.angle, restoreState(piston, firedAs(half, 0, true)) !== null]).toEqual([180, true]);
+  });
+
+  describe('外から来た状態の、燃えている部屋と、サイクルの始まりの勢い（SHR-02、付録 B.30）', () => {
+    const FASTEST = 120_000; // 20,000 rpm を、1 秒あたりの角度で
+    const angleOf = (room: number, { angle }: State): number => cylinderAngle(angle, engine.chambers[room]!.delay, 1080);
+    const passes = (target: Engine, state: State): boolean => restoreState(target, state) !== null;
+    /** 2 サイクル目で、部屋 `room` が `angle` にいる記録を、燃えているものに書き換える */
+    const burning = (room: number, angle: number, fired: boolean, age: number, duration: number): State =>
+      withState(first.slice(72).find((state) => angleOf(room, state) === angle)!, {}, { fired, burn: { age, duration } }, room);
+
+    it.each([0, 1, 2])('部屋 %d: 燃え始めてからの時間で、点火できる角度から、いまの角度まで動けなければ断る（3aS-01）', (room) => {
+      // [部屋の角度, 点火済みか, 点火から少なくとも動いた角度]。点火できるのは 480〜560°。270° を通ると、点火済みが偽に戻る
+      for (const [angle, fired, degrees] of [
+        [465, true, 15], [285, true, 195], [600, true, 40], [1065, true, 505], [30, true, 550], [255, true, 775],
+        [525, false, 465], [270, false, 210], [255, false, 225], [285, false, 225], [30, false, 450], [1065, false, 495],
+      ] as const) {
+        const answers = [1 - 1e-6, 1 + 1e-6].map((part) => passes(engine, burning(room, angle, fired, (degrees / FASTEST) * part, 0.02)));
+        expect([angle, fired, answers]).toEqual([angle, fired, [false, true]]);
+      }
+      // 点火の手前で「燃え始めた直後」。0 でなくても、短ければ断る
+      for (const age of [0, 1e-6, 0.003]) expect(passes(engine, burning(room, 525, false, age, 0.006)), `${age}`).toBe(false);
+      // 点火できる角度の両端は、燃え始めの瞬間でも通る
+      for (const [angle, expected] of [[465, false], [480, true], [555, true], [570, false]] as const) {
+        const { omega } = burning(room, angle, true, 0, 1);
+        expect([angle, passes(engine, burning(room, angle, true, 0, burnDuration(engine.fuel, omega)))]).toEqual([angle, expected]);
+      }
+    });
+
+    it('燃える時間は、点火の速さで作れるものだけ。燃え始めの瞬間なら、いまの速さのもの。時刻より長くは燃えていない（3aS-01）', () => {
+      const [shortest, longest] = [burnDuration(engine.fuel, FASTEST * (Math.PI / 180)), burnDuration(engine.fuel, 0)];
+      expect([shortest, longest].map((each) => Number(each.toPrecision(3)))).toEqual([0.000682, 0.0575]); // 10.3 に書いた値
+      expect(burnDuration(engine.fuel, (50 * Math.PI) / 30)).toBeCloseTo(longest, 12); // 50 rpm より遅ければ、50 rpm の値
+      for (const [duration, expected] of [[shortest * (1 - 1e-6), false], [shortest, true], [longest, true], [longest * (1 + 1e-6), false]] as const) {
+        expect(passes(engine, burning(0, 540, true, 1e-4, duration)), `${duration}`).toBe(expected);
+      }
+      const own = burnDuration(engine.fuel, burning(0, 525, true, 0, 1).omega);
+      expect([1 - 1e-6, 1, 1 + 1e-6].map((part) => passes(engine, burning(0, 525, true, 0, own * part)))).toEqual([false, true, false]);
+      const late = burning(0, 540, true, 0.001, 0.006);
+      expect([0.001 * (1 - 1e-6), 0.001].map((time) => passes(engine, { ...late, time }))).toEqual([false, true]);
+    });
+
+    it('点火した瞬間、燃えたまま逆転して 270° を通ったもの、また正転して 270° を越えたものは、本当に起きるので通る（3aS-01）', () => {
+      // 進角 15° なら、点火の角度が 15° の目盛りに乗る
+      const early = engineOf(rotary((json) => void (json.start.advance = 15)));
+      const onNotch = statesOf(early, 72);
+      expect(onNotch.filter(({ chambers }) => chambers.some(({ burn }) => burn?.age === 0))).toHaveLength(3);
+      // 早い点火に負けて、燃えたまま、圧縮の始まりより前まで戻る
+      const weak = engineOf(rotary((json) => {
+        json.crankshaft.inertia = 0.001;
+        Object.assign(json.start, { rpm: 1727, throttle: 1, advance: 60 });
+      }));
+      const states = statesOf(weak, 40);
+      const left = states.flatMap((state) => weak.chambers.flatMap((_, room) => (state.chambers[room]!.burn !== null && !state.chambers[room]!.fired ? [{ angle: angleOf(room, state), omega: state.omega }] : [])));
+      expect(left.length).toBeGreaterThan(5);
+      expect(left.some(({ angle, omega }) => omega < 0 && angle < 270)).toBe(true);
+      expect(left.some(({ angle, omega }) => omega > 0 && angle > 270)).toBe(true);
+      for (const [target, all] of [[early, onNotch], [weak, states]] as const) expect(all.filter((state) => !passes(target, state))).toEqual([]);
+    });
+
+    it('正転でサイクルの始まりにいるなら、勢いの元は、いまの運動エネルギー。逆転で着いたときは、調べない（3aS-02）', () => {
+      const answers = (target: Engine, state: State): readonly boolean[] => [1 - 1e-6, 1, 1 + 1e-6, 0.01].map((part) => passes(target, { ...state, cycleEnergy: state.cycleEnergy * part }));
+      for (const at of [0, 72, 144]) {
+        const state = first[at]!;
+        expect([state.angle, state.cycleEnergy === kineticEnergy(engine, 0, state.omega), answers(engine, state)]).toEqual([0, true, [false, true, false, false]]);
+      }
+      expect(answers(engine, first[73]!)).toEqual([true, true, true, true]);
+      const back = move(engine, withState(first[73]!, { omega: -60 })).next;
+      expect([back.angle, back.omega < 0, answers(engine, back)]).toEqual([0, true, [true, true, true, true]]);
+    });
+
+    it('公開済みのピストンの実験が受け入れるものは、変わらない（SHR-05）', () => {
+      const piston = sampleEngine('idle-1');
+      const states = statesOf(piston, 48);
+      expect(states[23]!.angle).toBe(345);
+      for (const [age, duration] of [[0, 0.006], [0, 0.1], [1e-6, 0.006]] as const) expect(passes(piston, withState(states[23]!, {}, { fired: false, burn: { age, duration } }))).toBe(true);
+      expect(passes(piston, { ...states[48]!, cycleEnergy: 1 })).toBe(true);
+    });
   });
 
   it('逆向きに通っても、どの部屋のポートも 1 回ずつ。点火はしない', () => {

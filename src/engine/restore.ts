@@ -1,11 +1,13 @@
 import { crankAngle, cylinderAngle, mapCylinders } from './cylinders';
 import { type Chamber, type Engine, isDiesel, isHydrogen } from './definition/compile';
+import { GASOLINE_CONTROLS } from './definition/ranges';
 import type { Controls } from './definition/types';
-import { pressureOf, propertiesOf, temperatureOf, volumeShareOf } from './gas';
+import { burnDuration, pressureOf, propertiesOf, temperatureOf, volumeShareOf } from './gas';
 import { endGasTemperature, isOpenAt, LEANEST, RAPID_BURN } from './ignition';
 import { advance, type EngineEvent, MAX_OMEGA, NOTCH, sparkAngle } from './section';
 import type { Cause } from './session';
 import { areAllowed, type ChamberState, changesBetween, freezeState, isStopped, kineticEnergy, type Lit, type State } from './state';
+import { RADIANS_PER_DEGREE } from './units';
 import { contactAngles, hitOf, isReachable } from './valves';
 
 /** 気筒の中身の数。無いものは負にして、あるときと区別する。数でない値は、そのまま並べて、後で断る。 */
@@ -22,6 +24,7 @@ const isWithin = (value: number, min: number, max: number): boolean => value >= 
 
 /** CPU が違うと、三角関数の最後の桁が違う。ちょうど端の値が外れないように、割合で少し広げる（2aC-04） */
 const isNearlyWithin = (value: number, min: number, max: number): boolean => isWithin(value, min * (1 - 1e-9), max * (1 + 1e-9));
+const isNearly = (value: number, expected: number): boolean => isNearlyWithin(value, expected, expected);
 
 /** 自然着火を計算する気筒の、いまの様子（設計書 7.3 の表）。軽油の「点火」は、噴射のこと */
 type Phase = 'before' | 'flame' | 'rapid' | 'waiting' | 'burning' | 'over' | 'missed' | 'left-over';
@@ -82,14 +85,36 @@ function isPhasePossible(engine: Engine, chamber: Chamber, angle: number, time: 
   );
 }
 
-/** 気筒の中身が、ありうるものか。`angle` はクランクの角度。数であることは、先に調べておく。 */
-function isPossible(engine: Engine, chamber: Chamber, { angle, time }: State, content: ChamberState): boolean {
+/** ロータリーの燃えている部屋が、点火してから、少なくとも何度動いたか。270° を通ると `fired` が偽に戻るので、点火済みかどうかで、通った道が違う（10.3）。 */
+function degreesSinceLit(period: number, angle: number, fired: boolean): number {
+  const { min, max } = GASOLINE_CONTROLS.ranges.advance;
+  const [earliest, latest] = [period / 2 - max, period / 2 - min];
+  const bottom = period / 4;
+  if (fired) {
+    const place = angle > bottom ? angle : angle + period;
+    return Math.max(earliest - place, place - latest, 0);
+  }
+  const away = Math.abs(angle - bottom);
+  return earliest - bottom + Math.min(away, period - away);
+}
+/** ロータリーの部屋の燃え方が、ありうるものか（3aS-01）。`angle` は部屋の角度。軽いはずみ車で逆転すると、点火済みでないのに燃えていることが、本当にある。 */
+function isBurnPossible({ fuel, period }: Engine, angle: number, { omega, time }: State, fired: boolean, { age, duration }: NonNullable<ChamberState['burn']>): boolean {
+  if (!isNearlyWithin(duration, burnDuration(fuel, MAX_OMEGA), burnDuration(fuel, 0)) || age > time) return false;
+  if (age === 0 && !isNearly(duration, burnDuration(fuel, Math.abs(omega)))) return false;
+  return degreesSinceLit(period, angle, fired) * RADIANS_PER_DEGREE <= MAX_OMEGA * age * (1 + 1e-9);
+}
+
+/** 気筒の中身が、ありうるものか。`state` の角度はクランクの角度。数であることは、先に調べておく。 */
+function isPossible(engine: Engine, chamber: Chamber, state: State, content: ChamberState): boolean {
+  const { angle, time } = state;
   const { gas, fuel: { limit } } = engine;
-  const { mass, energy, fuel, burn } = content;
+  const { mass, energy, fuel, fired, burn } = content;
   // 燃料は、吸気と同じ割合か、噴ける上限までしか入らない。質量までを許すと、1 区間で 4 万 K を超える状態が開ける（1E-01）
   if (!isWithin(fuel, 0, mass * limit * (1 + 1e-9))) return false;
   if (burn !== null && (burn.age < 0 || burn.age >= burn.duration || !isWithin(burn.duration, 1e-4, 0.1))) return false;
   const local = cylinderAngle(angle, chamber.delay, engine.period);
+  // ピストンの実験は、公開済みなので変えない（付録 B.30）
+  if (engine.rotor !== null && burn !== null && !isBurnPossible(engine, local, state, fired, burn)) return false;
   const pressure = pressureOf(gas, energy, chamber.shapeAt(local).volume);
   // 質量とエネルギーが正であることも、この 2 つの範囲で決まる
   return isNearlyWithin(pressure, 1, 1e9) && isNearlyWithin(temperatureOf(propertiesOf(gas, engine.fuel, content), content), 50, 20_000) && isPhasePossible(engine, chamber, local, time, pressure, content);
@@ -110,6 +135,8 @@ export function restoreState(engine: Engine, value: State): State | null {
   if ((omega !== 0 && angle % NOTCH !== 0 && hitOf(engine, value) === null) || !isReachable(engine, value)) return null;
   // 正かどうかだけでは足りない。速さ 0 の状態が通り、次の区間で「残り」が無限大になる（1R-01）
   if (!isWithin(cycleEnergy, 1e-12, kineticEnergy(engine, 0, MAX_OMEGA) * (1 + 1e-9))) return null;
+  // 正転でサイクルの始まりに着いたときは、必ず取り直している。公開済みのピストンの実験では、調べない（3aS-02）
+  if (engine.rotor !== null && angle === 0 && omega > 0 && !isNearly(cycleEnergy, kineticEnergy(engine, 0, omega))) return null;
   if (!engine.chambers.every((chamber, i) => isPossible(engine, chamber, value, chambers[i] as ChamberState))) return null;
 
   return freezeState({

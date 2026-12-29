@@ -622,7 +622,7 @@ describe('手順（HLP-06 のうち、画面の文字で分かるところ）', 
     press(t.rebuild.apply);
   };
 
-  it.each(BOTH)('%s: ロータリーの 3 つの手順を、書いたとおりに押すと、書いたとおりになる（UI-20・22、PHY-19）', { timeout: 60_000 }, (language) => {
+  it.each(BOTH)('%s: ロータリーの 3 つの手順を、書いたとおりに押すと、書いたとおりになる（UI-20・22、PHY-19）', (language) => {
     const [t, r] = [TEXTS[language], ROTARY_TEXTS[language]];
     const steps = HELP_TEXTS[language].start.steps.slice(20).map((texts) => texts.join());
     expect(steps).toHaveLength(3);
@@ -666,7 +666,7 @@ describe('手順（HLP-06 のうち、画面の文字で分かるところ）', 
     for (const row of table.isConnected ? table.querySelectorAll('tbody tr') : region(t.tabs.title).querySelectorAll('tbody tr')) expect(parseFloat(row.children[2]!.textContent)).toBe(0);
   });
 
-  it.each(BOTH)('%s: 圧縮比と、壁へ逃げる熱の手順を、書いたとおりに押すと、書いた割合が出る（3aB-05、UI-22）', { timeout: 60_000 }, (language) => {
+  it.each(BOTH)('%s: 圧縮比と、壁へ逃げる熱の手順を、書いたとおりに押すと、書いた割合が出る（3aB-05、UI-22）', (language) => {
     const t = TEXTS[language];
     const [, text] = HELP_TEXTS[language].words[5]!.rows[7]!;
     const [low, high] = [...text.matchAll(/[\d.]+%/g)].map(([each]) => each);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type Diagnostic, parseEngine } from '../src/engine';
 import { rotarySizeOf } from '../src/engine/definition/compile';
 import { compressionLimits, flankFault, flankOf, mouthAreaOf, roomShape } from '../src/engine/rotary';
-import { engineOf, isDeepFrozen, type Json, problems, rotary } from './helpers';
+import { engineOf, isDeepFrozen, type Json, neighbor, problems, rotary } from './helpers';
 
 // ロータリーの定義の検査（DEF-16、docs/architecture.md 10.3・10.9）。
 
@@ -139,9 +139,15 @@ describe('排気口の時期と広さ（DEF-16、AD-55）', () => {
       }
       const { exhaust } = result.engine.chambers[0];
       expect([Math.round(exhaust.crossing! * 1e6) >= 5e6, Math.round(exhaust.crossing! * 1e6) <= 90e6], `${open} ${close}`).toEqual([true, true]);
-      expect(mouthAreaOf(size, exhaust.open, exhaust.close)).toBeGreaterThanOrEqual(exhaust.area);
+      const mouth = mouthAreaOf(size, exhaust.open, exhaust.close);
+      expect(mouth).toBeGreaterThanOrEqual(exhaust.area);
+      // 上限ちょうどの広さ。mm² に直すときの丸めで、最後の桁だけ口を越えるものは断る（3aS-03）
+      const full = parseEngine(timed(open, close, mouth * 1e6));
+      if (full.ok) expect(mouth).toBeGreaterThanOrEqual(full.engine.chambers[0].exhaust.area);
     }
     expect(Math.min(...answers)).toBeGreaterThan(100);
+    const most = 114.45866112741882;
+    expect([most, neighbor(most, -1)].map((area) => problems(timed(661.155556, 1026.155556, area)))).toEqual([['error exhaust.area'], []]);
     // 口の広さの上限も、組み立てた後の口で決める。ちょうどまで通す
     const built = mouthAreaOf(size, 735.000001, 1100.000001) * 1e6;
     expect([built, built * (1 + 1e-9)].map((area) => problems(timed(735.00000051, 1100.00000051, area)))).toEqual([[], ['error exhaust.area']]);

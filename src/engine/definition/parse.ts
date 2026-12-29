@@ -205,17 +205,19 @@ function checkFlank(size: RotarySize, compressionRatio: number, report: Report):
 /** ポートと絞りの面積。`mouth` は、時期で決まる排気口の広さ（m²）。時期が誤っていれば null で、排気の上限が決まらないので、上限を調べない（AD-55、3aR-04） */
 function checkPorts(size: RotarySize, areas: Numbers<'area' | 'throttleArea' | 'exhaust'>, mouth: number | null, report: Report): void {
   const face = wallFaceOf(size) / MM2;
-  const check = (where: string, area: number | undefined, { min, max }: typeof PORT_SHARE, most = Infinity): void => {
+  const check = (where: string, area: number | undefined, { min, max }: typeof PORT_SHARE, widest = Infinity): void => {
     if (area === undefined) return;
+    const most = widest / MM2;
     const [lowest, highest] = [face * min, face * max];
     if (area < lowest * (1 - ROUNDING)) report(where, `${atLeast(lowest, 1)} mm² 以上（1 室の壁の、弦 × 幅の ${min * 100}% 以上）にしてください。`);
-    else if (area > most && most < highest) report(where, `この時期の口は ${atMost(most, 1)} mm² までです。それ以下にしてください。`);
+    // 組み立てと同じ単位で比べる。mm² に割り戻すと、最後の桁だけ口を越えるものが通る（3aS-03）
+    else if (area * MM2 > widest && most < highest) report(where, `この時期の口は ${atMost(most, 1)} mm² までです。それ以下にしてください。`);
     else if (area > highest * (1 + ROUNDING)) report(where, `${atMost(highest, 1)} mm² 以下（1 室の壁の、弦 × 幅の ${max * 100}% 以下）にしてください。`);
   };
   check('intake.area', areas.area, PORT_SHARE);
   check('intake.throttleArea', areas.throttleArea, PORT_THROTTLE_SHARE);
   if (mouth === null) check('exhaust.area', areas.exhaust, { ...PORT_SHARE, max: Infinity });
-  else check('exhaust.area', areas.exhaust, PORT_SHARE, mouth / MM2);
+  else check('exhaust.area', areas.exhaust, PORT_SHARE, mouth);
 }
 
 /** `JSON.parse` した値を検査し、動かせるエンジンにする。見つかる誤りは、まとめて返す（DEF-02・DEF-03・DEF-08）。 */
