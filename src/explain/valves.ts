@@ -7,7 +7,7 @@ import type { Topic } from './topics';
 // ベルトのずれは 1 気筒だけなので、いつも 1 番の気筒を見る。
 const FIRST = 0;
 
-/** これより少ない出入りは、解説に書かない（kg） */
+/** これより少ない出入りは、解説に書かない（kg）。早く開いた排気弁から出ていったガスも、同じ */
 const LEAST_FLOW = 1e-7;
 
 /** 1 区間の、弁とピストンのこと */
@@ -91,7 +91,8 @@ export function valveTopics(engine: Engine, section: Passed & { readonly valves:
   }
   if (stroke === 'exhaust' && isClosed(exhaust) && isOpen(intake)) flow('let-out', before - after);
   const { opened } = valves;
-  // 大気圧より低ければ、押す力は、もう残っていない
-  if (stroke === 'expansion' && opened !== null && opened.pressure > AMBIENT.pressure) topics.push({ kind: 'opened-early', lead: -slip * TOOTH, ...opened });
+  // 大気圧より低ければ、押す力は、もう残っていない。高くても、膨張ですぐに下回り、ガスが入ることがある（2dS-01）。
+  // 開く前は、どちらの弁も閉じていて質量が変わらないので、出ていった量は、区間の前後の差でよい
+  if (stroke === 'expansion' && opened !== null && opened.pressure > AMBIENT.pressure && before - after >= LEAST_FLOW) topics.push({ kind: 'opened-early', lead: -slip * TOOTH, ...opened });
   return topics;
 }

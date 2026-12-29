@@ -377,12 +377,15 @@ describe('狭くなったすき間・ガスの出入り・早く開いた排気�
         })();
         expect(flow.map(({ way, mass }) => ({ way, mass })), where).toEqual(expected);
         for (const { way } of expected) seen[way] = (seen[way] ?? 0) + 1;
-        // 排気弁が早く開いたこと: 正転の膨張で、大気圧より高いとき
+        // 排気弁が早く開いたこと: 正転の膨張で、大気圧より高く、開いた後にガスが 0.1 mg 以上減ったとき（2dS-01）
         const opening = events.find(({ kind }) => kind === 'exhaust-open');
-        const pressure = opening === undefined ? null : inspect(engine, trace(engine, from)!.points.find(({ state }) => state.angle === opening.angle)!.state).pressure;
-        const isEarly = slip < 0 && isForward && next.omega !== 0 && opening !== undefined && opening.angle < 540 && pressure! > AMBIENT.pressure;
+        const at = opening === undefined ? null : trace(engine, from)!.points.find(({ state }) => state.angle === opening.angle)!.state;
+        const pressure = at === null ? null : inspect(engine, at).pressure;
+        const isHigh = slip < 0 && isForward && next.omega !== 0 && opening !== undefined && opening.angle < 540 && pressure! > AMBIENT.pressure;
+        const isEarly = isHigh && at!.chambers[0].mass - next.chambers[0].mass >= 1e-7;
         expect(opened, where).toEqual(isEarly ? [{ kind: 'opened-early', angle: opening.angle, lead: -15 * slip, pressure }] : []);
         if (isEarly) seen['opened-early'] = (seen['opened-early'] ?? 0) + 1;
+        if (isHigh && !isEarly) seen['高い圧力で開いたが、出ていかなかった'] = (seen['高い圧力で開いたが、出ていかなかった'] ?? 0) + 1;
         if (opening !== undefined && slip < 0 && isForward && pressure! <= AMBIENT.pressure) seen['低い圧力で開いた'] = (seen['低い圧力で開いた'] ?? 0) + 1;
         if (!isForward) seen['逆転'] = (seen['逆転'] ?? 0) + 1;
         // どのできごとも、話題か、できごとの行に、1 回だけ書く
@@ -396,8 +399,36 @@ describe('狭くなったすき間・ガスの出入り・早く開いた排気�
         expect(watched.lines().slice(1, 1 + told).join(''), where).not.toMatch(/燃え|力が落ち/);
       }
     }
-    expect(Object.keys(seen).sort()).toEqual(['drawn-back', 'let-out', 'opened-early', 'pushed-back', '低い圧力で開いた', '逆転'].sort());
+    expect(Object.keys(seen).sort()).toEqual(['drawn-back', 'let-out', 'opened-early', 'pushed-back', '低い圧力で開いた', '高い圧力で開いたが、出ていかなかった', '逆転'].sort());
   }, 60_000);
+
+  it('ずれても排気行程に入ってから開くなら、「膨張の途中で開きました」と書かない（画面からは作れない弁の時期）', () => {
+    // 排気弁が、ずれ無しで 565°、1 コマ早まっても 550° で開く。圧力と出ていく量は、文を書く条件に合う
+    const watched = watching(engineOf(belted(-1, (json) => (json.exhaust.open = 565))));
+    // 1 回目は、動かし始めたばかりで、まだ燃えていない
+    const isBurnt = ({ state, events }: Player['record']): boolean => state.cycle === 1 && events.some(({ kind }) => kind === 'exhaust-open');
+    while (!isBurnt(watched.player.record)) watched.player.step();
+    const { engine, record } = watched.player;
+    const { state: from } = watched.player.recordAt(record.position - 1);
+    expect([from.angle, inspect(engine, from).pressure > 2 * AMBIENT.pressure, from.chambers[0].mass - record.state.chambers[0].mass > 1e-7]).toEqual([540, true, true]);
+    expect(topicsOf(watched, 'opened-early')).toEqual([]);
+  });
+
+  it('大気圧より高いうちに開いても、ガスが入るなら、「出ていきます」と書かない（2dS-01）。5 コマ早い、圧縮比 4、絞り 5%', () => {
+    const watched = watch({ slip: -5, ratio: 4, throttle: 0.05 }, 40);
+    const { engine, record: { state: from } } = watched.player;
+    watched.player.step();
+    const { state: next } = watched.player.record;
+    const opened = trace(engine, from)!.points.find(({ state }) => state.angle === 425)!.state;
+    // 開いた瞬間だけ、大気圧をわずかに越えている。すぐに下回り、排気側からガスが入る
+    expect([from.angle, next.angle, inspect(engine, opened).pressure > AMBIENT.pressure, inspect(engine, next).pressure < AMBIENT.pressure, next.chambers[0].mass - opened.chambers[0].mass > 4e-7]).toEqual([420, 435, true, true, true]);
+    const [ja, en] = BOTH.map((language) => watched.lines(language).join('\n')) as [string, string];
+    expect(kindsOf(watched)).toContain('passed');
+    expect(ja).toContain('425° で排気弁が開きました。');
+    expect(ja).not.toMatch(/早く|排気側へ|押せる/);
+    expect(en).toContain('The exhaust valve opened at 425°.');
+    expect(en).not.toMatch(/earlier|escapes|could still push/);
+  });
 
   it.each<[string, Partial<Settings>]>([['進角 −10°・1,500 rpm', { advance: -10 }], ['進角 0°・3,000 rpm', { advance: 0, rpm: 3000 }]])('燃えている間に開いて、その後に圧力が上がるなら、押す力が減るとは書かない（2dD-02）。8 コマ早い、圧縮比 8、%s', (_, changes) => {
     const watched = watch({ slip: -8, ratio: 8, ...changes }, 37);

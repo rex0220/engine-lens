@@ -82,7 +82,7 @@ export type Topic =
   | { readonly kind: 'narrow'; readonly valve: ValveName; readonly angle: number; readonly clearance: number }
   /** ベルトがずれたために、出入りしたガス（kg）。差し引きで、0 より大きい。drawn-back は、排気側から吸い戻した。pushed-back と let-out は、吸気側へ出た */
   | { readonly kind: 'flow'; readonly way: 'drawn-back' | 'pushed-back' | 'let-out'; readonly mass: number }
-  /** 膨張の途中で、排気弁が `lead`（度）だけ早く開いた。`pressure` は、その瞬間の圧力 */
+  /** 膨張の途中で、排気弁が `lead`（度）だけ早く開き、ガスが出ていった。`pressure` は、開いた瞬間の圧力 */
   | { readonly kind: 'opened-early'; readonly angle: number; readonly lead: number; readonly pressure: number }
   /** 行程の収支。`isPrevious` は、`Run` の間に、終わったばかりの行程を書くとき */
   | { readonly kind: 'account'; readonly account: StrokeAccount; readonly extent: Extent; readonly isPrevious: boolean }
