@@ -17,5 +17,5 @@ describe('刻みの粗さ（ENG-05）', () => {
     expect(usual.end.slice(0, 2)).toEqual([null, undefined]);
     expect(quarter.end).toEqual(usual.end);
     expect(Math.abs(usual.rpm / eighth.rpm - 1)).toBeLessThan(1e-9);
-  }, 180_000);
+  });
 });

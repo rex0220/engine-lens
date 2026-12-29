@@ -213,7 +213,7 @@ describe('再生（STP-04・09・11・16、ENG-08）', () => {
       expect([player.motion, player.record.position, player.latest, player.halt, player.progress], String(cycle)).toEqual(['still', latest, latest, null, null]);
       expect([at(player), latest >= cycle * 72, latest < (cycle + 1) * 72]).toEqual([latest * 15, true, true]);
     }
-  }, 120_000);
+  });
 
   it('できごとは、部屋の番号と、ポートの開閉で返る', () => {
     const player = playerOf();

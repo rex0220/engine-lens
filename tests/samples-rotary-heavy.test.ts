@@ -11,5 +11,5 @@ describe('ロータリーのアイドルは、摩擦と発熱を 10% 変えて�
     expect(slowest).toBeGreaterThan(400);
     expect(rpm).toBeGreaterThan(550);
     expect(rpm).toBeLessThan(900);
-  }, 120_000);
+  });
 });

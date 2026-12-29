@@ -60,5 +60,5 @@ describe('範囲の中のでたらめなロータリーの定義と操作（ENG-
     // 125 台で 1 台が、刻みの数の上限に届いた（付録 H.8）
     expect(ends['step-limit'] ?? 0).toBeLessThanOrEqual(2);
     expect([(ends.moved ?? 0) > 3, (ends.stopped ?? 0) > 3]).toEqual([true, true]);
-  }, 120_000);
+  });
 });

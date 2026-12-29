@@ -70,5 +70,5 @@ describe('1,080° の計算と、部屋の角度を 2/3 に縮めた 720° の�
       worst = Math.max(worst, Math.abs(other - value) / scale);
     }));
     expect(worst).toBeLessThan(1e-6);
-  }, 120_000);
+  });
 });
