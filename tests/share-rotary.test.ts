@@ -20,7 +20,7 @@ const ROOMS = 3;
 /** 1 つの状態の値の数。全体が 5、部屋ごとに 6、操作が 4 */
 const COUNT = 5 + 6 * ROOMS + 4;
 const [CYCLE_AT, ANGLE, OMEGA] = [0, 1, 2];
-const [MASS, ENERGY] = [0, 1];
+const [MASS, ENERGY, FIRED] = [0, 1, 3];
 /** 部屋 `room`（0 から数える）の、`part` 番目の値の場所 */
 const placeOf = (room: number, part: number): number => 5 + 6 * room + part;
 /** 並びを替えられる、ピストンの実験 */
@@ -235,6 +235,15 @@ describe('ロータリーの、他人の作った URL の検査（SHR-02、10.7�
       expect([place, notice, player.latest, bits(player.record.state)]).toEqual([place, { kind: 'dropped' }, 0, bits(moved(37).record.state)]);
     }
     for (const list of [swapped(LAST, CYCLE_AT, '3'), swapped(LAST, ANGLE, '525'), swapped(LAST, OMEGA, '200')]) expect(opened(text.replace(LAST, list)).notice).toEqual({ kind: 'dropped' });
+  });
+
+  it('圧縮の始まりで点火済みと書いた URL は、直前の記録が無くても断る。通すと、次の点火が消える（3aC-01）', () => {
+    for (const [room, count] of [18, 42, 66].entries()) {
+      const text = withoutLast(textAt(count));
+      const now = valueOf(text, 'now');
+      const place = placeOf(room, FIRED);
+      expect([room, now.split(',')[place], problem(text), problem(text.replace(now, swapped(now, place, '1')))]).toEqual([room, '0', 'ok', 'impossible']);
+    }
   });
 
   it.each([1, 2, 3])('種 %d: でたらめに書き換えても、例外が出ない。読めたものは、書き直すと同じになり、動かしても解説が壊れない', (seed) => {

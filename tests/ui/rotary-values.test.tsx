@@ -116,7 +116,7 @@ describe('前と後（UI-22、10.5）', () => {
     // 並びを替えずに組み替えたら、出さない
     rebuild('rotary', { 圧縮比: '9' });
     expect([Object.keys(compared()).filter((name) => [WORK, WALL].includes(name)), values().textContent.includes(ja.compare.heat.note)]).toEqual([[], false]);
-  }, 60_000);
+  });
 
   it('ピストンどうしでも、並びを替えれば出す。燃えた熱がほとんど無ければ、割合の代わりに、そう書く', () => {
     show();
@@ -143,7 +143,7 @@ describe('前と後（UI-22、10.5）', () => {
     while (!region('解説').textContent.includes('逆転')) stepTo(1);
     rebuild('rotary');
     expect([count(), compared()['速さが 0 になったか']![0]]).toEqual([2, expect.stringMatching(/^1 サイクル目、1 番の.*行程の [\d.]+° で逆転/)]);
-  }, 60_000);
+  });
 });
 
 describe('振動（PHY-19、10.5）', () => {
@@ -194,7 +194,7 @@ describe('画面の全体の言葉（GEN-04・05、10.6 の表、3aB-09）', () 
       }
     }
     expect(seen.size).toBeGreaterThan(30);
-  }, 60_000);
+  });
 
   it('「できごとの直前へ」の説明は、部屋の名前で書く。押すと、その部屋が点火した区間の手前へ戻る', () => {
     show();

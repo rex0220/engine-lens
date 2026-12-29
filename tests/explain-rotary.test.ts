@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cylinderAngle, inspect, isDiesel, isHydrogen } from '../src/engine';
+import { AMBIENT, cylinderAngle, inspect, isDiesel, isHydrogen } from '../src/engine';
 import { canAutoignite, explain, explainRun, type Passage, type Story } from '../src/explain';
 import { nextRoomOf } from '../src/explain/cylinder';
 import { build, sampleEngine, type Settings, settingsOf } from '../src/share/experiment';
@@ -13,6 +13,8 @@ import { PISTON_WORDS, PISTONS, ROTARY, toldEvents, totalAngle } from './helpers
 const BOTH = Object.keys(LANGUAGES) as Language[];
 const ROOMS = [0, 1, 2] as const;
 const PERIOD = 1080;
+/** ピストンのときだけの言い方（3aD-01） */
+const PUSHED = /大気圧に押|tmospheric pressure pushed/;
 
 const recents = new WeakMap<Player, Recent>();
 function sectionsOf(player: Player, room: number): readonly Passage[] {
@@ -180,6 +182,7 @@ describe('言葉の置き換え（GEN-04・05、10.6 の表、3aB-09）', () => 
             for (const line of linesOf(player, story, language)) {
               expect(line).not.toMatch(PISTON_WORDS[language]);
               expect(line).not.toMatch(/NaN|undefined|null|\d 番|\bchamber \d/);
+              expect(line).not.toMatch(PUSHED);
             }
           }
         }
@@ -222,9 +225,28 @@ describe('言葉の置き換え（GEN-04・05、10.6 の表、3aB-09）', () => 
     for (const wanted of [
       'standing', 'provisional', 'guide', 'changed', 'spark', 'burnt', 'account', 'partial', 'worst', 'held', 'first-stroke', 'energy',
       ...PASSINGS.map((event) => `passed ${event}`), 'できごと top-dead-center', 'できごと exhaust-close', 'できごと spark',
-      'ignition off', 'ignition before', 'latest spark', 'latest reversed', 'torque against', 'torque below', 'torque above', 'pressure expand', 'pressure compress', 'pressure push-out', 'pressure draw-in',
+      'ignition off', 'ignition before', 'latest spark', 'latest reversed', 'torque against', 'torque below', 'torque above', 'pressure expand', 'pressure compress', 'pressure push-out', 'pressure draw-in', 'pressure atmosphere',
     ]) expect([wanted, seen.has(wanted)]).toEqual([wanted, true]);
-  }, 60_000);
+  });
+
+  it('大気圧より低い部屋が縮むときは、「大気圧に押された」と書かない。ローターのまわりは、3 つの部屋のガスだけ（3aD-01）', () => {
+    const player = steps(rebuilt(), 1);
+    const [from, next] = [0, 1].map((position) => inspect(player.engine, player.recordAt(position).state, 2));
+    expect([next!.volume < from!.volume, from!.pressure < next!.pressure, next!.pressure < AMBIENT.pressure]).toEqual([true, true, true]);
+    expect(wordsAt(player, 2)[1]).toMatch(/^大気圧より低いガスを押し、圧力は/);
+    expect(wordsAt(player, 2, 'en')[1]).toMatch(/^The rotor pushed against gas below atmospheric pressure, and the pressure /);
+    // 圧縮の行程の収支。閉じた後も、しばらくは大気圧より低い
+    steps(player, 20);
+    expect(wordsAt(player, 0).join()).toMatch(/A 室は大気圧より低い圧力で縮んで(差し引き)? \d\.\d+ J 渡し、/);
+    expect(wordsAt(player, 0, 'en').join()).toMatch(/chamber A added (a net )?\d\.\d+ J as it shrank below atmospheric pressure, /);
+    // 部屋ごとの仕事は、大気圧との差で数える。3 つを足すと、大気圧のぶんは消える
+    for (const angle of [0, 100, 275, 530]) expect(player.engine.chambers.reduce((sum, { delay, shapeAt }) => sum + shapeAt(cylinderAngle(angle, delay, PERIOD)).volumeSlope, 0) / player.engine.rotor!.swept).toBeCloseTo(0, 12);
+    // ピストンの文は、変えない（SHR-05）。裏側の空気が、本当に押している
+    const twin = steps(createPlayer(sampleEngine('twin-1')), 15);
+    for (const language of BOTH) expect(textFor(language, twin.engine).story.pressure.doing.atmosphere()).toMatch(PUSHED);
+    expect(wordsAt(twin, 0).join()).toMatch(/1 番は大気圧に押されて 1\.03 J 渡し、/);
+    expect(wordsAt(twin, 0, 'en').join()).toContain('cylinder 1 added 1.03 J as atmospheric pressure pushed it, ');
+  });
 
   it('自然着火・水素・弁とピストンの話題は、出ない（DEF-12・16）', () => {
     const engine = sampleEngine(ROTARY);

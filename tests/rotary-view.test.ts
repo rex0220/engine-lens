@@ -72,7 +72,7 @@ describe('吸気口の場所（UI-20、10.5）', () => {
       count += 1;
     }
     expect(count).toBe(27);
-  }, 60_000);
+  });
 
   it('口は、ハウジングの内側に収まる。形は、1 つのエンジンに 1 回だけ求める', () => {
     const body = rotaryBodyOf(sampleRotary);

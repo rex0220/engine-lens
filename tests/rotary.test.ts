@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { AMBIENT, createSession, cylinderAngle, type Engine, initialState, inspect, restoreState, shake, shakeOrders, type State, strokeAt, trace } from '../src/engine';
+import { AMBIENT, createSession, cylinderAngle, type Engine, initialState, inspect, mapCylinders, restoreState, shake, shakeOrders, type State, strokeAt, trace } from '../src/engine';
 import { crankAngle } from '../src/engine/cylinders';
 import { advance as advanceWith } from '../src/engine/section';
 import { gasTorque, kineticEnergy } from '../src/engine/state';
+import { sampleEngine } from '../src/share/experiment';
 import { checkRoundTrip, engineOf, isBalanced, isDeepFrozen, type Json, move, neighbor, rotary, rpmOf, run, totalAngle, untilZero, withState } from './helpers';
 
 // ロータリーの動き（docs/architecture.md 10.3・10.4・10.9）。形は rotary-shape.test.ts、長く動かすものは samples-rotary.test.ts。
@@ -131,6 +132,24 @@ describe('行程と、進めて戻すこと（STP-04・STP-11、ENG-04）', () =
     expect(restoreState(engine, withState(start, { angle: 1080 }))).toBeNull();
     expect(restoreState(engine, withState(start, { angle: 1065, omega: 0 }))).not.toBeNull();
     expect(restoreState(engine, { ...start, chambers: [start.chambers[0]] })).toBeNull();
+  });
+
+  it('圧縮の始まり（部屋の 270° ちょうど）で点火済みの状態は断る。回る向きによらない（SHR-02、3aC-01）', () => {
+    const firedAs = (state: State, room: number, fired: boolean): State => ({ ...state, chambers: mapCylinders(state.chambers, (content, i) => (i === room ? { ...content, fired } : content)) });
+    const passes = (state: State, room: number): readonly boolean[] => [false, true].map((fired) => restoreState(engine, firedAs(state, room, fired)) !== null);
+    for (const [room, { delay }] of engine.chambers.entries()) {
+      const angleOf = ({ angle }: State): number => cylinderAngle(angle, delay, 1080);
+      const at = first.findIndex((state) => angleOf(state) === 270);
+      expect([room, angleOf(first[at]!), first[at]!.chambers[room]!.fired, passes(first[at]!, room)]).toEqual([room, 270, false, [true, false]]);
+      // 1 区間先なら、点火してから逆転して、そこに来ることがある
+      expect(passes(first[at + 1]!, room)).toEqual([true, true]);
+      const back = move(engine, restoreState(engine, { ...firedAs(first[at + 1]!, room, true), omega: -60 })!).next;
+      expect([room, angleOf(back), back.omega < 0, back.chambers[room]!.fired, passes(back, room)]).toEqual([room, 270, true, false, [true, false]]);
+    }
+    // 公開済みの、自然着火を計算しないピストンの実験では、変えない（付録 B.29）
+    const piston = sampleEngine('idle-1');
+    const half = statesOf(piston, 12).at(-1)!;
+    expect([half.angle, restoreState(piston, firedAs(half, 0, true)) !== null]).toEqual([180, true]);
   });
 
   it('逆向きに通っても、どの部屋のポートも 1 回ずつ。点火はしない', () => {

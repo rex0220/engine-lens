@@ -41,6 +41,8 @@ export interface SeatNames {
   readonly others: string;
   readonly all: string;
   readonly shaft: string;
+  /** 大気圧より低いガスの入った所が縮んで、勢いを渡したとき（3aD-01） */
+  readonly shrunk: string;
 }
 
 /** 数字で始まる語だけ、両側に空白を置く */
@@ -56,7 +58,7 @@ function account(names: SeatNames, { extent, isPrevious, start, end, before, aft
   const isNow = after === null ? 'また速さが 0 になりました。' : `勢いは ${joined(after, 'になりました。')}`;
   if (others !== null) {
     // 勢いは全体に 1 つなので、この気筒とほかの気筒に分ける（6.6）
-    const why = gas.type === 'none' ? '' : gas.type === 'gain' ? { expand: 'ガスが膨らんで押して', atmosphere: '大気圧に押されて' }[gas.way] : COSTS[gas.way];
+    const why = gas.type === 'none' ? '' : gas.type === 'gain' ? { expand: 'ガスが膨らんで押して', atmosphere: names.shrunk }[gas.way] : COSTS[gas.way];
     const works = `${names.one(others.seat.number)}は${why}${net}${did(gas)}、${names.others}は ${did(others.work)}、`;
     if (before === null) return `${isPrevious ? `${name}では、` : ''}速さ 0 から、${works}${used('使い')}、${isNow}`;
     if (after === null) return `${since}、勢いは ${joined(before, 'ありました')}。${works}${used('使って')}、無くなりました。`;
@@ -92,7 +94,7 @@ export function seated(names: SeatNames) {
     works: ({ seat, degrees, own, others, resistance }: WorksWords) => `この ${degrees} で、${names.one(seat.number)}は ${did(own)}、${names.others}は ${did(others)}、摩擦と負荷に ${joined(resistance, '使いました', 'を')}。`,
   };
 }
-const CYLINDERS = seated({ one: (n) => `${n} 番`, others: 'ほかの気筒', all: '全気筒', shaft: 'クランク' });
+const CYLINDERS = seated({ one: (n) => `${n} 番`, others: 'ほかの気筒', all: '全気筒', shaft: 'クランク', shrunk: '大気圧に押されて' });
 
 /** 噴いてから、火が付くまで */
 const waited = (injected: string, delay: DelayWords): string => `${delay.angle === null ? `噴いたのは ${injected} で` : `噴いた ${injected} から ${delay.angle} 先で`}、${delay.time} かかりました。`;
@@ -602,7 +604,7 @@ export const ja = {
       swept: '部屋 1 つの容積の増減',
       sweptNote: 'いちばん大きいときと、いちばん小さいときの差。1 cc は 1 cm³',
       drawn: '出力軸の 2 回転に吸う量',
-      drawnNote: '1 回転に、部屋 1 つぶんを吸います。4 ストロークのピストンのエンジンでは、2 回転に吸う量が、排気量と同じになります。',
+      drawnNote: '1 回転に、部屋 1 つぶんを吸うとして、容積から求めた値です。実際に吸うガスの量は、絞りや回転数で変わります。4 ストロークのピストンのエンジンでは、同じ数え方の 2 回転ぶんが、排気量と同じになります。',
       displacement: 'ふつうの書き方の排気量',
       displacementNote: '部屋 1 つの容積の増減 × ローターの数（1 つ）',
     },

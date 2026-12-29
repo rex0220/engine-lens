@@ -121,7 +121,7 @@ describe('燃えた熱の行き先（UI-22、10.5）', () => {
 describe('出力軸の 90 回転の後の、並びごとの違い（TST-03、10.4 の表）', () => {
   it.each([['1', 45, [19.2, 56.5]], ['2-360', 45, [17.3, 60.6]], ['rotary', 30, [10.6, 74.9]]] as const)('%s', (layout, cycles, expected) => {
     expect(percents(run(layout).cycles(cycles))).toEqual(expected);
-  }, 60_000);
+  });
 });
 
 describe('欄の説明（UI-22、10.5）', () => {

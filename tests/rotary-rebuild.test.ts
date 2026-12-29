@@ -193,7 +193,7 @@ describe('再生（STP-04・09・11・16、ENG-08）', () => {
     halfway.skip(10);
     settle(halfway);
     expect(at(halfway)).toBe(105 + 10_800);
-  }, 30_000);
+  });
 
   it('まとめて進める 100 サイクルを、序盤・中盤・終盤で止められる。止めた後に、余分に進まない', () => {
     const player = playerOf();

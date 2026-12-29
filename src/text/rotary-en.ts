@@ -9,7 +9,7 @@ const room = (n: number): string => `Chamber ${letter(n)}`;
 /** 文の途中に書くとき */
 const inside = (n: number): string => `chamber ${letter(n)}`;
 
-const ROOMS = seated({ one: inside, others: () => 'the other chambers', all: 'all 3 chambers', moving: 'rotor', shaft: 'output shaft' });
+const ROOMS = seated({ one: inside, others: () => 'the other chambers', all: 'all 3 chambers', moving: 'rotor', shaft: 'output shaft', shrunk: 'as it shrank below atmospheric pressure' });
 
 export const rotaryEn: Text = {
   ...en,
@@ -23,7 +23,7 @@ export const rotaryEn: Text = {
     held: ROOMS.held,
     account: ROOMS.account,
     ignition: { ...en.story.ignition, missed: (angle) => `The spark did not fire in this compression. The chamber had already passed the current spark angle, ${angle}.` },
-    pressure: { ...en.story.pressure, doing: ROOMS.doing },
+    pressure: { ...en.story.pressure, doing: { ...ROOMS.doing, atmosphere: () => 'The rotor pushed against gas below atmospheric pressure' } },
     torque: { ...ROOMS.torque, none: (_, resistance) => `Now the total gas torque of all 3 chambers is almost zero, and the ${resistance} of friction and load works against the rotation.` },
     energy: { ...en.story.energy, works: ROOMS.works },
     passed: {

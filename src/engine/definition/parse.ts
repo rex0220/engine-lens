@@ -176,7 +176,8 @@ type Numbers<K extends string> = Readonly<Partial<Record<K, number>>>;
 /** ロータリーの、項目をまたぐ範囲（10.3）。比べる値が、どれも正しいときだけ調べる。 */
 function checkRotary(rotor: Numbers<keyof RotorDefinition>, intake: Numbers<'area' | 'throttleArea'>, exhaust: Numbers<keyof ValveDefinition>, report: Report): void {
   const { eccentricity, radius, width, compressionRatio } = rotor;
-  const { open, close } = exhaust;
+  // 組み立てるときと同じ格子にそろえてから調べる。差を取ってから丸めると、組み立てた後に範囲を外れることがある（3aC-02）
+  const [open, close] = [exhaust.open, exhaust.close].map((angle) => (angle === undefined ? undefined : snapAngle(angle)));
   const isTimed = open !== undefined && close !== undefined && EXHAUST_SPAN.accepts(snapAngle(close - open));
   if (open !== undefined && close !== undefined && !isTimed) {
     const { min, max } = EXHAUST_SPAN;

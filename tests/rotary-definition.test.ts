@@ -116,6 +116,37 @@ describe('排気口の時期と広さ（DEF-16、AD-55）', () => {
     expect(diagnostic?.message).toBe('排気口が開く角度（735°）の 365〜450° 後（1100 以上 1185 以下）にしてください。');
   });
 
+  it('角度を細かく書いても、通ったものは、組み立てた後も範囲に入る。断ったものは、知らせの数を入れると通る（3aC-02）', () => {
+    const timed = (open: number, close: number, area = 50) => rotary((json) => Object.assign(json.exhaust, { open, close, area }));
+    const limitsOf = (diagnostic: Diagnostic | undefined) => [' 以上', ' 以下'].map((before) => numberBefore(diagnostic, before));
+    // 格子にそろえると、開いている間が 364.999999° と 450.000001° になる
+    for (const [open, close] of [[735.00000051, 1100.00000049], [735.00000049, 1185.00000051]] as const) expect(problems(timed(open, close)), `${open}`).toEqual(['error exhaust.close']);
+    // 知らせの下限を入れても、通らなかったもの
+    const limits = limitsOf(diagnosticsOf(timed(735.0000265, 1000))[0]);
+    for (const close of limits) expect(problems(timed(735.0000265, close)), `${close}`).toEqual([]);
+
+    const size = rotarySizeOf(rotary().rotor);
+    const answers = [0, 0];
+    for (let i = 0; i < 600; i += 1) {
+      const open = 700 + i / 7 + (i % 3) * 5e-7;
+      const span = i % 2 === 0 ? 365 : 450;
+      const close = open + span + ((i % 11) - 5) * 3e-7;
+      const result = parseEngine(timed(open, close));
+      answers[Number(result.ok)]! += 1;
+      if (!result.ok) {
+        for (const each of limitsOf(result.diagnostics[0])) expect(problems(timed(open, each)), `${open} ${each}`).toEqual([]);
+        continue;
+      }
+      const { exhaust } = result.engine.chambers[0];
+      expect([Math.round(exhaust.crossing! * 1e6) >= 5e6, Math.round(exhaust.crossing! * 1e6) <= 90e6], `${open} ${close}`).toEqual([true, true]);
+      expect(mouthAreaOf(size, exhaust.open, exhaust.close)).toBeGreaterThanOrEqual(exhaust.area);
+    }
+    expect(Math.min(...answers)).toBeGreaterThan(100);
+    // 口の広さの上限も、組み立てた後の口で決める。ちょうどまで通す
+    const built = mouthAreaOf(size, 735.000001, 1100.000001) * 1e6;
+    expect([built, built * (1 + 1e-9)].map((area) => problems(timed(735.00000051, 1100.00000051, area)))).toEqual([[], ['error exhaust.area']]);
+  });
+
   // [時期, R ÷ e, 有効な面積の上限（mm²）, それを決めるもの]。値は、試作で求めたもの（付録 H.6）
   it.each([
     [735, 1118, 7, 437.7, 'この時期の口は'],

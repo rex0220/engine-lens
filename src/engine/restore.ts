@@ -64,6 +64,8 @@ function isHydrogenPossible(engine: Engine, { intake }: Chamber, angle: number, 
 /** 自然着火の値が、ありうるものか（7.3）。`angle` は気筒の角度、`time` は状態の時刻。 */
 function isPhasePossible(engine: Engine, chamber: Chamber, angle: number, time: number, pressure: number, content: ChamberState): boolean {
   const { autoignition, fired, fuel } = content;
+  // 圧縮の始まりに着いた区間では、必ず戻している。ピストンの、自然着火を計算しない実験は、公開済みなので変えない（3aC-01）
+  if (engine.rotor !== null && angle === engine.period / 4 && fired) return false;
   if (isHydrogen(engine)) return isHydrogenPossible(engine, chamber, angle, content);
   if (content.hydrogen !== null) return false;
   if (engine.ignitionDelay === null || autoignition === null) return engine.ignitionDelay === null && autoignition === null;

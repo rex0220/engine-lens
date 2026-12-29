@@ -9,7 +9,7 @@ const LETTERS = ['A', 'B', 'C'] as const;
 const letter = (n: number): string => LETTERS[n - 1] ?? String(n);
 const room = (n: number): string => `${letter(n)} 室`;
 
-const ROOMS = seated({ one: room, others: 'ほかの部屋', all: '3 つの部屋', shaft: '出力軸' });
+const ROOMS = seated({ one: room, others: 'ほかの部屋', all: '3 つの部屋', shaft: '出力軸', shrunk: '大気圧より低い圧力で縮んで' });
 
 export const rotaryJa: Text = {
   ...ja,
@@ -21,6 +21,8 @@ export const rotaryJa: Text = {
     angleOf: (n, angle) => `${room(n)}の ${angle}`,
     held: ROOMS.held,
     account: ROOMS.account,
+    // ローターのまわりは 3 つの部屋のガスだけで、大気圧が直に押す面は無い（3aD-01）
+    pressure: { ...ja.story.pressure, doing: { ...ja.story.pressure.doing, atmosphere: () => '大気圧より低いガスを押し' } },
     torque: ROOMS.torque,
     energy: { ...ja.story.energy, works: ROOMS.works },
     passed: {

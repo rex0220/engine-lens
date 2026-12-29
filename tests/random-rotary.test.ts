@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { advance, initialState, restoreState, shake } from '../src/engine';
 import { rotarySizeOf } from '../src/engine/definition/compile';
 import { compressionLimits, mouthAreaOf } from '../src/engine/rotary';
+import { snapAngle } from '../src/engine/units';
 import { isBalanced, type Json, engineOf, picker, randomNumbers, rotary, rpmOf, withState } from './helpers';
 
 /** 範囲の中の、でたらめなロータリーの定義。形で決まる上限と下限にも合わせる。 */
@@ -12,8 +13,9 @@ function randomRotary(random: () => number): Json {
   const width = pick(15, 200);
   const size = rotarySizeOf({ eccentricity, radius, width });
   const { flat, touching } = compressionLimits(size);
-  const open = pick(640, 800);
-  const close = open + pick(365, 450);
+  // 口の広さの上限は、組み立てるときの格子（AD-14）で決まる。ちょうどの値も選ぶので、同じ格子の角度で求める（3aC-02）
+  const open = snapAngle(pick(640, 800));
+  const close = snapAngle(open + pick(365, 450));
   const face = Math.sqrt(3) * radius * width;
   const most = Math.min(0.15 * face, mouthAreaOf(size, open, close) * 1e6 * (1 - 1e-9));
   return rotary((json) => {

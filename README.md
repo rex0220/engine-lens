@@ -44,7 +44,7 @@ The interface is in English and Japanese.
 | Cold start, low compression | In a cold engine with a compression ratio of 10, the air does not get hot enough, and the engine stops without the fuel ever igniting. At 18, it ignites |
 | Hydrogen idle | Hydrogen mixed in the intake pipe takes up space and keeps that much air out. In cycle 1, 42.3 mg of air gets in. With direct injection, it goes up to 51.2 mg |
 | Backfire | At 31.2°, with the intake valve open, the mixture touching the 600 ℃ hot spot ignites, and gas goes back into the intake. With direct injection, it does not happen as long as the spark is on |
-| Rotary idle | The three chambers are always in different strokes, and one of them fires every 360° of the output shaft. After 10 cycles, 73.8% of the burned heat is lost to the walls. That is more than the 60.1% of an inline twin that draws in almost the same amount over two turns |
+| Rotary idle | The three chambers are always in different strokes, and one of them fires every 360° of the output shaft. After 10 cycles, 73.8% of the burned heat is lost to the walls. That is more than the 60.1% of an inline twin with almost the same volume per two turns |
 
 ![The light flywheel: on the left a net torque waveform that ends at 327.8° during compression, on the right an explanation of how the energy ran out and the crank reversed, the cutaway, the PV diagram and a table of the energy of each stroke](docs/images/reversed-en.png)
 

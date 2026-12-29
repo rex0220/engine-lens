@@ -29,6 +29,8 @@ export interface SeatNames {
   readonly all: string;
   readonly moving: string;
   readonly shaft: string;
+  /** 大気圧より低いガスの入った所が縮んで、勢いを渡したとき（3aD-01） */
+  readonly shrunk: string;
 }
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -42,7 +44,7 @@ function account(names: SeatNames, { extent, isPrevious, start, end, before, aft
     const own = (): string => {
       if (gas.type === 'none') return did(gas);
       const amount = `${gas.isNet ? 'a net ' : ''}${gas.amount}`;
-      return gas.type === 'gain' ? `added ${amount} ${{ expand: 'as its gas expanded', atmosphere: 'as atmospheric pressure pushed it' }[gas.way]}` : `used ${amount} ${COSTS[gas.way]}`;
+      return gas.type === 'gain' ? `added ${amount} ${{ expand: 'as its gas expanded', atmosphere: names.shrunk }[gas.way]}` : `used ${amount} ${COSTS[gas.way]}`;
     };
     return `${names.one(seat.number)} ${own()}, ${names.others(seat)} ${did(work)}, and friction and load used ${resistance}.`;
   };
@@ -88,7 +90,7 @@ export function seated(names: SeatNames) {
     works: ({ seat, degrees, own, others, resistance }: WorksWords) => `Over these ${degrees}, ${names.one(seat.number)} ${did(own)}, ${names.others(seat)} ${did(others)}, and friction and load used ${resistance}.`,
   };
 }
-const CYLINDERS = seated({ one: (n) => `cylinder ${n}`, others: ({ count }) => (count === 2 ? 'the other cylinder' : 'the other cylinders'), all: 'all the cylinders', moving: 'piston', shaft: 'crank' });
+const CYLINDERS = seated({ one: (n) => `cylinder ${n}`, others: ({ count }) => (count === 2 ? 'the other cylinder' : 'the other cylinders'), all: 'all the cylinders', moving: 'piston', shaft: 'crank', shrunk: 'as atmospheric pressure pushed it' });
 
 const waited = (injected: string, delay: DelayWords): string => `It was injected at ${injected}${delay.angle === null ? '' : `, ${delay.angle} earlier`}, and took ${delay.time} to ignite.`;
 
@@ -521,7 +523,7 @@ export const en: Text = {
       swept: 'Volume change of 1 chamber',
       sweptNote: 'The difference between its largest and smallest volume. 1 cc is 1 cm³.',
       drawn: 'Drawn in over 2 shaft turns',
-      drawnNote: 'Each turn draws in the volume of 1 chamber. In a four-stroke piston engine, the amount drawn in over 2 turns equals the displacement.',
+      drawnNote: 'Found from the volumes, counting 1 chamber for each turn. The amount of gas actually drawn in depends on the throttle and the speed. In a four-stroke piston engine, the same count over 2 turns equals the displacement.',
       displacement: 'Displacement, as usually stated',
       displacementNote: 'Volume change of 1 chamber × number of rotors (1)',
     },
