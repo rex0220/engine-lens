@@ -4,7 +4,7 @@ import { advance, type Balance, type EngineEvent, type StepLimits } from '../src
 import { freezeState } from '../src/engine/state';
 import type { Story } from '../src/explain';
 import { MODELS, SAMPLE_IDS, type SampleId, SAMPLES } from '../src/samples';
-import { divide, LAYOUT_IDS, type LayoutId, LAYOUTS } from '../src/share/layout';
+import { divide, LAYOUTS, PISTON_LAYOUTS, type PistonLayout } from '../src/share/layout';
 
 // oxlint-disable-next-line typescript/no-explicit-any -- テストで、JSON をわざと壊すため
 export type Json = any;
@@ -18,12 +18,18 @@ export const IGNITED: readonly SampleId[] = ['knock-1', ...MODELS.diesel];
 export const HYDROGEN = MODELS.hydrogen;
 /** ベルトのずれの実験（9.4） */
 export const BELT: SampleId = 'belt-1';
+/** ロータリーの実験（10.4） */
+export const ROTARY: SampleId = 'rotary-1';
+/** ピストンのエンジンの実験。v1.4.0 までに公開した 14 個で、値も見え方も変えない（SHR-05） */
+export const PISTONS: readonly SampleId[] = SAMPLE_IDS.filter((id) => id !== ROTARY);
+/** 共有 URL にでき、案内と README に載せた実験。ロータリーは、まだ入れない（設計書 10.10 の 4 で無くす） */
+export const SHARED_IDS = PISTONS;
 /** 自然着火も、熱い所での着火も、弁とピストンのすき間も計算しない実験。v1.1.0 までに公開したもので、値も見え方も変えない（SHR-05） */
-export const PLAIN: readonly SampleId[] = SAMPLE_IDS.filter((id) => id !== BELT && !IGNITED.includes(id) && !HYDROGEN.includes(id));
-/** 見本の定義 JSON。2 気筒以上なら、分けた後のもの。呼ぶたびに新しい値なので、書き換えてよい。 */
+export const PLAIN: readonly SampleId[] = PISTONS.filter((id) => id !== BELT && !IGNITED.includes(id) && !HYDROGEN.includes(id));
+/** 見本の定義 JSON。ピストンの 2 気筒以上なら、分けた後のもの。呼ぶたびに新しい値なので、書き換えてよい。 */
 export function sample(id: SampleId): Json {
   const { definition, layout } = SAMPLES[id];
-  return structuredClone(layout === '1' ? definition : divide(definition as Json, layout));
+  return structuredClone(layout === '1' || layout === 'rotary' ? definition : divide(definition as Json, layout));
 }
 
 /** 見本を書き換えた JSON。 */
@@ -120,16 +126,16 @@ export const rotary = (change: (json: Json) => void = () => {}): Json =>
     change(json);
   });
 
-/** 2 気筒以上の並び */
-export const MULTI = LAYOUT_IDS.filter((name) => name !== '1');
+/** ピストンの、2 気筒以上の並び */
+export const MULTI = PISTON_LAYOUTS.filter((name) => name !== '1');
 
 /** 同じ気筒を、寸法を変えずに並べた JSON。 */
-export function repeated(json: Json, name: LayoutId): Json {
+export function repeated(json: Json, name: PistonLayout): Json {
   const [cylinder] = json.cylinders;
   return { ...json, cylinders: LAYOUTS[name].delays.map((delay, i) => ({ ...cylinder, id: String(i + 1), delay })) };
 }
 /** 標準のアイドルを、総排気量・往復する部品の質量・絞りの面積の合計を変えずに分けた JSON。`change` は、分ける前に行う。 */
-export const arranged = (name: LayoutId, change: (json: Json) => void = () => {}): Json => divide(changed('idle-1', change), name);
+export const arranged = (name: PistonLayout, change: (json: Json) => void = () => {}): Json => divide(changed('idle-1', change), name);
 
 export function engineOf(json: Json): Engine {
   const result = parseEngine(json);

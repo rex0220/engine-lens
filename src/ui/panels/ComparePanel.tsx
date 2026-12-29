@@ -3,6 +3,7 @@ import { clearanceText, cycleName, delayWords, nameSetting, type Text, writeSett
 import { degrees, fineDegrees, finePressure, fixed, force, grams, mass, percent, pressure, progress, speed, strength } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
+import { isSameShape } from '../../share/layout';
 import { differencesBetween, type Outcome } from '../model/compare';
 
 /** 速さが 0 になったところ。 */
@@ -72,8 +73,9 @@ export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 
 
   const rows = [
     ...differencesBetween(before, after).map(({ kind, key }) => {
-      // 片方でも 2 気筒以上なら、質量は合計と書く
-      const own = nameSetting(text, key, before.settings.layout === '1' ? after.settings : before.settings);
+      // 片方でも 2 気筒以上なら、質量は合計と書く。ピストンとロータリーでは、別のものなので、両方の名前を書く（10.4）
+      const isMixed = key === 'mass' && !isSameShape(before.settings.layout, after.settings.layout);
+      const own = isMixed ? s.eitherMass : nameSetting(text, key, before.settings.layout === '1' ? after.settings : before.settings);
       const name = { setting: own, start: s.start(own), end: s.end(own) }[kind];
       return rowOf(name, ({ settings, controls }) => writeSetting(text, key, kind === 'end' ? { ...settings, ...controls }[key] : settings[key]));
     }),

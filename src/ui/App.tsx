@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { TEXTS } from '../text';
+import { textFor } from '../text';
 import { useExperiment } from './hooks/use-experiment';
 import { useLanguage } from './hooks/use-language';
 import { ChangesPanel } from './panels/ChangesPanel';
@@ -15,9 +15,9 @@ import { ValuesPanel } from './panels/ValuesPanel';
 /** 画面の全体（docs/architecture.md 5.6）。並びは layout.css が決める。 */
 export function App() {
   const [language, setLanguage] = useLanguage();
-  const text = TEXTS[language];
   const [handle, experiment] = useExperiment();
   const { player, teller } = handle;
+  const text = textFor(language, player.engine);
   const { look, see } = experiment;
   const isSkipping = player.motion === 'skip';
   const copyButton = useRef<HTMLButtonElement>(null);

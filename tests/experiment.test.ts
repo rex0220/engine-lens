@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { type Controls, type Engine, initialState, parseEngine, type PistonDefinition, RANGES } from '../src/engine';
 import { MODELS, type SampleId, SAMPLES } from '../src/samples';
 import { BUILD_KEYS, BUILD_RANGES, buildEngine, changesFrom, controlKeysOf, differing, isDieselSettings, type NumberKey, sampleEngine, SETTING_KEYS, type SettingKey, type Settings, settingsOf, STANDARD, standardFor } from '../src/share/experiment';
-import { LAYOUT_IDS, LAYOUTS } from '../src/share/layout';
+import { LAYOUTS, PISTON_LAYOUTS } from '../src/share/layout';
 import { longestOf, readNumber, rangeOf, TEXTS, unitOf, writeNumber, writeSetting } from '../src/text';
-import { BELT, randomNumbers, sample, SAMPLE_IDS } from './helpers';
+import { BELT, PISTONS, randomNumbers, sample, SAMPLE_IDS } from './helpers';
 
 const NUMBERS = BUILD_KEYS.filter((key): key is NumberKey => key !== 'layout' && key !== 'supply' && key !== 'slip' && key !== 'from');
 /** その値のある実験。オクタン価は `knock-1`、壁の温度は軽油、燃料の入れ方と熱い所の温度は水素、ベルトのずれは `belt-1` だけ */
@@ -24,9 +24,9 @@ const nameless = (definition: Engine['definition']): PistonDefinition => ({ ...(
 
 describe('画面で変えられる値（UI-08、AD-24）', () => {
   it('見本の値は、JSON のその場所の値と、気筒の並び。多気筒の実験は、並びだけが標準と違う（AD-28・AD-29）', () => {
-    for (const id of SAMPLE_IDS) {
+    for (const id of PISTONS) {
       const { definition: json, layout } = SAMPLES[id];
-      const [{ compressionRatio: ratio, reciprocatingMass: mass }] = json.cylinders as [(typeof json.cylinders)[number]];
+      const [{ compressionRatio: ratio, reciprocatingMass: mass }] = (json as unknown as { cylinders: [{ compressionRatio: number; reciprocatingMass: number }] }).cylinders;
       const { octane, wallTemperature: wall, supply, hotSpot: spot, belt } = json as { octane?: number; wallTemperature?: number; supply?: string; hotSpot?: number; belt?: { slip: number } };
       expect(settingsOf(id), id).toEqual({ layout, inertia: json.crankshaft.inertia, weight: json.balancer.counterweight, shaft: json.balancer.shaft, ratio, mass, octane, wall, supply, spot, slip: belt?.slip, ...json.start });
       // 無い値は、`undefined` でなく、項目も無い
@@ -36,7 +36,7 @@ describe('画面で変えられる値（UI-08、AD-24）', () => {
     expect(MODELS.single.map((id) => settingsOf(id).layout)).toEqual(MODELS.single.map(() => '1'));
   });
 
-  it.each(SAMPLE_IDS)('%s: 標準と違うところは、すべて組み替えの一覧にある。標準に値を当てはめると、同じ定義になる', (id) => {
+  it.each(PISTONS)('%s: 標準と違うところは、すべて組み替えの一覧にある。標準に値を当てはめると、同じ定義になる', (id) => {
     const engine = sampleEngine(id);
     const settings = settingsOf(id);
     const usual = isDieselSettings(settings) ? 'diesel-idle-1' : MODELS.hydrogen.includes(id) ? 'hydrogen-idle-1' : 'idle-1';
@@ -106,7 +106,7 @@ describe('画面で変えられる値（UI-08、AD-24）', () => {
 });
 
 describe('組み替えられる値の端（DEF-12、6.3）', () => {
-  it.each(LAYOUT_IDS)('並び %s: どの端の組み合わせでも、初めの状態を作れる（2aC-01）', (layout) => {
+  it.each(PISTON_LAYOUTS)('並び %s: どの端の組み合わせでも、初めの状態を作れる（2aC-01）', (layout) => {
     let count = 0;
     for (const ratio of [BUILD_RANGES.ratio.min, BUILD_RANGES.ratio.max]) {
       for (const rpm of [BUILD_RANGES.rpm.min, BUILD_RANGES.rpm.max]) {

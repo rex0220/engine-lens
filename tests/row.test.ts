@@ -49,7 +49,7 @@ describe('並びの図（UI-12）', () => {
       membersOf(target, state).forEach(({ stroke, burning, spark, pose }, i) => {
         const { delay } = target.chambers[i]!;
         const seen = inspect(target, state, i);
-        expect([stroke, burning, pose.angle]).toEqual([seen.stroke, seen.burning, cylinderAngle(state.angle, delay, CYCLE)]);
+        expect([stroke, burning, pose!.angle]).toEqual([seen.stroke, seen.burning, cylinderAngle(state.angle, delay, CYCLE)]);
         expect(spark).toBe((350 + delay) % 720);
         if (burning && stroke === 'compression') early += 1;
       });

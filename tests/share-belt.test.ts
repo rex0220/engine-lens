@@ -9,7 +9,7 @@ import { openText, textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { BELT, CYCLE, picker, randomNumbers, SAMPLE_IDS, withState } from './helpers';
+import { BELT, CYCLE, picker, randomNumbers, SHARED_IDS, withState } from './helpers';
 import { bits, built, checkRecord, opened, problem, rangesFor, read, start, swapped, valueOf, written } from './shared';
 
 // ベルトのずれの実験の共有 URL（SHR-01〜06、docs/architecture.md 9.7・9.9）。ほかの実験と同じ決まりは share.test.ts、定義から作った状態の検査は restore-belt.test.ts で確かめる。
@@ -192,7 +192,7 @@ describe('ベルトのずれの記録の、共有 URL の往復（SHR-01・04・
 
 describe('ベルトのずれの、他人の作った URL の検査（SHR-02、9.9）', () => {
   it('ずれは、この実験にだけ書ける。−8〜8 の整数で、見本と同じ値と、違う書き方は断る（9.4）', () => {
-    for (const sample of SAMPLE_IDS) for (const item of ['slip:0', 'slip:-5']) expect([sample, item, problem(`${start(sample)}&set=${item}`)]).toEqual([sample, item, sample === BELT ? 'ok' : 'unreadable']);
+    for (const sample of SHARED_IDS) for (const item of ['slip:0', 'slip:-5']) expect([sample, item, problem(`${start(sample)}&set=${item}`)]).toEqual([sample, item, sample === BELT ? 'ok' : 'unreadable']);
     for (const item of ['octane:95', 'wall:50', 'spot:650', 'supply:direct', 'amount:0.5', 'injection:0', 'layout:4', 'lift:9', 'belt:3']) expect([item, problem(`${start(BELT)}&set=${item}`)]).toEqual([item, 'unreadable']);
     for (const [item, expected] of [
       ...SLIPS.map((slip) => [`slip:${slip}`, slip === 5 ? 'unreadable' : 'ok'] as const), // 5 は、見本と同じ値

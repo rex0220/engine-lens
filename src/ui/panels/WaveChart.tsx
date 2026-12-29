@@ -8,7 +8,7 @@ import type { Wave } from '../../share/look';
 import { areaOf, besideOf, lineOf, type MarkAt, partOf, strandsOf, ticksOf } from '../model/plot';
 import { type Sample, sampleOf, type Span } from '../model/recent';
 import type { Shown } from '../model/reel';
-import { type Area, Chart, FONT, gutterFor, Here, isPlain, Levels, rowsIn, scale, widthOf } from './chart';
+import { type Area, Chart, FONT, gutterFor, Here, isPlain, Levels, rowsIn, scale, ticksIn, widthOf } from './chart';
 import { GAS, withCylinder } from './Cutaway';
 import { Cross, EdgedFlame, Jet, Jolt } from './marks';
 
@@ -29,7 +29,7 @@ function Strokes({ period, area: { left, right, top, bottom }, x, isPlain: plain
   const stroke = period / 4;
   // 名前が 1 行程の幅に入らなければ、短くする
   const names = STROKE_NAMES.every((name) => widthOf(text.strokes[name]) < width) ? text.strokes : text.wave.shortStrokes;
-  const marks = [0, 1, 2, 3, 4].filter((i) => width > 36 || i % 2 === 0).map((i) => i * stroke);
+  const marks = ticksIn(period, width);
   return (
     <>
       {STROKE_NAMES.map((name, i) => (
@@ -210,7 +210,7 @@ interface WaveChartProps {
   readonly text: Text;
 }
 
-/** 波形（UI-05・UI-13・UI-17・UI-18・UI-19）。横軸は、選んだ気筒の角度で、いつも 0 から 1 サイクルの終わりまで。 */
+/** 波形（UI-05・UI-13・UI-17・UI-18・UI-19・UI-21）。横軸は、選んだ気筒の角度で、いつも 0 から 1 サイクルの終わりまで。 */
 export function WaveChart({ engine, shown, span, cylinder, wave, size, isSmall, text }: WaveChartProps) {
   const { state, elapsed } = shown;
   const last = span.near.at(-1);

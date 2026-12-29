@@ -67,9 +67,10 @@ describe('動かした結果（UI-08、5.11）', () => {
     const player = skipped(id, 3);
     if (player.record.state.omega === 0) untilHalt(player);
     const outcome = outcomeOf(player);
-    // 直近の 720° を、記録から別に数える
+    // 直近の 1 サイクルを、記録から別に数える。ロータリーでは 1,080°（AD-52）
+    const { period } = player.engine;
     let first = player.latest;
-    for (let sum = 0; first > 0 && sum < 720; first -= 1) sum += Math.abs(totalAngle(player.recordAt(first).state) - totalAngle(player.recordAt(first - 1).state));
+    for (let sum = 0; first > 0 && sum < period; first -= 1) sum += Math.abs(totalAngle(player.recordAt(first).state, period) - totalAngle(player.recordAt(first - 1).state, period));
     const states = Array.from({ length: player.latest - first + 1 }, (_, i) => player.recordAt(first + i).state);
     const seconds = states.at(-1)!.time - states[0]!.time;
     expect(outcome.average.rpm! / (outcome.average.degrees / 6 / seconds)).toBeCloseTo(1, 9);
@@ -317,19 +318,20 @@ describe('回転の揺れと、偶力と、止まった所（UI-15、6.6）', ()
   it.each(SAMPLE_IDS)('%s: 回転の揺れは、途中のいちばん速いときと遅いときの差を、平均で割ったもの', (id) => {
     const player = skipped(id, 3);
     const { swing, average } = outcomeOf(player);
-    // 直近の 720° の、途中の速さを、1 区間ずつ数え直す
+    // 直近の 1 サイクルの、途中の速さを、1 区間ずつ数え直す
+    const { period } = player.engine;
     const speeds: number[] = [];
     let [first, sum] = [player.latest, 0];
-    for (; first > 0 && sum < 720; first -= 1) {
+    for (; first > 0 && sum < period; first -= 1) {
       const from = player.recordAt(first - 1).state;
-      sum += Math.abs(totalAngle(player.recordAt(first).state) - totalAngle(from));
+      sum += Math.abs(totalAngle(player.recordAt(first).state, period) - totalAngle(from, period));
       speeds.push(Math.abs(from.omega));
       advance(player.engine, from, undefined, ({ state }) => speeds.push(Math.abs(state.omega)));
     }
     const mean = ((sum * Math.PI) / 180) / (player.recordAt(player.latest).state.time - player.recordAt(first).state.time);
-    // 720° に届く前に、速さが 0 になるか、弁が当たって、まとめて進めるのが終わる実験（付録 G.3）
-    expect(sum < 720).toBe(['light-flywheel-1', 'early-spark-1', BELT].includes(id));
-    if (sum < 720 || Math.min(...speeds) === 0) return expect(swing).toBeNull();
+    // 1 サイクルに届く前に、速さが 0 になるか、弁が当たって、まとめて進めるのが終わる実験（付録 G.3）
+    expect(sum < period).toBe(['light-flywheel-1', 'early-spark-1', BELT].includes(id));
+    if (sum < period || Math.min(...speeds) === 0) return expect(swing).toBeNull();
     expect(swing! / ((Math.max(...speeds) - Math.min(...speeds)) / mean)).toBeCloseTo(1, 9);
     expect(average.degrees).toBe(sum);
   });

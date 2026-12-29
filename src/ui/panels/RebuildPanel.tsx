@@ -1,8 +1,8 @@
 import { type FormEvent, useId } from 'react';
-import { BUILD_KEYS, type BuildKey, type BuildSettings, canDivide, isSingleOnly, type NumberKey, SINGLE_ONLY, SLIPS } from '../../share/experiment';
-import { LAYOUT_IDS } from '../../share/layout';
+import { BUILD_KEYS, type BuildKey, type BuildSettings, canDivide, isSingleOnly, isWeightKey, type NumberKey, SINGLE_ONLY, SLIPS, weightsFor } from '../../share/experiment';
+import { isSameShape, LAYOUT_IDS, type LayoutId, ROTARY } from '../../share/layout';
 import { longestOf, nameSetting, rangeOf, readNumber, type Text, unitOf, writeNumber, writeSetting } from '../../text';
-import type { ExperimentHandle } from '../hooks/use-experiment';
+import { draftKeyOf, type ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import { Button } from './Button';
 
@@ -16,7 +16,9 @@ interface NumberFieldProps {
   readonly name: NumberKey;
   readonly label: string;
   readonly value: string;
-  /** 2 気筒以上なので、使えない */
+  /** 選んである並び。範囲が、並びで違うことがある（10.4） */
+  readonly layout: LayoutId;
+  /** 2 気筒以上かロータリーなので、使えない */
   readonly isFixed: boolean;
   /** 書いてよい文字の数 */
   readonly longest: number;
@@ -25,10 +27,10 @@ interface NumberFieldProps {
 }
 
 /** 数を書く欄。範囲をいつも添え、外れたら、そのわけに替える。 */
-function NumberField({ name, label, value, isFixed, longest, onWrite, text: { rebuild: t } }: NumberFieldProps) {
+function NumberField({ name, label, value, layout, isFixed, longest, onWrite, text: { rebuild: t } }: NumberFieldProps) {
   const id = useId();
-  const isWrong = readNumber(name, value) === null;
-  const range = rangeOf(name);
+  const isWrong = readNumber(name, value, layout) === null;
+  const range = rangeOf(name, layout);
   const note = isFixed ? t.singleOnly : t.range(...range);
   return (
     <div className="flex flex-wrap items-center gap-x-1.5">
@@ -99,21 +101,24 @@ function ChoiceField<K extends string>({ label, value, choices, names, note = nu
 
 type RebuildPanelProps = Pick<PlayerHandle, 'player' | 'settings'> & Pick<ExperimentHandle, 'sample' | 'drafts' | 'write' | 'rebuild'> & { readonly text: Text };
 
-/** 組み替え（UI-08・UI-14・UI-18・UI-19、5.11・6.4・8.4・9.4）。押すまでは、何も変わらない。 */
+/** 組み替え（UI-08・UI-14・UI-18・UI-19・UI-22、5.11・6.4・8.4・9.4・10.4）。押すまでは、何も変わらない。 */
 export function RebuildPanel({ player: { motion }, settings: now, sample, drafts, write, rebuild, text }: RebuildPanelProps) {
   const { rebuild: t, settings: s } = text;
   const layout = (drafts.layout ?? now.layout) as BuildSettings['layout'];
-  /** 2 気筒以上では使えない値か。書きかけは控えたまま、決まった値を見せる（2aB-05） */
+  /** ピストンとロータリーの間で替えようとしている間は、質量とおもりを、選んだ形の標準の値から始める（AD-57） */
+  const isReplaced = (key: BuildKey): boolean => isWeightKey(key) && !isSameShape(layout, now.layout);
+  const base = { ...now, ...(isSameShape(layout, now.layout) ? {} : weightsFor(layout)) };
+  /** 2 気筒以上とロータリーでは使えない値か。書きかけは控えたまま、決まった値を見せる（2aB-05） */
   const isFixed = (key: BuildKey): key is keyof typeof SINGLE_ONLY => layout !== '1' && isSingleOnly(key);
   const writtenOf = (key: BuildKey): string => {
     if (isFixed(key)) return String(SINGLE_ONLY[key]);
-    const value = now[key];
-    return drafts[key] ?? (isChoice(key) ? String(value) : writeNumber(key, value as number));
+    const value = base[key];
+    return drafts[draftKeyOf(key, layout)] ?? (isChoice(key) ? String(value) : writeNumber(key, value as number));
   };
   /** 書いてある値。読めなければ null */
   const readOf = (key: BuildKey): string | number | null => {
     if (key === 'slip') return Number(writtenOf(key));
-    return isChoice(key) ? writtenOf(key) : readNumber(key, writtenOf(key));
+    return isChoice(key) ? writtenOf(key) : readNumber(key, writtenOf(key), layout);
   };
   /** この実験にある値 */
   const keys = BUILD_KEYS.filter((key) => now[key] !== undefined);
@@ -122,8 +127,8 @@ export function RebuildPanel({ player: { motion }, settings: now, sample, drafts
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
-    // 使えない 2 つの値は、変わらなくても渡す。控えておいた書きかけを、ここで消すため
-    if (canApply) rebuild(Object.fromEntries(values.filter(([key, value]) => value !== now[key] || isFixed(key))) as Partial<BuildSettings>);
+    // 使えない 2 つの値と、置き換えた質量とおもりは、変わらなくても渡す。控えておいた書きかけを、ここで消すため
+    if (canApply) rebuild(Object.fromEntries(values.filter(([key, value]) => value !== now[key] || isFixed(key) || isReplaced(key))) as Partial<BuildSettings>);
   };
   return (
     <form onSubmit={submit} className="text-xs">
@@ -135,16 +140,16 @@ export function RebuildPanel({ player: { motion }, settings: now, sample, drafts
       </div>
       <div className="fields">
         {keys.map((key) => {
-          const common = { label: nameSetting(text, key, { ...now, layout }), onWrite: (written: string) => write(key, written) };
+          const common = { label: nameSetting(text, key, { ...now, layout }), onWrite: (written: string) => write(draftKeyOf(key, layout), written) };
           if (key === 'layout') return canDivide(sample) ? <ChoiceField key={key} {...common} value={layout} choices={LAYOUT_IDS} names={s.layouts} /> : null;
           if (key === 'supply') return <ChoiceField key={key} {...common} value={writtenOf(key) as (typeof SUPPLIES)[number]} choices={SUPPLIES} names={s.supplies} />;
           if (key === 'slip') return <ChoiceField key={key} {...common} value={writtenOf(key)} choices={SLIPS.map(String)} names={Object.fromEntries(SLIPS.map((teeth) => [teeth, writeSetting(text, key, teeth)]))} />;
           if (key === 'from') {
-            // ベルトのずれの実験は、始める所が違う（9.3）
-            const names = now.slip === undefined ? s.fromChoices : { ...s.fromChoices, running: s.fromExhaust };
+            // ベルトのずれの実験は、始める所が違う（9.3）。ロータリーは、始める所の呼び方が違う（10.6）
+            const names = { ...s.fromChoices, ...(now.slip === undefined ? {} : { running: s.fromExhaust }), ...(layout === ROTARY ? { running: s.fromIntake } : {}) };
             return <ChoiceField key={key} {...common} value={writtenOf(key) as BuildSettings['from']} choices={STARTS} names={names} note={isFixed(key) ? t.singleOnly : null} />;
           }
-          return <NumberField key={key} {...common} name={key} value={writtenOf(key)} isFixed={isFixed(key)} longest={longestOf(key, now[key] ?? 0)} text={text} />;
+          return <NumberField key={key} {...common} name={key} value={writtenOf(key)} layout={layout} isFixed={isFixed(key)} longest={longestOf(key, base[key] ?? 0)} text={text} />;
         })}
       </div>
     </form>

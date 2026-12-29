@@ -6,9 +6,9 @@ import { AMBIENT, DIESEL_OIL, GASOLINE, HYDROGEN_DIRECT, HYDROGEN_PORT, volumeSh
 import { dieselDelay, gasolineDelay, hydrogenDelay, LEANEST, RAPID_BURN } from '../src/engine/ignition';
 import { collisionOf, isNarrow, LEAST_BACKFIRE } from '../src/explain';
 import { NOTCH } from '../src/engine/section';
-import { MODELS, SAMPLE_IDS, type SampleId } from '../src/samples';
+import { MODELS, type SampleId } from '../src/samples';
 import { BUILD_RANGES, buildEngine, canDivide, sampleEngine, type Settings, settingsOf, SINGLE_ONLY, SLIPS, STANDARD, standardFor } from '../src/share/experiment';
-import { LAYOUT_IDS, type LayoutId, LAYOUTS } from '../src/share/layout';
+import { LAYOUTS, PISTON_LAYOUTS, type PistonLayout } from '../src/share/layout';
 import { FIGURES, FIRST_LOOK } from '../src/share/look';
 import { clearanceText, LANGUAGES, type Language, TEXTS } from '../src/text';
 import * as f from '../src/text/format';
@@ -16,7 +16,7 @@ import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, README_URLS } from 
 import { createComparer, type Outcome } from '../src/ui/model/compare';
 import { type Opened, openText, textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player, SKIPS, SLOWNESSES } from '../src/ui/model/player';
-import { BELT, CYCLE, HYDROGEN, IGNITED, PLAIN, SINGLES } from './helpers';
+import { BELT, CYCLE, HYDROGEN, IGNITED, PLAIN, SHARED_IDS, SINGLES } from './helpers';
 
 // 使い方の案内の文と決まり（HLP-02・05）と、README・LICENSE（REL-02）。docs/architecture.md 5.13。ダイアログは tests/ui/help.test.tsx。
 
@@ -163,6 +163,7 @@ const screen = (row: number): Pick => screenOf(0, row);
 const part = (section: number, row: number): Pick => (texts) => texts.parts[section]!.rows[row]!.join();
 const word = (section: number, row: number): Pick => (texts) => texts.words[section]!.rows[row]!.join();
 /** 選ぶ欄と同じ順の、すべての実験（UI-14）。案内も README も、この順に並べる */
+/** ロータリーは、案内と README には、まだ入れない（設計書 10.10 の 4 で足す） */
 const ALL = [...MODELS.single, ...MODELS.multi, ...MODELS.diesel, ...MODELS.hydrogen];
 /** 1 気筒のガソリンで、自然着火も、弁とピストンのすき間も計算しない実験 */
 const USUAL_SINGLES = SINGLES.filter((id) => PLAIN.includes(id));
@@ -224,7 +225,7 @@ function firstLit(sample: SampleId) {
 }
 /** まとめて進めた後の、「前と後」に出る値 */
 const results = new Map<string, Outcome>();
-function resultOf(layout: LayoutId, cycles: number, changes: Partial<Settings> = {}): Outcome {
+function resultOf(layout: PistonLayout, cycles: number, changes: Partial<Settings> = {}): Outcome {
   const key = JSON.stringify([layout, cycles, changes]);
   const kept = results.get(key);
   if (kept !== undefined) return kept;
@@ -236,11 +237,11 @@ function resultOf(layout: LayoutId, cycles: number, changes: Partial<Settings> =
   results.set(key, comparer.outcome);
   return comparer.outcome;
 }
-const rpmAfter = (layout: LayoutId, cycles: number, changes: Partial<Settings> = {}): number => resultOf(layout, cycles, changes).average.rpm!;
+const rpmAfter = (layout: PistonLayout, cycles: number, changes: Partial<Settings> = {}): number => resultOf(layout, cycles, changes).average.rpm!;
 /** 膨張行程が回ってくる順の、気筒の番号 */
-const firingOrder = (layout: LayoutId): readonly number[] => LAYOUTS[layout].delays.map((delay, i) => [delay, i + 1] as const).sort(([a], [b]) => a - b).map(([, number]) => number);
+const firingOrder = (layout: PistonLayout): readonly number[] => LAYOUTS[layout].delays.map((delay, i) => [delay, i + 1] as const).sort(([a], [b]) => a - b).map(([, number]) => number);
 /** 膨張行程が始まる間隔。どれも同じでなければ、落とす */
-function intervalOf(layout: LayoutId): number {
+function intervalOf(layout: PistonLayout): number {
   const sorted: readonly number[] = [...LAYOUTS[layout].delays, CYCLE].sort((a, b) => a - b);
   const [interval, ...others] = new Set(sorted.slice(1).map((delay, i) => delay - sorted[i]!));
   expect([layout, others]).toEqual([layout, []]);
@@ -497,7 +498,7 @@ describe('案内の中身（HLP-02）', () => {
 
     '多気筒の 3 つの実験の見どころ（DEF-09・10、PHY-10）': () => {
       const row = (id: SampleId): Pick => (texts) => texts.start.experiments.rows[ALL.indexOf(id)]!.join();
-      expect([ALL.length, new Set(ALL)]).toEqual([SAMPLE_IDS.length, new Set(SAMPLE_IDS)]);
+      expect([ALL.length, new Set(ALL)]).toEqual([SHARED_IDS.length, new Set(SHARED_IDS)]);
       expectWords((texts) => texts.start.experiments.heading, [`${ALL.length} の実験`], [`${NUMBERS[ALL.length]} experiments`]);
       expect(playerOf('idle-1').engine.chambers).toHaveLength(1);
       expectWords(row('idle-1'), ['1 気筒のエンジン'], ['A single-cylinder engine']);
@@ -553,7 +554,7 @@ describe('案内の中身（HLP-02）', () => {
       expect(ordersOf(four, 3000).first).toBeLessThan(1e-6);
 
       // ことば
-      const numbered = (layout: LayoutId, separator: string): string => firingOrder(layout).join(separator);
+      const numbered = (layout: PistonLayout, separator: string): string => firingOrder(layout).join(separator);
       expectWords(word(0, 2), [`直列 4 気筒の 3 番なら、${LAYOUTS['4'].delays[2]}° の遅れ`, '吸気の初めを 0°', '1 番はクランクの角度と同じ'], [`cylinder 3 of the inline four is ${LAYOUTS['4'].delays[2]}° behind`, 'from 0° at the start of intake of that cylinder', 'For cylinder 1, it is the same as the crank angle']);
       expectWords(word(0, 3), [`直列 4 気筒では ${numbered('4', '・')} 番の順に ${intervalOf('4')}° ごと`, `直列 6 気筒では ${numbered('6', '・')} 番の順に ${intervalOf('6')}° ごと`], [`In the inline four, it is ${numbered('4', ', ')}, every ${intervalOf('4')}°`, `In the inline six, it is ${numbered('6', ', ')}, every ${intervalOf('6')}°`]);
       // 偶力は、力が打ち消し合っても残る並び（2 気筒の 180°）と、残らない並び（4・6 気筒）がある（2aD-01）
@@ -945,7 +946,7 @@ describe('案内の中身（HLP-02）', () => {
       expectWords((texts) => texts.screen.flatMap(({ rows }) => rows).find(([name]) => name === '[前と後]' || name === '[Before/after]')!.join(), ['動かさずに続けて組み替えたときは、最後に動かした結果が [前] に残ります'], ['If you rebuild again without moving the engine, the [Before] column keeps the results from the last time you moved it']);
 
       // 並びを替えられるのは、標準のアイドルと、多気筒の 3 つ。バランサー軸とキックは、1 気筒だけ
-      expect(SAMPLE_IDS.filter(canDivide)).toEqual(['idle-1', ...MODELS.multi]);
+      expect(SHARED_IDS.filter(canDivide)).toEqual(['idle-1', ...MODELS.multi]);
       const several = 3; // 「2 気筒以上のとき」の節
       expectWords(moving(several, 3), [`多気筒の ${MODELS.multi.length} つの実験`, '2 番から後の気筒は、仮の状態から始める', '落ち着くまで何十サイクルも', `[${many} サイクル]`], [`the ${NUMBERS[MODELS.multi.length]} experiments with multiple cylinders`, 'The cylinders after the first start from assumed states', 'take dozens of cycles to settle', `press [${many} cycles]`]);
       // 10 サイクルでは、まだ落ち着いていない
@@ -1230,7 +1231,7 @@ describe('README と LICENSE（REL-02、UI-07）', () => {
     for (const word of ['次の 15° の目盛り', '行程の初めと終わりを比べると', 'コピーしたときに 1 つ前の記録があれば、それも入るので、`Step Back` で 1 つ戻れます', `${FIGURES.length} つの図`, `${limit} 件`, `${SLOWNESSES[0]} 分の 1 から ${SLOWNESSES.at(-1)} 分の 1`]) expect(read('ja')).toContain(word);
     for (const word of ['the next 15° mark', 'From the start to the end of a stroke', 'If there is an earlier record when you copy it, the link includes the one just before, so you can press `Step Back` once', `${NUMBERS[FIGURES.length]} figures`, `last ${limit} records`, `1/${SLOWNESSES[0]} to 1/${SLOWNESSES.at(-1)}`]) expect(read('en')).toContain(word);
     // 選べる気筒の数。URL が長くなりすぎるときのことは、share-multi.test.ts で確かめる
-    const counts = [...new Set(LAYOUT_IDS.map((layout) => LAYOUTS[layout].delays.length))];
+    const counts = [...new Set(PISTON_LAYOUTS.map((layout) => LAYOUTS[layout].delays.length))];
     expect(read('ja')).toContain(`${counts.join('・')} 気筒（直列）に分けたエンジン`);
     expect(read('ja')).toContain(`1 気筒と、直列の ${counts.slice(1).join('・')} 気筒から選びます`);
     expect(counts.slice(1).map((count) => NUMBERS[count])).toEqual(['two', 'four', 'six']);

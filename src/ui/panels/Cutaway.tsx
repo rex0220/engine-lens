@@ -8,7 +8,7 @@ import { type Body, bodyOf, type Pose, poseOf, polar, VALVE, type Vector } from 
 import type { Shown } from '../model/reel';
 import { FONT, widthOf } from './chart';
 import { Closeup } from './Closeup';
-import { Cross, EdgedFlame, Jolt } from './marks';
+import { Cross, EdgedFlame, Jolt, Spark } from './marks';
 
 /** 描く範囲の幅の下限（mm）。狭いところでは、縦のほうを余らせる */
 const LEAST_WIDTH = 280;
@@ -26,7 +26,7 @@ const NAME = 68;
 /** 吸気管の側に書く文字の、右の端（mm） */
 const PORT_NAME = -70;
 /** 太字の幅の、ふつうの字に対する割合の見積もり */
-const BOLD = 1.08;
+export const BOLD = 1.08;
 
 /** 行程の色 */
 export const GAS: Readonly<Record<Stroke, string>> = {
@@ -143,9 +143,9 @@ function TurnArrow({ omega }: { readonly omega: number }) {
   );
 }
 
-/** 台を揺らす力（UI-09）。クランクの中心から、力の向きへ出す。`share` は、いちばん長いときに対する割合。 */
-function ShakeArrow({ angle, share }: { readonly angle: number; readonly share: number }) {
-  const length = SHAKE.longest * share;
+/** 台を揺らす力（UI-09）。クランクの中心から、力の向きへ出す。`share` は、いちばん長いとき `longest`（mm）に対する割合。 */
+export function ShakeArrow({ angle, share, longest = SHAKE.longest }: { readonly angle: number; readonly share: number; readonly longest?: number }) {
+  const length = longest * share;
   const head = Math.min(SHAKE.head, length);
   return (
     <path
@@ -159,7 +159,7 @@ function ShakeArrow({ angle, share }: { readonly angle: number; readonly share: 
   );
 }
 
-interface CutawayProps {
+export interface CutawayProps {
   readonly engine: Engine;
   readonly shown: Shown;
   /** 描く気筒（0 から数える） */
@@ -174,16 +174,16 @@ interface CutawayProps {
   readonly text: Text;
 }
 
-/** いまのガスの名前。行程か、燃えていれば「燃焼中」、噴いた軽油が火を待っていれば「着火待ち」 */
+/** いまのガスの名前。行程か、燃えていれば「燃焼中」、噴いた軽油が火を待っていれば「着火待ち」。ロータリーでは、燃えている間も行程の名前（10.5） */
 export function gasName(engine: Engine, state: State, text: Text, cylinder = 0): string {
   const { stroke, burning } = inspect(engine, state, cylinder);
   if (phaseOf(state.chambers[cylinder] as ChamberState) === 'waiting') return text.waiting;
-  return burning ? text.burning : text.strokes[stroke];
+  return burning && engine.rotor === null ? text.burning : text.strokes[stroke];
 }
 /** 気筒の番号を添えた文字。1 気筒なら、そのまま */
 export const withCylinder = ({ chambers }: Engine, cylinder: number, detail: string, text: Text): string => (chambers.length > 1 ? text.cylinder.detail(cylinder + 1, detail) : detail);
 
-/** 断面図（UI-03・UI-11・UI-17・UI-18・UI-19）。 */
+/** ピストンのエンジンの断面図（UI-03・UI-11・UI-17・UI-18・UI-19）。 */
 export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, returned, text }: CutawayProps) {
   const t = text.cutaway;
   const { state } = shown;
@@ -257,9 +257,7 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, ret
       {/* まだ 1 区間も進めていなければ、いまの力が基準になる */}
       {strongest === null || shaking === 0 ? null : <ShakeArrow angle={(Math.atan2(horizontal, vertical) * 180) / Math.PI} share={shaking / Math.max(strongest, shaking)} />}
       {/* 火花の印。点火した区間の、点火の角度から後にだけ出す */}
-      {spark ? (
-        <path data-part="spark" transform={`translate(0 ${head + 2})`} d="M0 -11L2.6 -3.6L10.5 -3.4L4.2 1.4L6.5 9L0 4.4L-6.5 9L-4.2 1.4L-10.5 -3.4L-2.6 -3.6z" className="fill-spark stroke-burning" strokeWidth={1.5} />
-      ) : null}
+      {spark ? <Spark x={0} y={head + 2} /> : null}
       {injection && isDiesel(engine) ? <Mist head={head} /> : null}
       {ignition === null ? null : [-25, -11, 11, 25].map((x, i) => <EdgedFlame key={x} x={x} y={head + (i % 3 === 0 ? 5 : 8)} scale={0.85} part="ignition" />)}
       {knock === null ? null : [-23, 23].map((x) => <Jolt key={x} x={x} y={head + 6} scale={1.3} part="knock" />)}

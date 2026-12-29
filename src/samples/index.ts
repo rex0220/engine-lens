@@ -9,9 +9,10 @@ import idle1 from './idle-1.json';
 import kickStart1 from './kick-start-1.json';
 import knock1 from './knock-1.json';
 import lightFlywheel1 from './light-flywheel-1.json';
+import rotary1 from './rotary-1.json';
 
 /**
- * 見本の ID と、定義と、気筒の並び（画面では「実験」と呼ぶ。設計書 5.4・6.4・7.4・8.4・9.4）。定義は、どれも 1 気筒で書く（AD-28）。
+ * 見本の ID と、定義と、気筒の並び（画面では「実験」と呼ぶ。設計書 5.4・6.4・7.4・8.4・9.4・10.4）。ピストンの定義は、どれも 1 気筒で書く（AD-28）。
  * 共有 URL に ID が入るので、公開した後は、ファイルの中身も並びも変えない。直すときは `idle-2` のように足す（SHR-01）。
  */
 export const SAMPLES = Object.freeze({
@@ -29,6 +30,7 @@ export const SAMPLES = Object.freeze({
   'hydrogen-idle-1': { definition: hydrogenIdle1, layout: '1' },
   'backfire-1': { definition: backfire1, layout: '1' },
   'belt-1': { definition: belt1, layout: '1' },
+  'rotary-1': { definition: rotary1, layout: 'rotary' },
 } as const);
 export type SampleId = keyof typeof SAMPLES;
 export const SAMPLE_IDS = Object.freeze(Object.keys(SAMPLES) as SampleId[]);
@@ -38,8 +40,9 @@ const burning = (fuel: string) => (id: SampleId): boolean => SAMPLES[id].definit
 /** 選ぶ欄での分け方（UI-14） */
 export const MODELS = Object.freeze({
   single: SAMPLE_IDS.filter((id) => SAMPLES[id].layout === '1' && burning('gasoline')(id)),
-  multi: SAMPLE_IDS.filter((id) => SAMPLES[id].layout !== '1'),
+  multi: SAMPLE_IDS.filter((id) => SAMPLES[id].layout !== '1' && SAMPLES[id].layout !== 'rotary'),
   diesel: SAMPLE_IDS.filter(burning('diesel')),
   hydrogen: SAMPLE_IDS.filter(burning('hydrogen')),
+  rotary: SAMPLE_IDS.filter((id) => SAMPLES[id].layout === 'rotary'),
 });
 export type Model = keyof typeof MODELS;

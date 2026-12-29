@@ -8,7 +8,7 @@ import { createRecent } from '../../src/ui/model/recent';
 import { widthOf } from '../../src/ui/panels/chart';
 import { Cutaway } from '../../src/ui/panels/Cutaway';
 import { WaveChart } from '../../src/ui/panels/WaveChart';
-import { BELT, SAMPLE_IDS, withState } from '../helpers';
+import { BELT, PISTONS, withState } from '../helpers';
 import { choose, figure, history, meter, part, press, reason, region, select, settle, show, slide } from './page';
 import { setCalm } from './setup';
 
@@ -47,7 +47,7 @@ describe('組み替え（UI-08・UI-14、9.4）', () => {
   it('「ベルトのずれ」と、拡大図は、この実験にだけ出る（SHR-05）', () => {
     show();
     press('組み替え');
-    for (const id of SAMPLE_IDS) {
+    for (const id of PISTONS) {
       choose(id);
       const isBelt = id === BELT;
       expect([id, slipOrNull() !== null, parts('closeup').length, region('断面図').textContent.includes(TEXTS.ja.cutaway.belt.note), region('断面図').textContent.includes(TEXTS.ja.cutaway.note)]).toEqual([id, isBelt, Number(isBelt), isBelt, !isBelt]);

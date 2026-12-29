@@ -5,16 +5,16 @@ import { crankAngle } from '../src/engine/cylinders';
 import * as motion from '../src/engine/motion';
 import { advance as advanceWith } from '../src/engine/section';
 import { gasTorque, kineticEnergy } from '../src/engine/state';
-import { LAYOUT_IDS, type LayoutId, LAYOUTS } from '../src/share/layout';
+import { LAYOUTS, PISTON_LAYOUTS, type PistonLayout } from '../src/share/layout';
 import {
   arranged, CYCLE, cylindersOf, engineOf, ENOUGH, isBalanced, isDeepFrozen, type Json, move, MULTI, neighbor, randomNumbers, rpmOf, run, totalAngle, untilZero, withState,
 } from './helpers';
 
 // 多気筒（docs/architecture.md 6.3・6.9）。画面は tests/ui/cylinders.test.tsx、共有 URL は share-multi.test.ts。
 
-const engines = new Map(LAYOUT_IDS.map((name) => [name, engineOf(arranged(name))]));
-const engine = (name: LayoutId): Engine => engines.get(name)!;
-const delaysOf = (name: LayoutId): readonly number[] => LAYOUTS[name].delays;
+const engines = new Map(PISTON_LAYOUTS.map((name) => [name, engineOf(arranged(name))]));
+const engine = (name: PistonLayout): Engine => engines.get(name)!;
+const delaysOf = (name: PistonLayout): readonly number[] => LAYOUTS[name].delays;
 /** 始めから、`count` 区間の状態。 */
 function statesOf(target: Engine, count: number, from = initialState(target)): State[] {
   const states = [from];
@@ -164,7 +164,7 @@ describe('それぞれの気筒と、1 本のクランク（TST-06、PHY-09）',
     }
   });
 
-  it.each(LAYOUT_IDS)('並び %s: 往復する部品のトルクは、全気筒の和（質量 × x′ × x″ × 速さの 2 乗）', (name) => {
+  it.each(PISTON_LAYOUTS)('並び %s: 往復する部品のトルクは、全気筒の和（質量 × x′ × x″ × 速さの 2 乗）', (name) => {
     const [delays, k] = [delaysOf(name), LAYOUTS[name].scale];
     for (let angle = 0; angle < 720; angle += 37.5) {
       const { torque } = inspect(engine(name), withState(initialState(engine(name)), { angle, omega: 80 }));
@@ -191,7 +191,7 @@ describe('それぞれの気筒と、1 本のクランク（TST-06、PHY-09）',
     expect(cycle.slice(1).map(({ angle }, i) => Math.round((angle - cycle[i]!.angle) * 1e6) / 1e6)).toEqual(gaps);
   });
 
-  it.each(LAYOUT_IDS)('並び %s: ガスのトルクは、気筒ごとのトルクの和。圧力と温度は、気筒ごとに違う', (name) => {
+  it.each(PISTON_LAYOUTS)('並び %s: ガスのトルクは、気筒ごとのトルクの和。圧力と温度は、気筒ごとに違う', (name) => {
     for (const state of statesOf(engine(name), 96).slice(60)) {
       const readings = state.chambers.map((_, i) => inspect(engine(name), state, i));
       const sum = readings.reduce((total, { torque }) => total + torque.cylinderGas, 0);
@@ -268,7 +268,7 @@ describe('初めの状態（DEF-11、AD-27）', () => {
 });
 
 describe('1 区間（ENG-04・ENG-05、STP-09）', () => {
-  it.each(LAYOUT_IDS)('並び %s: どの気筒の上死点・下死点も 15° の目盛りに乗り、1 サイクルのできごとは、気筒ごとに 1 回ずつ', (name) => {
+  it.each(PISTON_LAYOUTS)('並び %s: どの気筒の上死点・下死点も 15° の目盛りに乗り、1 サイクルのできごとは、気筒ごとに 1 回ずつ', (name) => {
     const target = engine(name);
     const delays = delaysOf(name);
     const { events, state } = run(target, initialState(target), ({ cycle }) => cycle === 4);
@@ -311,7 +311,7 @@ describe('1 区間（ENG-04・ENG-05、STP-09）', () => {
     }
   });
 
-  it.each(LAYOUT_IDS)('並び %s: 軽いはずみ車と早い点火では、何度か逆転してから止まる。刻みを 4 分の 1 にしても、同じところで逆転して止まる', (name) => {
+  it.each(PISTON_LAYOUTS)('並び %s: 軽いはずみ車と早い点火では、何度か逆転してから止まる。刻みを 4 分の 1 にしても、同じところで逆転して止まる', (name) => {
     const target = engineOf(arranged(name, (json) => (Object.assign(json.crankshaft, { inertia: 0.001, friction: 0.3 }), json.start.advance = 40)));
     const { events, halt, state } = run(target, initialState(target), () => false);
     expect(halt).toBe('stopped');
@@ -328,7 +328,7 @@ describe('1 区間（ENG-04・ENG-05、STP-09）', () => {
     fine.events.forEach(({ angle }, i) => expect(Math.abs(angle - events[i]!.angle)).toBeLessThan(1e-4));
   });
 
-  it.each(LAYOUT_IDS)('並び %s: どの気筒の燃焼も、点火から、決めた時間がちょうどたったところで終わる', (name) => {
+  it.each(PISTON_LAYOUTS)('並び %s: どの気筒の燃焼も、点火から、決めた時間がちょうどたったところで終わる', (name) => {
     const burns = new Map<number, { readonly from: number; readonly duration: number }>();
     let ended = 0;
     for (const from of statesOf(engine(name), 144)) {
@@ -346,7 +346,7 @@ describe('1 区間（ENG-04・ENG-05、STP-09）', () => {
     expect(ended).toBeGreaterThanOrEqual(2 * delaysOf(name).length);
   });
 
-  it.each(LAYOUT_IDS)('並び %s: どの区間でも、すべての気筒の質量とエネルギーが、細かい刻みの答えと合う（AD-17、PHY-02）', (name) => {
+  it.each(PISTON_LAYOUTS)('並び %s: どの区間でも、すべての気筒の質量とエネルギーが、細かい刻みの答えと合う（AD-17、PHY-02）', (name) => {
     const target = engine(name);
     let largest = 0;
     for (const from of statesOf(target, 48)) {
@@ -359,7 +359,7 @@ describe('1 区間（ENG-04・ENG-05、STP-09）', () => {
     expect(largest).toBeLessThan(1e-8); // 実際は 2e-9 以下。誤差を 1 番の気筒だけで見ると、4e-7 から 6e-6 になる
   });
 
-  it.each(LAYOUT_IDS)('並び %s: 刻みを 8 分の 1 にしても、回転数の差は 10 万分の 1 より小さい（ENG-05）', (name) => {
+  it.each(PISTON_LAYOUTS)('並び %s: 刻みを 8 分の 1 にしても、回転数の差は 10 万分の 1 より小さい（ENG-05）', (name) => {
     const target = engine(name);
     const after = (scale: number) => {
       let state = initialState(target);
@@ -371,7 +371,7 @@ describe('1 区間（ENG-04・ENG-05、STP-09）', () => {
 });
 
 describe('エネルギーの収支（PHY-07）', () => {
-  it.each(LAYOUT_IDS)('並び %s: 機械の側と、気筒ごとの作動室の側が合う。仕事の合計は、気筒ごとの和', (name) => {
+  it.each(PISTON_LAYOUTS)('並び %s: 機械の側と、気筒ごとの作動室の側が合う。仕事の合計は、気筒ごとの和', (name) => {
     const target = engine(name);
     let state = initialState(target);
     while (state.cycle < 4) {
@@ -387,7 +387,7 @@ describe('エネルギーの収支（PHY-07）', () => {
 });
 
 describe('途中の値（UI-05・UI-15、AD-20）', () => {
-  it.each(LAYOUT_IDS)('並び %s: 結果は advance() と同じ。最高圧力は全気筒の最大で、いちばん速い・遅いときも、間引く前の点から取る', (name) => {
+  it.each(PISTON_LAYOUTS)('並び %s: 結果は advance() と同じ。最高圧力は全気筒の最大で、いちばん速い・遅いときも、間引く前の点から取る', (name) => {
     const target = engine(name);
     let hidden = 0;
     for (const from of statesOf(target, 60).slice(12, 60)) {
@@ -465,7 +465,7 @@ describe('台を揺らす力と偶力（PHY-10）', () => {
     expect([seen[2]! > 0.01 * scale, seen[3]! > 0.01 * scale]).toEqual([name === '2-180', name === '2-180' && weight > 0]);
   });
 
-  it.each(LAYOUT_IDS)('並び %s: 一次と二次の大きさが、式の展開の値と合う', (name) => {
+  it.each(PISTON_LAYOUTS)('並び %s: 一次と二次の大きさが、式の展開の値と合う', (name) => {
     const [delays, k] = [delaysOf(name), LAYOUTS[name].scale];
     const { plain, balanced } = shakeOrders(engine(name), 3000);
     const [radius, mass, spacing] = [0.0325 * k, 0.25 / delays.length, 0.08 * k];
@@ -492,7 +492,7 @@ describe('台を揺らす力と偶力（PHY-10）', () => {
   });
 
   it('標準の値での大きさ（設計書 付録 D.3）', () => {
-    const sizes = LAYOUT_IDS.map((name) => {
+    const sizes = PISTON_LAYOUTS.map((name) => {
       const { plain, balanced } = shakeOrders(engine(name), 3000);
       return [name, ...[plain, balanced].flatMap(({ first, second }) => [Math.round(first.vertical), Math.round(second.vertical), first.couple.vertical.toFixed(1)])];
     });
@@ -507,7 +507,7 @@ describe('台を揺らす力と偶力（PHY-10）', () => {
 });
 
 describe('履歴と、気筒の選択（STP-02〜STP-05・STP-11）', () => {
-  it.each(LAYOUT_IDS)('並び %s: nextStroke(i) は step() の繰り返しと同じで、気筒 i の上死点か下死点で終わる', (name) => {
+  it.each(PISTON_LAYOUTS)('並び %s: nextStroke(i) は step() の繰り返しと同じで、気筒 i の上死点か下死点で終わる', (name) => {
     for (const [cylinder, delay] of delaysOf(name).entries()) {
       const [session, plain] = [createSession(engine(name)), createSession(engine(name))];
       for (let stroke = 1; stroke <= 5; stroke += 1) {

@@ -33,7 +33,8 @@
   --color-block: #5b607a; /* シリンダー */
   --color-port: #3c3f52; /* 弁の閉じた通り道 */
   --color-valve: #d0d4e8;
-  --color-piston: #c3c8dc;
+  --color-piston: #c3c8dc; /* ピストンとローター */
+  --color-hidden: #1f6f86; /* ローターに隠れた吸気口の縁 */
   --color-rod: #ffb3e0;
   --color-crank: #7d84a5;
   --color-flywheel: #30323f;

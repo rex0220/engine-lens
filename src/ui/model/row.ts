@@ -1,22 +1,32 @@
 import { type Chamber, crankAngle, cylinderAngle, type Engine, inspect, isIgnitionOn, sparkAngle, type State, type Stroke, strokeAt } from '../../engine';
 import { type Body, type Pose, poseOf } from './cutaway';
 
-// 並びの図の、値と場所（docs/architecture.md 6.5、UI-12）。上に、横から見た全気筒、下に、クランクの角度で 1 サイクルの一覧を置く。
+// 並びの図の、値と場所（docs/architecture.md 6.5・10.5、UI-12・UI-20）。上に、横から見た全気筒、下に、クランクの角度で 1 サイクルの一覧を置く。
+// ロータリーでは、一覧だけにする。3 つの部屋は、断面図に出ているため（P38）。
 // ピストンとピンの高さは、断面図と同じ計算の値。気筒の間隔は、模式。
 
-/** 1 つの気筒の、いまのようす。 */
+/** 1 つの気筒か部屋の、いまのようす。 */
 export interface Member {
   readonly stroke: Stroke;
   readonly burning: boolean;
-  readonly pose: Pose;
+  /** その気筒の角度（度） */
+  readonly angle: number;
+  /** ロータリーには無い */
+  readonly pose: Pose | null;
   /** 点火するクランクの角度（度）。点火を切ってあれば null */
   readonly spark: number | null;
 }
 export function membersOf(engine: Engine, state: State): readonly Member[] {
-  const { period } = engine;
+  const { period, rotor } = engine;
   return engine.chambers.map(({ delay }, i) => {
     const { stroke, burning } = inspect(engine, state, i);
-    return { stroke, burning, pose: poseOf(engine, state, i), spark: isIgnitionOn(state.controls) ? crankAngle(sparkAngle(state.controls, period), delay, period) : null };
+    return {
+      stroke,
+      burning,
+      angle: cylinderAngle(state.angle, delay, period),
+      pose: rotor === null ? poseOf(engine, state, i) : null,
+      spark: isIgnitionOn(state.controls) ? crankAngle(sparkAngle(state.controls, period), delay, period) : null,
+    };
   });
 }
 
@@ -42,6 +52,8 @@ const BELOW = 46;
 const PITCH = { least: 84, most: 120 } as const;
 /** 一覧の 1 行の高さ（ピクセル） */
 const ROW = { least: 12, most: 26 } as const;
+/** 一覧だけのときの、1 行の高さの上限（ピクセル） */
+const TALLEST = 56;
 /** これより低ければ、行程の名前と軸の名前を省く（ピクセル） */
 const LOW = 220;
 
@@ -99,4 +111,12 @@ export function rowPlan({ chambers }: Engine, { highest }: Body, { width, height
     centers: chambers.map((_, i) => width / 2 + (i - (count - 1) / 2) * pitch),
     chart: isSmall ? null : { left: 22, right: width - 10, top: height - chartHeight, rowHeight, hasTitle: !isLow },
   };
+}
+
+/** 一覧だけの図（ロータリー、10.5）の場所。余った高さは、上下に分ける。 */
+export function strokesPlan(rows: number, { width, height }: { readonly width: number; readonly height: number }, isSmall: boolean): Chart {
+  const hasTitle = !isSmall && height >= LOW / 2;
+  const footer = hasTitle ? 2 * FONT + 8 : FONT + 7;
+  const rowHeight = Math.min(Math.max((height - footer - 4) / rows, ROW.least), TALLEST);
+  return { left: 22, right: width - 10, top: Math.max((height - footer - rows * rowHeight) / 2, 4), rowHeight, hasTitle };
 }

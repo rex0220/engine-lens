@@ -6,7 +6,7 @@ import { AMBIENT, burnDuration, DIESEL_OIL, GASOLINE, GASOLINE_WITH_OCTANE, gasR
 import { advance } from '../src/engine/section';
 import { gasTorque, kineticEnergy } from '../src/engine/state';
 import type { SampleId } from '../src/samples';
-import { BELT, changed, CYCLE, engineOf, HYDROGEN, integrate, type Moment, move, PLAIN, rateOf, run, sample, SAMPLE_IDS, totalAngle, withState, ZERO } from './helpers';
+import { BELT, changed, CYCLE, engineOf, HYDROGEN, integrate, type Moment, move, PLAIN, rateOf, ROTARY, run, sample, SAMPLE_IDS, totalAngle, withState, ZERO } from './helpers';
 
 const RAD = Math.PI / 180;
 const { heatAtVolume: cv, constant: R, gamma, wallTransfer, wallTemperature } = WORKING_GAS;
@@ -237,7 +237,7 @@ describe('燃焼（PHY-03）', () => {
       expect([burning(1 + 1e-12), burning(1), burning(1 - 5e-10), burning(1 - 2e-9)]).toEqual([true, true, isReal, false]);
     }
     expect({ ...GASOLINE_WITH_OCTANE, thinnest: GASOLINE.thinnest }).toEqual(GASOLINE); // ほかの値は同じ
-    const fuelOf = (id: SampleId) => (PLAIN.includes(id) || id === BELT ? GASOLINE : id === 'knock-1' ? GASOLINE_WITH_OCTANE : HYDROGEN.includes(id) ? HYDROGEN_PORT : DIESEL_OIL);
+    const fuelOf = (id: SampleId) => (PLAIN.includes(id) || id === BELT || id === ROTARY ? GASOLINE : id === 'knock-1' ? GASOLINE_WITH_OCTANE : HYDROGEN.includes(id) ? HYDROGEN_PORT : DIESEL_OIL);
     for (const id of SAMPLE_IDS) expect([id, engineOf(sample(id)).fuel]).toEqual([id, fuelOf(id)]);
   });
 

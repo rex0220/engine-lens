@@ -3,7 +3,7 @@ import { type Controls, cylinderAngle, initialState, mapCylinders, type State, w
 import { MODELS, type SampleId } from '../src/samples';
 import { decodeShare, encodeShare, MAX_LENGTH } from '../src/share';
 import { canDivide, sampleEngine, SETTING_KEYS, type Settings, settingsOf } from '../src/share/experiment';
-import { LAYOUT_IDS, type LayoutId } from '../src/share/layout';
+import { LAYOUT_IDS, type LayoutId, PISTON_LAYOUTS, ROTARY } from '../src/share/layout';
 import { figuresFor, FIRST_LOOK, type Look, TABS, WAVES } from '../src/share/look';
 import { TEXTS, tellStory } from '../src/text';
 import { createComparer } from '../src/ui/model/compare';
@@ -11,7 +11,7 @@ import { textOf } from '../src/ui/model/opened';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
-import { CYCLE, MULTI, picker, PLAIN, randomNumbers, SAMPLE_IDS, withState } from './helpers';
+import { CYCLE, MULTI, picker, PLAIN, randomNumbers, SHARED_IDS, withState } from './helpers';
 import { bits, built, checkRecord, opened, problem, rangesFor, read, start, swapped, valueOf, written } from './shared';
 
 // 2 気筒以上の共有 URL（SHR-01〜06、docs/architecture.md 6.7・6.9）。1 気筒と同じ決まりは share.test.ts で確かめる。
@@ -53,7 +53,7 @@ describe('2 気筒以上の、共有 URL の往復（SHR-01・04・06）', () =>
     const seen = new Set<string>();
     for (let i = 0; i < 8; i += 1) {
       const sample = MODELS.multi[Math.floor(random() * MODELS.multi.length)]!;
-      const layout = LAYOUT_IDS[Math.floor(random() * LAYOUT_IDS.length)]!;
+      const layout = PISTON_LAYOUTS[Math.floor(random() * PISTON_LAYOUTS.length)]!;
       const ranges = rangesFor(sample).filter(([key]) => key !== 'shaft'); // 2 気筒以上では使えない
       const changes = Object.fromEntries(ranges.filter(() => random() < 0.5).map(([key, { min, max }]) => [key, pick(min, max)]));
       const { settings, engine } = built(sample, { ...changes, layout, throttle: random(), advance: pick(-20, 60) });
@@ -207,8 +207,9 @@ describe('2 気筒以上の、他人の作った URL の検査（SHR-02）', () 
   ])('%s', (_, text, expected) => expect(problem(text)).toBe(expected));
 
   it('並びを組み替えられない実験の `layout` は断る（UI-14）', () => {
-    for (const id of SAMPLE_IDS) for (const layout of LAYOUT_IDS) {
-      const isOk = canDivide(id) && layout !== settingsOf(id).layout;
+    for (const id of SHARED_IDS) for (const layout of LAYOUT_IDS) {
+      // ロータリーは、まだ URL にしない（設計書 10.10 の 4 で開けるようにする）
+      const isOk = canDivide(id) && layout !== settingsOf(id).layout && layout !== ROTARY;
       expect([id, layout, problem(`${start(id)}&set=layout:${layout}`)]).toEqual([id, layout, isOk ? 'ok' : 'unreadable']);
     }
   });

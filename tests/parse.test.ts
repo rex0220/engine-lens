@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { advance, initialState, parseEngine } from '../src/engine';
 import { foldAngle } from '../src/engine/units';
-import { LAYOUT_IDS, LAYOUTS } from '../src/share/layout';
+import { LAYOUTS, PISTON_LAYOUTS } from '../src/share/layout';
 import { arranged, belted, changed, coldDiesel, CYCLE, diesel, engineOf, hydrogen, isDeepFrozen, type Json, knocking, MULTI, problems, randomNumbers, repeated, sample, SAMPLE_IDS } from './helpers';
 
 const broken = (change: (json: Json) => void): string[] => problems(changed('idle-1', change));
@@ -184,7 +184,7 @@ describe('気筒の一覧と「未対応」（DEF-04・DEF-08）', () => {
     expect(broken(second({ delay: 720 }))).toEqual(['error cylinders[1].delay']);
   });
 
-  it.each(LAYOUT_IDS)('並び %s は動かせる（DEF-09）。気筒の名前は、違ってよい', (name) => {
+  it.each(PISTON_LAYOUTS)('並び %s は動かせる（DEF-09）。気筒の名前は、違ってよい', (name) => {
     expect(problems(arranged(name))).toEqual([]);
     const { delays } = LAYOUTS[name];
     const engine = engineOf(arranged(name));
@@ -221,7 +221,7 @@ describe('気筒の一覧と「未対応」（DEF-04・DEF-08）', () => {
 
   it('値がどれも範囲の中でも、初めの状態を計算できない多気筒は「未対応」で、例外は出ない（2aC-01）', () => {
     // 小さい気筒に、範囲いっぱいの弁を付け、長く重ねて開ける
-    const extreme = (name: (typeof LAYOUT_IDS)[number], close: number) => {
+    const extreme = (name: (typeof PISTON_LAYOUTS)[number], close: number) => {
       const json = arranged(name);
       for (const cylinder of json.cylinders) Object.assign(cylinder, { bore: 70, stroke: 20, rod: 80, compressionRatio: 25 });
       Object.assign(json.intake, { open: -60, area: 1000, throttleArea: 1000 });

@@ -1,4 +1,4 @@
-// 図に置く、火と衝突の印（docs/architecture.md 7.5・8.5・9.5）。どれも、真ん中を原点に描く。
+// 図に置く、火と衝突の印（docs/architecture.md 5.7・7.5・8.5・9.5）。どれも、真ん中を原点に描く。
 
 interface MarkProps {
   readonly x: number;
@@ -9,6 +9,10 @@ interface MarkProps {
 }
 const placeOf = ({ x, y, scale = 1 }: MarkProps): string => `translate(${x} ${y})${scale === 1 ? '' : ` scale(${scale})`}`;
 
+/** 火花 */
+export const Spark = (props: MarkProps) => (
+  <path data-part={props.part ?? 'spark'} transform={placeOf(props)} d="M0 -11L2.6 -3.6L10.5 -3.4L4.2 1.4L6.5 9L0 4.4L-6.5 9L-4.2 1.4L-10.5 -3.4L-2.6 -3.6z" className="fill-spark stroke-burning" strokeWidth={1.5} />
+);
 /** 炎。燃えていることと、自然着火 */
 export const Flame = (props: MarkProps) => (
   <path data-part={props.part ?? 'flame'} transform={placeOf(props)} d="M0.5 -7C3.5 -4 5 -1.5 5 1.5A5 5 0 0 1 -5 1.5C-5 -0.5 -4 -2 -3 -3C-2.6 -2 -2 -1.4 -1.2 -1.2C-1.6 -3.4 -1 -5.4 0.5 -7z" className="fill-burning" />

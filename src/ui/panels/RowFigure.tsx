@@ -3,10 +3,10 @@ import type { LayoutId } from '../../share/layout';
 import type { Text } from '../../text';
 import { degrees } from '../../text/format';
 import type { Size } from '../hooks/use-size';
-import { bodyOf } from '../model/cutaway';
+import { bodyOf, type Pose } from '../model/cutaway';
 import type { Shown } from '../model/reel';
-import { type Bar, barsOf, type Chart, type Member, membersOf, type RowPlan, rowPlan } from '../model/row';
-import { FONT, scale as scaleOf, widthOf } from './chart';
+import { type Bar, barsOf, type Chart, type Member, membersOf, type RowPlan, rowPlan, strokesPlan } from '../model/row';
+import { FONT, scale as scaleOf, ticksIn, widthOf } from './chart';
 import { GAS } from './Cutaway';
 import { Flame } from './marks';
 
@@ -17,7 +17,9 @@ const MARK = 6;
 
 interface CylinderProps {
   readonly member: Member;
-  readonly number: number;
+  readonly pose: Pose;
+  /** 番号 */
+  readonly title: string;
   readonly halfBore: number;
   readonly head: number;
   readonly skirt: number;
@@ -27,14 +29,14 @@ interface CylinderProps {
 }
 
 /** 横から見た気筒 1 つ。 */
-function Cylinder({ member: { stroke, burning, pose: { pin: [, pin], wrist, crown } }, number, halfBore, head, skirt, center, plan: { scale, pitch, top, lines, axis }, text }: CylinderProps) {
+function Cylinder({ member: { stroke, burning }, pose: { pin: [, pin], wrist, crown }, title, halfBore, head, skirt, center, plan: { scale, pitch, top, lines, axis }, text }: CylinderProps) {
   const color = burning ? 'var(--color-burning)' : GAS[stroke];
   const name = widthOf(text.strokes[stroke]) < pitch - 4 ? text.strokes[stroke] : text.row.shortStrokes[stroke];
   const wall = Math.max(PART.wall * scale, 1.5);
   return (
     <>
       <text x={center} y={top + FONT + 1} textAnchor="middle" fontWeight={700} className="fill-ink">
-        {number}
+        {title}
       </text>
       {/* 燃えていることは、行程の名前と別に、印でも示す（2aB-06） */}
       {burning ? <Flame x={center + 10} y={top + FONT - 3} /> : null}
@@ -55,12 +57,12 @@ function Cylinder({ member: { stroke, burning, pose: { pin: [, pin], wrist, crow
 }
 
 /** 一覧の 1 行: 行程の帯と、点火の印。 */
-function PhaseRow({ bars, spark, number, isChosen, y, chart: { left, right, rowHeight }, x, text }: { readonly bars: readonly Bar[]; readonly spark: number | null; readonly number: number; readonly isChosen: boolean; readonly y: number; readonly chart: Chart; readonly x: (angle: number) => number; readonly text: Text }) {
+function PhaseRow({ bars, spark, title, isChosen, y, chart: { left, right, rowHeight }, x, text }: { readonly bars: readonly Bar[]; readonly spark: number | null; readonly title: string; readonly isChosen: boolean; readonly y: number; readonly chart: Chart; readonly x: (angle: number) => number; readonly text: Text }) {
   const middle = y + rowHeight / 2;
   return (
     <>
       <text x={left - 8} y={middle + FONT * 0.35} textAnchor="end" fontWeight={isChosen ? 700 : 400} className="fill-ink">
-        {number}
+        {title}
       </text>
       {bars.map(({ stroke, from, to }) => {
         const [start, width] = [x(from), x(to) - x(from) - 1];
@@ -87,6 +89,51 @@ function PhaseRow({ bars, spark, number, isChosen, y, chart: { left, right, rowH
   );
 }
 
+interface PhasesProps extends Pick<RowFigureProps, 'engine' | 'cylinder' | 'onChoose' | 'text'> {
+  readonly members: readonly Member[];
+  /** クランクの角度 */
+  readonly angle: number;
+  readonly chart: Chart;
+  /** 図の幅（ピクセル）。行のどこを押しても選べるようにする */
+  readonly width: number;
+}
+/** 1 サイクルの一覧: 気筒ごとの行と、いまの角度の縦線と、目盛り。 */
+function Phases({ engine: { chambers, period }, members, angle: now, cylinder: chosen, onChoose, chart, width, text }: PhasesProps) {
+  const { row: t, cylinder: { short } } = text;
+  const x = scaleOf(0, period, chart.left, chart.right);
+  const floor = chart.top + members.length * chart.rowHeight;
+  const ticks = ticksIn(period, (chart.right - chart.left) / 4);
+  return (
+    <>
+      {members.map(({ spark }, i) => (
+        <g key={i} data-row={i + 1} onClick={() => onChoose(i)} className="cursor-pointer">
+          <rect x={0} y={chart.top + i * chart.rowHeight} width={width} height={chart.rowHeight} className="fill-transparent" />
+          <PhaseRow bars={barsOf(chambers[i] ?? chambers[0], period)} spark={spark} title={short(i + 1)} isChosen={i === chosen} y={chart.top + i * chart.rowHeight} chart={chart} x={x} text={text} />
+        </g>
+      ))}
+      <path data-part="now" d={`M${x(now)} ${chart.top - 3}V${floor + 3}`} className="stroke-here" strokeWidth={2} pointerEvents="none" />
+      {ticks.map((angle) => (
+        <text key={angle} x={angle === period ? chart.right + 6 : x(angle)} y={floor + FONT + 2} textAnchor={angle === period ? 'end' : 'middle'}>
+          {degrees(angle)}
+        </text>
+      ))}
+      {chart.hasTitle ? (
+        <text x={(chart.left + chart.right) / 2} y={floor + 2 * FONT + 4} textAnchor="middle">
+          {t.axis}
+        </text>
+      ) : null}
+    </>
+  );
+}
+/** 図の中身の、読み上げの一覧 */
+const Items = ({ members, text }: { readonly members: readonly Member[]; readonly text: Text }) => (
+  <ul className="sr-only">
+    {members.map(({ stroke, burning, angle, spark }, i) => (
+      <li key={i}>{text.row.item(i + 1, text.strokes[stroke], burning, degrees(angle), spark === null ? null : degrees(spark))}</li>
+    ))}
+  </ul>
+);
+
 interface RowFigureProps {
   readonly engine: Engine;
   readonly layout: LayoutId;
@@ -105,14 +152,11 @@ interface RowFigureProps {
  * キーボードでは、同じことを、上の「気筒」のボタンで行う。
  */
 export function RowFigure({ engine, layout, shown: { state }, cylinder: chosen, onChoose, size, isSmall, text }: RowFigureProps) {
-  const { figures: { names, named }, row: t, settings: { layouts } } = text;
-  const { period } = engine;
+  const { figures: { names, named }, settings: { layouts }, cylinder: { short } } = text;
   const body = bodyOf(engine);
   const plan = rowPlan(engine, body, size, isSmall);
   const { centers, pitch, top, axis, bottom, chart, scale } = plan;
   const members = membersOf(engine, state);
-  const x = scaleOf(0, period, chart?.left ?? 0, chart?.right ?? 0);
-  const floor = chart === null ? 0 : chart.top + members.length * chart.rowHeight;
   return (
     <>
       <svg viewBox={`0 0 ${size.width} ${size.height}`} role="img" aria-label={named(names.row, layouts[layout])} fontSize={FONT} className="block size-full fill-muted">
@@ -120,36 +164,26 @@ export function RowFigure({ engine, layout, shown: { state }, cylinder: chosen, 
         {members.map((member, i) => (
           <g key={i} data-cylinder={i + 1} onClick={() => onChoose(i)} className="cursor-pointer">
             <rect x={(centers[i] ?? 0) - pitch / 2 + 1} y={top} width={pitch - 2} height={bottom - top} rx={4} className={i === chosen ? 'fill-here/12 stroke-here' : 'fill-transparent'} strokeWidth={1.5} />
-            <Cylinder member={member} number={i + 1} {...body} center={centers[i] ?? 0} plan={plan} text={text} />
+            {member.pose === null ? null : <Cylinder member={member} pose={member.pose} title={short(i + 1)} {...body} center={centers[i] ?? 0} plan={plan} text={text} />}
           </g>
         ))}
-        {chart === null ? null : (
-          <>
-            {members.map(({ spark }, i) => (
-              <g key={i} data-row={i + 1} onClick={() => onChoose(i)} className="cursor-pointer">
-                <rect x={0} y={chart.top + i * chart.rowHeight} width={size.width} height={chart.rowHeight} className="fill-transparent" />
-                <PhaseRow bars={barsOf(engine.chambers[i] ?? engine.chambers[0], period)} spark={spark} number={i + 1} isChosen={i === chosen} y={chart.top + i * chart.rowHeight} chart={chart} x={x} text={text} />
-              </g>
-            ))}
-            <path data-part="now" d={`M${x(state.angle)} ${chart.top - 3}V${floor + 3}`} className="stroke-here" strokeWidth={2} pointerEvents="none" />
-            {[0, 1, 2, 3, 4].map((i) => (i * period) / 4).map((angle) => (
-              <text key={angle} x={angle === period ? chart.right + 6 : x(angle)} y={floor + FONT + 2} textAnchor={angle === period ? 'end' : 'middle'}>
-                {degrees(angle)}
-              </text>
-            ))}
-            {chart.hasTitle ? (
-              <text x={(chart.left + chart.right) / 2} y={floor + 2 * FONT + 4} textAnchor="middle">
-                {t.axis}
-              </text>
-            ) : null}
-          </>
-        )}
+        {chart === null ? null : <Phases engine={engine} members={members} angle={state.angle} cylinder={chosen} onChoose={onChoose} chart={chart} width={size.width} text={text} />}
       </svg>
-      <ul className="sr-only">
-        {members.map(({ stroke, burning, pose, spark }, i) => (
-          <li key={i}>{t.item(i + 1, text.strokes[stroke], burning, degrees(pose.angle), spark === null ? null : degrees(spark))}</li>
-        ))}
-      </ul>
+      <Items members={members} text={text} />
+    </>
+  );
+}
+
+/** ロータリーの、行程の一覧だけの図（UI-20、10.5）。3 つの部屋のようすは、断面図に出ている。 */
+export function StrokesFigure({ engine, layout, shown: { state }, cylinder, onChoose, size, isSmall, text }: RowFigureProps) {
+  const { figures: { names, named }, settings: { layouts } } = text;
+  const members = membersOf(engine, state);
+  return (
+    <>
+      <svg viewBox={`0 0 ${size.width} ${size.height}`} role="img" aria-label={named(names.row, layouts[layout])} fontSize={FONT} className="block size-full fill-muted">
+        <Phases engine={engine} members={members} angle={state.angle} cylinder={cylinder} onChoose={onChoose} chart={strokesPlan(members.length, size, isSmall)} width={size.width} text={text} />
+      </svg>
+      <Items members={members} text={text} />
     </>
   );
 }

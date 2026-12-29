@@ -115,9 +115,10 @@ export const ja = {
     'hydrogen-idle-1': '水素のアイドル',
     'backfire-1': 'バックファイア',
     'belt-1': 'ベルトのずれ',
+    'rotary-1': 'ロータリーのアイドル',
   } satisfies Record<SampleId, string>,
   /** 実験を選ぶ欄の分け方 */
-  models: { single: '単気筒', multi: '多気筒', diesel: 'ディーゼル', hydrogen: '水素' } satisfies Record<Model, string>,
+  models: { single: '単気筒', multi: '多気筒', diesel: 'ディーゼル', hydrogen: '水素', rotary: 'ロータリー' } satisfies Record<Model, string>,
   share: {
     copy: 'URL をコピー',
     copyNote: 'いまの状態を、図の見え方ごと開ける URL をコピーします。',
@@ -141,8 +142,8 @@ export const ja = {
   burning: '燃焼中',
   /** 噴いた軽油に、まだ火が付いていない */
   waiting: '着火待ち',
-  /** 選んで見る気筒。`n` は 1 から数えた番号 */
-  cylinder: { title: '気筒', name: (n: number) => `${n} 番`, detail: (n: number, detail: string) => `${n} 番、${detail}` },
+  /** 選んで見る気筒。`n` は 1 から数えた番号。`short` は、ボタンと図に書く短い名前 */
+  cylinder: { title: '気筒', name: (n: number) => `${n} 番`, short: (n: number) => String(n), detail: (n: number, detail: string) => `${n} 番、${detail}` },
   controls: {
     title: '操作',
     run: '▶ Run',
@@ -464,6 +465,17 @@ export const ja = {
       hit: (valves: readonly ValveName[]) => `${valveNames(valves)}がピストンに衝突`,
     },
   },
+  /** ロータリーの断面図（10.5）。揺れの力と、逆転・停止の言葉は、`cutaway` と同じ */
+  rotary: {
+    /** 読み上げの名前。`rooms` は、A 室から順 */
+    describe: (rooms: readonly string[]) => `断面図: ${rooms.join('')}`,
+    room: (name: string, stroke: string, isBurning: boolean) => `${name}は${stroke}${isBurning ? '、燃焼中' : ''}。`,
+    /** 行程の名前が入らない図で使う */
+    shortStrokes: STROKES,
+    intake: '吸気口',
+    exhaust: '排気口',
+    note: 'ハウジングとローターの形と動き、排気口の場所と幅は、計算のとおり。吸気口は横の壁にあり、点線の縁は、ローターの後ろに隠れています。吸気口の開き方は仮の式なので、見えている広さとは合いません。壁の厚み、歯の数、プラグの形は模式です。はずみ車とおもりは描いていません。',
+  },
   /** 弁とピストン（9.5）。どの欄でも、同じ言葉で書く */
   valves: {
     title: '弁とピストン',
@@ -503,7 +515,10 @@ export const ja = {
     timing: '噴射の時期',
     /** 2 気筒以上の、往復する部品の質量 */
     total: (name: string) => `${name}（合計）`,
-    layouts: { '1': '1 気筒', '2-360': '直列 2 気筒（360°）', '2-180': '直列 2 気筒（180°）', '4': '直列 4 気筒', '6': '直列 6 気筒' } satisfies Record<LayoutId, string>,
+    /** ロータリーの、同じ場所の値と、ピストンとロータリーを並べるときの名前（10.4） */
+    rotorMass: 'ローターの質量',
+    eitherMass: '往復する部品かローターの質量',
+    layouts: { '1': '1 気筒', '2-360': '直列 2 気筒（360°）', '2-180': '直列 2 気筒（180°）', '4': '直列 4 気筒', '6': '直列 6 気筒', rotary: 'ロータリー' } satisfies Record<LayoutId, string>,
     from: { running: '回転中から', kick: 'キックから' } satisfies Record<Settings['from'], string>,
     supplies: { port: '吸気管への噴射', direct: '直噴' } satisfies Record<NonNullable<Settings['supply']>, string>,
     /** ベルトのずれ。`teeth` は、正なら弁が遅れる */
@@ -512,6 +527,8 @@ export const ja = {
     fromChoices: { running: '回転中から（吸気の上死点）', kick: 'キックから（圧縮の初め）' } satisfies Record<Settings['from'], string>,
     /** 上の `running` の代わり。ベルトのずれの実験は、始める所が違う（9.3） */
     fromExhaust: '回転中から（排気の初め）',
+    /** 同じく、ロータリー。0° は、上死点ではなく、吸気の始まり（10.6） */
+    fromIntake: '回転中から（吸気の始まり）',
     spark: { on: 'オン', off: 'オフ' },
     /** 操作の値の、初めと終わり */
     start: (name: string) => `${name}の初めの値`,

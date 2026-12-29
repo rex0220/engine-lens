@@ -1,0 +1,41 @@
+{
+  "format": "engine-lens-engine",
+  "version": 1,
+  "name": "アイドル（ロータリー、1 室 125 cc）",
+  "crankshaft": {
+    "inertia": 0.05,
+    "friction": 1.2,
+    "frictionPerSpeed": 0.006
+  },
+  "balancer": {
+    "counterweight": 1,
+    "shaft": 0
+  },
+  "rotor": {
+    "eccentricity": 8.6,
+    "radius": 60.2,
+    "width": 46.5,
+    "compressionRatio": 10,
+    "mass": 0.84
+  },
+  "intake": {
+    "open": 32,
+    "close": 310,
+    "area": 252,
+    "throttleArea": 25
+  },
+  "exhaust": {
+    "open": 735,
+    "close": 1118,
+    "area": 252
+  },
+  "fuel": "gasoline",
+  "start": {
+    "from": "running",
+    "rpm": 1000,
+    "throttle": 0.124,
+    "load": 0,
+    "advance": 10,
+    "spark": true
+  }
+}

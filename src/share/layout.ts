@@ -1,6 +1,6 @@
 import type { CylinderDefinition, ValveDefinition } from '../engine';
 
-// 気筒の並び（DEF-09・DEF-10、docs/architecture.md 6.4、AD-28）。
+// 気筒の並び（DEF-09・DEF-10・DEF-17、docs/architecture.md 6.4・10.4、AD-28）。
 // 共有 URL に名前が入るので、公開した後は、表も分け方も変えない（SHR-01）。別の比べ方を足すときは、別の名前にする。
 
 /**
@@ -14,10 +14,17 @@ export const LAYOUTS = {
   '4': { delays: [0, 540, 180, 360], scale: 0.6299605249474366 },
   '6': { delays: [0, 480, 240, 600, 120, 360], scale: 0.5503212081491045 },
 } as const satisfies Readonly<Record<string, { readonly delays: readonly number[]; readonly scale: number }>>;
-export type LayoutId = keyof typeof LAYOUTS;
+/** ピストンの並び */
+export type PistonLayout = keyof typeof LAYOUTS;
+/** ロータリー。気筒を分けるのではなく、形そのものを替えるので、上の表には無い（10.4） */
+export const ROTARY = 'rotary';
+export type LayoutId = PistonLayout | typeof ROTARY;
 /** 並べる順。`Object.keys()` では、`4` と `6` が先に来る */
-export const LAYOUT_IDS = ['1', '2-360', '2-180', '4', '6'] as const satisfies readonly LayoutId[];
-export const isLayoutId = (value: string): value is LayoutId => Object.hasOwn(LAYOUTS, value);
+export const PISTON_LAYOUTS = ['1', '2-360', '2-180', '4', '6'] as const satisfies readonly PistonLayout[];
+export const LAYOUT_IDS = [...PISTON_LAYOUTS, ROTARY] as const satisfies readonly LayoutId[];
+export const isLayoutId = (value: string): value is LayoutId => LAYOUT_IDS.some((each) => each === value);
+/** どちらもピストンか、どちらもロータリーか */
+export const isSameShape = (one: LayoutId, other: LayoutId): boolean => (one === ROTARY) === (other === ROTARY);
 
 /** 気筒に分けると変わるところ */
 interface Divided {
@@ -31,7 +38,7 @@ interface Divided {
  * 1 気筒の定義を、同じ形の気筒に等しく分ける。総排気量、往復する部品の質量の合計、絞りの面積の合計は変わらない（DEF-10）。
  * 弁の面積は、内径と同じ割合で縮むので、合計は増える。圧縮比、弁の時期、摩擦、はずみ車、おもりの割合は変えない。
  */
-export function divide<T extends Divided>(definition: T, layout: LayoutId): T {
+export function divide<T extends Divided>(definition: T, layout: PistonLayout): T {
   const { delays, scale } = LAYOUTS[layout];
   const { intake, exhaust, cylinders } = definition;
   const area = scale * scale;

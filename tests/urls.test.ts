@@ -5,7 +5,7 @@ import { type State } from '../src/engine';
 import { isOpenAt } from '../src/engine/ignition';
 import { collisionOf } from '../src/explain';
 import { decodeShare } from '../src/share';
-import { LAYOUT_IDS } from '../src/share/layout';
+import { PISTON_LAYOUTS } from '../src/share/layout';
 import { TEXTS, tellStory } from '../src/text';
 import { openText, textOf } from '../src/ui/model/opened';
 import { createRecent } from '../src/ui/model/recent';
@@ -132,7 +132,7 @@ describe.each(LISTS)('$version の、別の CPU で作った共有 URL（TST-04�
 it('v1.1.0 の一覧に、すべての並び、すべての気筒のできごと、並びの図と、選んだ気筒がある（TST-04、SHR-03）', () => {
   const { arm64: { lines } } = LISTS[1];
   const looks = lines.map(({ text }) => decodeShare(text)).map((result) => (result.ok ? ([result.shared.settings.layout, result.shared.look] as const) : null));
-  expect(new Set(looks.map((each) => each?.[0]))).toEqual(new Set(LAYOUT_IDS));
+  expect(new Set(looks.map((each) => each?.[0]))).toEqual(new Set(PISTON_LAYOUTS));
   expect(new Set(looks.map((each) => each?.[1].cylinder))).toEqual(new Set([0, 1, 2, 3, 4, 5]));
   expect(looks.some((each) => each?.[1].figure === 'row')).toBe(true);
   expect(new Set(lines.flatMap(({ events }) => events.map(({ cylinder }) => cylinder)))).toEqual(new Set([null, 0, 1, 2, 3, 4, 5]));

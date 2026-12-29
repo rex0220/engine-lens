@@ -1,8 +1,8 @@
-import { type ControlKey, controlOf, type Controls, type DieselControls, type Engine, type FuelName, type GasolineControls, MOST_SLIP, parseEngine, type ParseResult, RANGES, type Span, type StartDefinition, type SupplyName } from '../engine';
+import { between, type ControlKey, controlOf, type Controls, type DieselControls, type Engine, type FuelName, type GasolineControls, MOST_SLIP, parseEngine, type ParseResult, RANGES, type Span, type StartDefinition, type SupplyName } from '../engine';
 import { MODELS, type SampleId, SAMPLES } from '../samples';
-import { divide, type LayoutId } from './layout';
+import { divide, type LayoutId, ROTARY } from './layout';
 
-// 画面で変えられる値（docs/architecture.md 5.11・5.12・6.4・7.4・8.4・9.4、AD-24・AD-29・AD-36・AD-44・AD-51）。単位は、定義の JSON と同じ。
+// 画面で変えられる値（docs/architecture.md 5.11・5.12・6.4・7.4・8.4・9.4・10.4、AD-24・AD-29・AD-36・AD-44・AD-51・AD-57）。単位は、定義の JSON と同じ。
 // 実験によって、無い値がある。無い値は、`undefined` を入れるのでなく、項目も置かない。
 
 /** 組み替える値。変えたら、始めからやり直す（DEF-05） */
@@ -22,7 +22,7 @@ export interface BuildSettings {
   readonly spot?: number;
   /** ベルトのずれ（コマ）。正なら、弁が遅れる。ベルトのずれの実験だけにある（DEF-15） */
   readonly slip?: number;
-  /** 往復する部品の質量（kg）。全気筒の合計 */
+  /** 往復する部品の質量（kg）。全気筒の合計。ロータリーでは、ローターの質量 */
   readonly mass: number;
   /** 釣り合いおもりと、バランサー軸の割合 */
   readonly weight: number;
@@ -61,21 +61,31 @@ export const BUILD_RANGES: Readonly<Record<NumberKey, Span>> = {
   shaft: RANGES.shaft,
   rpm: RANGES.rpm,
 };
+/** ロータリーの圧縮比。見本の形では、14.09 で横腹がハウジングに当たる。組み替えでは、形は変えられない（10.4） */
+const ROTARY_RATIO = between(4, 14);
+/** その並びで、組み替えられる範囲。ロータリーで違うのは、圧縮比だけ */
+export const rangeFor = (key: NumberKey, layout: LayoutId): Span => (key === 'ratio' && layout === ROTARY ? ROTARY_RATIO : BUILD_RANGES[key]);
+
+type Definition = (typeof SAMPLES)[SampleId]['definition'];
+function pistonOf({ cylinders: [cylinder] }: Exclude<Definition, { readonly rotor: unknown }>): { readonly ratio: number; readonly mass: number } {
+  if (cylinder === undefined) throw new Error('気筒がありません');
+  return { ratio: cylinder.compressionRatio, mass: cylinder.reciprocatingMass };
+}
 
 /** 見本の値。組み替えた後の値は、エンジンの定義から逆算せず、エンジンと一緒に持つ（AD-29） */
 export function settingsOf(sample: SampleId): Settings {
   const { definition, layout } = SAMPLES[sample];
-  const { crankshaft, balancer, cylinders: [cylinder], start } = definition;
-  if (cylinder === undefined) throw new Error('気筒がありません');
+  const { crankshaft, balancer, start } = definition;
+  const part = 'rotor' in definition ? { ratio: definition.rotor.compressionRatio, mass: definition.rotor.mass } : pistonOf(definition);
   return {
     layout,
     inertia: crankshaft.inertia,
-    ratio: cylinder.compressionRatio,
+    ratio: part.ratio,
     ...('octane' in definition ? { octane: definition.octane } : {}),
     ...('wallTemperature' in definition ? { wall: definition.wallTemperature } : {}),
     ...('hotSpot' in definition ? { supply: definition.supply as SupplyName, spot: definition.hotSpot } : {}),
     ...('belt' in definition ? { slip: definition.belt.slip } : {}),
-    mass: cylinder.reciprocatingMass,
+    mass: part.mass,
     weight: balancer.counterweight,
     ...start,
     from: start.from as StartDefinition['from'], // JSON から読むと、ただの文字になる（`supply` も）。値は `parseEngine()` が検査する
@@ -83,26 +93,31 @@ export function settingsOf(sample: SampleId): Settings {
   };
 }
 
-/** 見本に、値を当てはめたエンジン。値は `parseEngine()` が検査する。質量の合計の範囲だけは、エンジンのほうが広いので、ここで調べる（6.3）。 */
+/** 見本に、値を当てはめたエンジン。値は `parseEngine()` が検査する。ピストンの質量の合計（6.3）と、ロータリーの圧縮比（10.4）の範囲だけは、エンジンのほうが広いので、ここで調べる。 */
 export function buildEngine(sample: SampleId, { layout, inertia, ratio, octane, wall, supply, spot, slip, mass, weight, shaft, ...start }: Settings): ParseResult {
-  const { definition } = SAMPLES[sample];
-  if (!BUILD_RANGES.mass.accepts(mass)) {
-    return { ok: false, diagnostics: [{ kind: 'error', where: 'cylinders', message: `往復する部品の質量の合計は、${BUILD_RANGES.mass.expected}にしてください。` }] };
-  }
-  const rebuilt = {
-    ...definition,
-    crankshaft: { ...definition.crankshaft, inertia },
+  const own = SAMPLES[sample].definition;
+  const no = (where: string, message: string): ParseResult => ({ ok: false, diagnostics: [{ kind: 'error', where, message }] });
+  const common = {
+    crankshaft: { ...own.crankshaft, inertia },
     balancer: { counterweight: weight, shaft },
-    cylinders: definition.cylinders.map((cylinder) => ({ ...cylinder, compressionRatio: ratio, reciprocatingMass: mass })),
     ...(octane === undefined ? {} : { octane }),
     ...(wall === undefined ? {} : { wallTemperature: wall }),
     ...(supply === undefined ? {} : { supply }),
     ...(spot === undefined ? {} : { hotSpot: spot }),
     // 揚程は組み替えられないので、見本のまま
-    ...(slip === undefined ? {} : { belt: { ...('belt' in definition ? definition.belt : {}), slip } }),
+    ...(slip === undefined ? {} : { belt: { ...('belt' in own ? own.belt : {}), slip } }),
     start,
   };
-  return parseEngine(divide(rebuilt, layout));
+  // ピストンとロータリーの間で替えたら、形とポートは、標準のアイドルか、ロータリーのアイドルのもの（10.4）
+  if (layout === ROTARY) {
+    if (!ROTARY_RATIO.accepts(ratio)) return no('rotor.compressionRatio', `ロータリーの圧縮比は、${ROTARY_RATIO.expected}にしてください。`);
+    const definition = 'rotor' in own ? own : SAMPLES['rotary-1'].definition;
+    return parseEngine({ ...definition, ...common, rotor: { ...definition.rotor, compressionRatio: ratio, mass } });
+  }
+  if (!BUILD_RANGES.mass.accepts(mass)) return no('cylinders', `往復する部品の質量の合計は、${BUILD_RANGES.mass.expected}にしてください。`);
+  const definition = 'rotor' in own ? SAMPLES['idle-1'].definition : own;
+  const cylinders = definition.cylinders.map((cylinder) => ({ ...cylinder, compressionRatio: ratio, reciprocatingMass: mass }));
+  return parseEngine(divide({ ...definition, ...common, cylinders }, layout));
 }
 
 /** 動かす実験: 見本と、組み替えの値と、それを当てはめたエンジン。 */
@@ -120,9 +135,9 @@ export function build(sample: SampleId, settings: Settings = settingsOf(sample))
 /** 見本のエンジン。 */
 export const sampleEngine = (sample: SampleId): Engine => build(sample).engine;
 
-/** 気筒の並びを組み替えられる実験か（UI-14）。標準のアイドルと、それを気筒に分けたもの */
-export const canDivide = (sample: SampleId): boolean => sample === 'idle-1' || MODELS.multi.includes(sample);
-/** 2 気筒以上では使えない値（DEF-11、PHY-10）。無しと、「回っているところから」に決まる */
+/** 気筒の並びを組み替えられる実験か（UI-14・UI-22）。標準のアイドルと、それを気筒に分けたものと、ロータリー */
+export const canDivide = (sample: SampleId): boolean => sample === 'idle-1' || MODELS.multi.includes(sample) || MODELS.rotary.includes(sample);
+/** 2 気筒以上とロータリーでは使えない値（DEF-11、PHY-10）。無しと、「回っているところから」に決まる */
 export const SINGLE_ONLY = Object.freeze({ shaft: 0, from: 'running' }) satisfies Partial<BuildSettings>;
 export const isSingleOnly = (key: SettingKey): key is keyof typeof SINGLE_ONLY => Object.hasOwn(SINGLE_ONLY, key);
 
@@ -137,8 +152,17 @@ const STANDARDS = Object.freeze({
 /** 軽油の実験の値か */
 export const isDieselSettings = ({ amount }: Settings): boolean => amount !== undefined;
 const fuelOf = (settings: Settings): FuelName => (isDieselSettings(settings) ? 'diesel' : settings.supply === undefined ? 'gasoline' : 'hydrogen');
-/** その実験の値を比べる、標準の値。その実験に無い値が入っていることがある */
-export const standardFor = (settings: Settings): Settings => STANDARDS[fuelOf(settings)];
+/** 形で別のものになる値。往復する部品と、ローター（AD-57） */
+export const WEIGHT_KEYS = ['mass', 'weight'] as const satisfies readonly NumberKey[];
+export type WeightKey = (typeof WEIGHT_KEYS)[number];
+export const isWeightKey = (key: SettingKey): key is WeightKey => WEIGHT_KEYS.some((each) => each === key);
+const weightsOf = ({ mass, weight }: Settings): Pick<Settings, WeightKey> => Object.freeze({ mass, weight });
+const WEIGHTS = Object.freeze({ piston: weightsOf(STANDARD), rotary: weightsOf(settingsOf('rotary-1')) });
+/** その並びの形の、標準の質量とおもり */
+export const weightsFor = (layout: LayoutId): Pick<Settings, WeightKey> => (layout === ROTARY ? WEIGHTS.rotary : WEIGHTS.piston);
+
+/** その実験の値を比べる、標準の値。その実験に無い値が入っていることがある。質量とおもりは、いまの形のものと比べる（AD-57） */
+export const standardFor = (settings: Settings): Settings => (settings.layout === ROTARY ? { ...STANDARDS.gasoline, ...WEIGHTS.rotary } : STANDARDS[fuelOf(settings)]);
 
 /** 2 つの値で、違うもの。並べる順に返す。 */
 export const differing = (one: Settings, other: Settings): readonly SettingKey[] => SETTING_KEYS.filter((key) => one[key] !== other[key]);

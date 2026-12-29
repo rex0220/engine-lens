@@ -1,7 +1,7 @@
 import { type ChamberState, type Controls, controlOf, type Engine, initialState, type Lit, mapCylinders, type Opening, type PerCylinder, restoreState, type State } from '../engine';
 import { isSampleId, type SampleId } from '../samples';
 import { type Build, buildEngine, canDivide, controlKeysOf, differing, type SettingKey, type Settings, settingsOf } from './experiment';
-import { isLayoutId } from './layout';
+import { isLayoutId, ROTARY } from './layout';
 import { FIGURES, figuresFor, FIRST_LOOK, type Look, TABS, WAVES } from './look';
 
 // 共有 URL の `#` の後ろ（docs/architecture.md 5.12・6.7・7.7・8.7・9.7、SHR-01〜06）。
@@ -23,6 +23,8 @@ export type ShareProblem = 'unreadable' | 'newer' | 'unknown-sample' | 'out-of-r
 export type ShareResult = { readonly ok: true; readonly shared: Shared } | { readonly ok: false; readonly problem: ShareProblem };
 
 const VERSION = '1';
+/** ロータリーは、まだ URL にできない（10.10 の 4） */
+const isUnsupported = (sample: SampleId, layout?: Settings['layout']): boolean => sample === 'rotary-1' || layout === ROTARY;
 /** これより長い文字は読まず、書かない（SHR-06） */
 export const MAX_LENGTH = 2000;
 /** 書く順 */
@@ -112,7 +114,7 @@ function readState(text: string, engine: Engine): State | null {
 
 function readSetting(key: SettingKey, text: string): Settings[SettingKey] | null {
   if (key === 'from') return text === 'running' || text === 'kick' ? text : null;
-  if (key === 'layout') return isLayoutId(text) ? text : null;
+  if (key === 'layout') return isLayoutId(text) && text !== ROTARY ? text : null;
   if (key === 'supply') return text === 'port' || text === 'direct' ? text : null;
   return key === 'spark' || key === 'injection' ? readBoolean(text) : readNumber(text);
 }
@@ -142,6 +144,7 @@ function readChoice<T extends string>(text: string | undefined, choices: readonl
  * 2,000 文字を超えるときは、直前の記録が無いものとして書く（SHR-04・SHR-06）。
  */
 export function encodeShare({ sample, settings, engine, opening: { state, before }, look }: Shared): string | null {
+  if (isUnsupported(sample, settings.layout)) return null;
   if ([state, before].some((each) => each !== undefined && restoreState(engine, each) === null)) return null;
   const now = writeState(engine, state);
   /** 省けるものは空 */
@@ -182,7 +185,7 @@ export function decodeShare(text: string): ShareResult {
   if ([...values.keys()].some((key) => !(KEYS as readonly string[]).includes(key))) return no('unreadable');
   const sample = values.get('e');
   if (sample === undefined) return no('unreadable');
-  if (!isSampleId(sample)) return no('unknown-sample');
+  if (!isSampleId(sample) || isUnsupported(sample)) return no('unknown-sample');
   const set = values.get('set');
   const settings = set === undefined ? settingsOf(sample) : readSettings(set, sample);
   if (settings === null) return no('unreadable');

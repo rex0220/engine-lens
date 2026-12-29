@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { tick } from '../../text/format';
+import { degrees, tick } from '../../text/format';
 import type { Size } from '../hooks/use-size';
 import type { Ticks } from '../model/plot';
 
@@ -27,6 +27,11 @@ export const scale = (low: number, high: number, from: number, to: number) => (v
 export const rowsIn = (height: number): number => Math.min(Math.max(Math.floor(height / 45), 4), 6);
 /** 文字の幅の見積もり（ピクセル）。漢字とかなは文字の大きさ、英字はその 6 割弱 */
 export const widthOf = (text: string): number => [...text].reduce((sum, letter) => sum + (letter > '\u2e80' ? FONT : FONT * 0.57), 0);
+/** 横軸の、角度の目盛り。1 行程ごとで、幅 `width`（1 行程ぶん）が足りなければ、間を抜く。「1,080°」は「720°」より長いので、そのぶん広い幅が要る */
+export const ticksIn = (period: number, width: number): readonly number[] => {
+  const least = 36 + widthOf(degrees(period)) - widthOf(degrees(720));
+  return [0, 1, 2, 3, 4].filter((i) => width > least || i % 2 === 0).map((i) => (i * period) / 4);
+};
 /** 縦の目盛りの文字が入る、左の余白 */
 export const gutterFor = ({ values, step }: Ticks): number => Math.max(...values.map((value) => tick(value, step).length)) * LETTER + 8;
 

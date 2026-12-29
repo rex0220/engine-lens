@@ -1,4 +1,5 @@
-import { BUILD_RANGES, isDieselSettings, type NumberKey, type SettingKey, type Settings } from '../share/experiment';
+import { isDieselSettings, type NumberKey, rangeFor, type SettingKey, type Settings } from '../share/experiment';
+import { ROTARY } from '../share/layout';
 import type { Text } from './index';
 
 // 画面で変えられる値の書き方と読み方（docs/architecture.md 5.11）。割合は % で書き、ほかは定義の JSON と同じ単位で書く。
@@ -41,9 +42,9 @@ const comma = (written: string): string => written.replace(/^-?\d+/, (whole) => 
 export const unitOf = (key: NumberKey): string => UNITS[key].unit.trim();
 /** 書き込む欄の、初めの文字 */
 export const writeNumber = (key: NumberKey, value: number): string => plain(key, value);
-/** 書ける範囲。単位は付けない */
-export const rangeOf = (key: NumberKey): readonly [min: string, max: string] => {
-  const { min, max } = BUILD_RANGES[key];
+/** 書ける範囲。単位は付けない。範囲は、並びで違うことがある（10.4） */
+export const rangeOf = (key: NumberKey, layout: Settings['layout'] = '1'): readonly [min: string, max: string] => {
+  const { min, max } = rangeFor(key, layout);
   return [comma(plain(key, min)), comma(plain(key, max))];
 };
 /** 欄に書いてよい文字の数。いまの値 `now` を書いた文字のほうが長ければ、それも書き直せるようにする（1S-03） */
@@ -53,16 +54,16 @@ const NUMBER = /^(?:(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d*)?|\.\d+)$/;
 /** 全角の数字・小数点・区切りを、半角にする。`²` や `①` も数にする NFKC は使わない（1S-04） */
 const narrow = (written: string): string => written.replace(/[０-９．，]/g, (wide) => String.fromCharCode(wide.charCodeAt(0) - 0xfee0));
 /** 欄に書いた数を、定義の値にする。数でないか、範囲の外なら null */
-export function readNumber(key: NumberKey, written: string): number | null {
+export function readNumber(key: NumberKey, written: string, layout: Settings['layout'] = '1'): number | null {
   const text = narrow(written).trim();
   if (!NUMBER.test(text)) return null;
   const value = Number(`${text.replaceAll(',', '')}e-${UNITS[key].shift}`);
-  return BUILD_RANGES[key].accepts(value) ? value : null;
+  return rangeFor(key, layout).accepts(value) ? value : null;
 }
 
-/** 値の名前。2 気筒以上では、往復する部品の質量を合計と書く（6.4）。軽油では、進角を、噴射の時期と書く（7.4） */
-export function nameSetting({ settings: { names, total, timing } }: Text, key: SettingKey, settings: Settings): string {
-  if (key === 'mass' && settings.layout !== '1') return total(names[key]);
+/** 値の名前。2 気筒以上では、往復する部品の質量を合計と書く（6.4）。ロータリーでは、ローターの質量になる（10.4）。軽油では、進角を、噴射の時期と書く（7.4） */
+export function nameSetting({ settings: { names, total, rotorMass, timing } }: Text, key: SettingKey, settings: Settings): string {
+  if (key === 'mass' && settings.layout !== '1') return settings.layout === ROTARY ? rotorMass : total(names[key]);
   return key === 'advance' && isDieselSettings(settings) ? timing : names[key];
 }
 

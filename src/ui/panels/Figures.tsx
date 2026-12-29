@@ -9,7 +9,8 @@ import { Segments } from './Button';
 import { Cutaway, GAS, gasName } from './Cutaway';
 import { Panel } from './Panel';
 import { PvChart } from './PvChart';
-import { RowFigure } from './RowFigure';
+import { RotaryFigure } from './RotaryFigure';
+import { RowFigure, StrokesFigure } from './RowFigure';
 import { WaveChart } from './WaveChart';
 
 /** 大きさがまだ分からないときの、仮の大きさ（ピクセル） */
@@ -27,13 +28,19 @@ function Drawing({ figure, handle, look: { wave, tab, cylinder }, onLook, isSmal
   const shown = useShown(handle);
   const [measured, measure] = useSize();
   const size = measured ?? ASSUMED;
-  const common = { engine: handle.player.engine, shown, cylinder, size, isSmall, text };
+  const { engine } = handle.player;
+  const common = { engine, shown, cylinder, size, isSmall, text };
+  const onChoose = (chosen: number): void => onLook({ cylinder: chosen });
   const draw = () => {
     if (size.width === 0 || size.height === 0) return null; // 狭い窓では、小さい図を出さない
-    if (figure === 'row') return <RowFigure {...common} layout={handle.settings.layout} onChoose={(chosen) => onLook({ cylinder: chosen })} />;
+    if (figure === 'row') {
+      const Row = engine.rotor === null ? RowFigure : StrokesFigure;
+      return <Row {...common} layout={handle.settings.layout} onChoose={onChoose} />;
+    }
     const span = handle.recent.at(shown.position, cylinder);
     if (figure === 'section') {
       const strongest = tab === 'vibration' ? Math.max(0, ...[...span.far, ...span.near].map(({ strongestShake }) => strongestShake)) : null;
+      if (engine.rotor !== null) return <RotaryFigure {...common} strongest={strongest} onChoose={onChoose} />;
       const latest = span.near.at(-1);
       // 操作の記録で止まっているときは、その前の区間のことを出さない（ほかの印と同じ）
       const returned = shown.elapsed === null && latest?.position === shown.position ? (latest.hydrogen?.returned ?? null) : null;
@@ -53,6 +60,7 @@ function Caption({ look: { figure, wave, cylinder }, engine, text }: { readonly 
   const isMulti = engine.chambers.length > 1;
   const extra = (note: string): string => (isMulti ? `${text.gap}${note}` : '');
   if (figure === 'section') {
+    if (engine.rotor !== null) return text.rotary.note;
     const marks = canAutoignite(engine) ? text.cutaway.marks : isHydrogen(engine) ? text.cutaway.hydrogenMarks : null;
     return `${engine.valveTrain === null ? text.cutaway.note : text.cutaway.belt.note}${extra(text.cutaway.enlarged)}${marks === null ? '' : `${text.gap}${marks}`}`;
   }
@@ -92,7 +100,7 @@ export function FigurePanel({ handle, look, onLook, text }: FiguresProps) {
           {isMulti ? (
             <div className="flex items-center gap-1 text-[0.8125rem] text-muted">
               <span aria-hidden="true">{c.title}</span>
-              <Segments label={c.title} current={cylinder} choices={chambers.map((_, key) => ({ key, label: String(key + 1), name: c.name(key + 1) }))} onChoose={(key) => onLook({ cylinder: key })} isCompact />
+              <Segments label={c.title} current={cylinder} choices={chambers.map((_, key) => ({ key, label: c.short(key + 1), name: c.name(key + 1) }))} onChoose={(key) => onLook({ cylinder: key })} isCompact />
             </div>
           ) : null}
           {figure === 'wave' ? (

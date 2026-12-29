@@ -1,5 +1,6 @@
 import { useRef } from 'react';
-import { type Change, changesFrom, standardFor } from '../../share/experiment';
+import { type Change, changesFrom, standardFor, weightsFor } from '../../share/experiment';
+import { isSameShape } from '../../share/layout';
 import { nameSetting, type Text, writeSetting } from '../../text';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
@@ -21,7 +22,11 @@ export function ChangesPanel({ player, settings, act, rebuild, text }: ChangesPa
   const restore = ({ kind, key }: Change): void => {
     // 操作の値は、いまの値を引き継ぐ。初めの値だけが違うときは、組み替えるだけで標準に戻る
     if (kind === 'control') act((p) => p.control({ [key]: standard[key] }));
-    else rebuild(kind === 'setting' ? { [key]: standard[key] } : {});
+    else {
+      // ロータリーからピストンへ戻すときは、質量とおもりも、ピストンの標準にする（AD-57）
+      const replaced = key === 'layout' && !isSameShape(settings.layout, standard.layout) ? weightsFor(standard.layout) : {};
+      rebuild(kind === 'setting' ? { [key]: standard[key], ...replaced } : {});
+    }
     row.current?.focus(); // 押したボタンは消えるので、行にフォーカスを残す
   };
   return (

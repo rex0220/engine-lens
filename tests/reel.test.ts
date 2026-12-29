@@ -76,18 +76,19 @@ describe('区間の途中の瞬間（UI-05、5.5）', () => {
     expect(waited > 0).toBe(json.fuel === 'diesel');
   });
 
-  it.each(SAMPLE_IDS)('%s: 途中の角度は 0 以上 720 未満で、進む向きに並び、出す値はすべて有限', (id) => {
+  it.each(SAMPLE_IDS)('%s: 途中の角度は 0 以上、1 サイクル未満で、進む向きに並び、出す値はすべて有限', (id) => {
     const engine = sampleEngine(id);
+    const { period } = engine;
     for (const from of starts(engine, 60)) {
       const points = pointsOf(engine, from);
-      const direction = Math.sign(totalAngle(points.at(-1)!.state, CYCLE) - totalAngle(from, CYCLE));
-      let before = totalAngle(from, CYCLE);
+      const direction = Math.sign(totalAngle(points.at(-1)!.state, period) - totalAngle(from, period));
+      let before = totalAngle(from, period);
       for (const elapsed of timesIn(points, 5)) {
-        const state = stateAt(points, elapsed, CYCLE);
+        const state = stateAt(points, elapsed, period);
         const { angle } = state;
-        expect(angle >= 0 && angle < 720).toBe(true);
-        expect(direction * (totalAngle(state, CYCLE) - before)).toBeGreaterThanOrEqual(-1e-9);
-        before = totalAngle(state, CYCLE);
+        expect(angle >= 0 && angle < period).toBe(true);
+        expect(direction * (totalAngle(state, period) - before)).toBeGreaterThanOrEqual(-1e-9);
+        before = totalAngle(state, period);
         const { pressure, temperature, rpm, torque, kineticEnergy } = inspect(engine, state);
         expect([pressure, temperature, rpm, torque.net, kineticEnergy].every(Number.isFinite)).toBe(true);
       }

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { SampleId } from '../../samples';
-import { build, type Build, type BuildKey, type BuildSettings } from '../../share/experiment';
+import { build, type Build, type BuildKey, type BuildSettings, isWeightKey, type WeightKey } from '../../share/experiment';
+import { type LayoutId, ROTARY } from '../../share/layout';
 import { type Look, lookFor } from '../../share/look';
 import type { Outcome } from '../model/compare';
 import { type Notice, type Opened, openStart, openText, textOf } from '../model/opened';
@@ -8,8 +9,11 @@ import { createPlayer } from '../model/player';
 import { addressText, addressWith, clearAddress, useAddressChange } from './use-address';
 import { type PlayerHandle, usePlayer } from './use-player';
 
+/** 書きかけの名前。質量とおもりは、ピストンとロータリーで別のものなので、分けて控える（AD-57） */
+type DraftKey = BuildKey | `${typeof ROTARY}-${WeightKey}`;
+export const draftKeyOf = (key: BuildKey, layout: LayoutId): DraftKey => (layout === ROTARY && isWeightKey(key) ? `${ROTARY}-${key}` : key);
 /** 組み替えの欄に書いた、まだ当てはめていない文字 */
-export type Drafts = Partial<Readonly<Record<BuildKey, string>>>;
+export type Drafts = Partial<Readonly<Record<DraftKey, string>>>;
 
 interface Experiment {
   readonly sample: SampleId;
@@ -23,7 +27,7 @@ interface Experiment {
 
 /** 動かしている実験（docs/architecture.md 5.11・5.12、AD-24）。 */
 export interface ExperimentHandle extends Experiment {
-  readonly write: (key: BuildKey, text: string) => void;
+  readonly write: (key: DraftKey, text: string) => void;
   /** 見本を選ぶ。組み替えた値と、前の結果は消える */
   readonly choose: (sample: SampleId) => void;
   /** 値を変えて、始めからやり直す。いまの操作の値を、初めの値に引き継ぐ */
@@ -80,8 +84,9 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
     const { player, comparer } = handle;
     if (!player.finish()) return;
     const settings = { ...handle.settings, ...player.record.state.controls, ...changes };
-    // 当てはめた値のほかは、書きかけのまま残す
-    const rest = Object.fromEntries(Object.entries(drafts).filter(([key]) => !Object.hasOwn(changes, key)));
+    // 当てはめた値のほかは、書きかけのまま残す。質量とおもりは、もう片方の形の控えも消す
+    const applied = (Object.keys(changes) as BuildKey[]).flatMap((key) => [key, draftKeyOf(key, ROTARY)]);
+    const rest = Object.fromEntries(Object.entries(drafts).filter(([key]) => !applied.some((each) => each === key)));
     const { outcome } = comparer;
     // まだ動かしていないうちに続けて組み替えたら、動かした結果のほうを「前」に残す
     restart(build(sample, settings), { before: outcome.average.degrees > 0 ? outcome : (before ?? outcome), drafts: rest });
