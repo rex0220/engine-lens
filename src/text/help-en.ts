@@ -12,16 +12,16 @@ export const helpEn: HelpTexts = {
   newTab: '(opens in a new tab)',
   start: {
     intro: 'See how the push of the gas on the piston becomes rotation, 15° of crank angle at a time. Try these steps in order.',
-    before: 'If you have just opened the page, you are ready to start. If the engine has already moved, or if you opened a shared URL, choose any other experiment under [Experiment] next to the title, and then choose [Standard idle] again. The [Speed] and your choice of figure stay as they are.',
+    before: 'If you have just opened the page, you are ready to start. If [Build] is open, choose [Run] next to the title first. If the engine has already moved, or if you opened a shared URL, choose any other experiment under [Experiment] next to the title, and then choose [Standard idle] again. The [Speed] and your choice of figure stay as they are.',
     steps: [
       ['Press [Step]', 'The crank turns by 15° and the piston starts to move down. [What is happening] tells you what went on in between.'],
       ['Press [Next stroke] four times', 'You go to the end of each stroke in turn: [Intake], [Compression], [Expansion] and [Exhaust]. The crank has now turned twice, which makes one cycle. The color and the name of the gas change with each stroke.'],
       ['Press [Spark] next to [Just before], then [Step]', 'You go back to just before the spark, at 345°, and see it fire at 350°. Press [Step] again, and the burning gas pushes the piston down.'],
       ['Press [Step Back]', 'You return to the record before this one. You can go all the way back to the start.'],
-      ['Press [Run], wait a little, then press [Pause]', 'The engine keeps moving until you stop it. Change how fast with [Speed].'],
+      ['Press [▶ Run], wait a little, then press [Pause]', 'The engine keeps moving until you stop it. Change how fast with [Speed].'],
       ['Choose [Waveform]', 'You see a line of the [Net torque]. If you see another line, choose [Net torque]. The only strong push in the direction of rotation comes in the first half of the expansion stroke. The rest of the time, the crank turns mostly on the energy stored in the flywheel.'],
-      ['Choose [Light flywheel] under [Experiment] and press [Run]', 'There is not enough energy. The crank is pushed back partway through the first compression and turns backward. After rocking to and fro, it stops in about 15 seconds if the [Speed] is 1/50.'],
-      ['Press [Restore and restart] in [Changed from the standard], then [Run]', 'The flywheel inertia is back to the standard. This time the crank gets over compression and keeps turning. Choose [Before/after] to see the results next to those of the light flywheel.'],
+      ['Choose [Light flywheel] under [Experiment] and press [▶ Run]', 'There is not enough energy. The crank is pushed back partway through the first compression and turns backward. After rocking to and fro, it stops in about 15 seconds if the [Speed] is 1/50.'],
+      ['Press [Restore and restart] in [Changed from the standard], then [▶ Run]', 'The flywheel inertia is back to the standard. This time the crank gets over compression and keeps turning. Choose [Before/after] to see the results next to those of the light flywheel.'],
       ['Choose [Standard idle] under [Experiment] and press [10 cycles]', 'The engine goes 10 cycles ahead, still with one cylinder. When you rebuild it next, these results become the [Before] column of [Before/after].'],
       ['Set [Cylinder layout] in [Rebuild] to [Inline four], press [Restart with these values], then press [10 cycles] again', 'The same displacement is now divided among four cylinders. Choose [Before/after]: the [Speed fluctuation (range ÷ average)] is about one third of that with one cylinder. While one cylinder compresses its gas, another is expanding and adds energy.'],
       ['Choose [Knocking] under [Experiment] and press [10 cycles]', 'Every time the gas burns, the mixture that the flame has not reached ignites by itself. Choose [Values]: the [Knock strength] is the share that was still unburned at that moment.'],
@@ -37,6 +37,8 @@ export const helpEn: HelpTexts = {
       ['Choose [Rotary idle] under [Experiment], choose [Cutaway], and press [Next stroke] four times', 'There are three chambers between the three-sided rotor and the wall around it. While chamber A goes through [Intake], [Compression], [Expansion] and [Exhaust], the other two are always in different strokes. One stroke takes 270° of the output shaft. The shaft turns three times in one cycle of chamber A, and each of the three chambers fires once in that time.'],
       ['Press [10 cycles]. In [Rebuild], set [Cylinder layout] to [Inline twin (360°)], press [Restart with these values], and press [10 cycles] again', 'You now have a piston engine with almost the same volume per two turns. In [Before/after], the [Burned heat lost to the walls] is 74.0% for the rotary and 60.1% for the inline twin. The rotary loses more mainly because its chambers have more wall area. Its [Speed fluctuation (range ÷ average)] is larger too.'],
       ['In [Rebuild], set [Cylinder layout] back to [Rotary] and [Counterweight] to 0, press [Restart with these values], and press [10 cycles] again', 'Without the counterweight, the center of mass of the rotor circles the output shaft, and first-order shaking remains both vertically and horizontally. In [Vibration], the values under [Now] are the same as those under [No weights]. The [Rotary idle] you started with had a counterweight of 100%, so this shaking was zero. There is no second-order shaking to begin with.'],
+      ['Choose [Standard idle] under [Experiment] and press [10 cycles]. Choose [Build] next to the title. Under [Engine to copy], choose [The engine now running (Standard idle)], and press [Copy]. (To keep an engine you were building, press [Save to a file] first.) In [Parts], choose [Cylinder] and set [Stroke] to 80. Press [Run this engine], then press [10 cycles] again', 'This is an engine of your own. Its piston travels 80 mm instead of 65 mm. Choose [Before/after]: the [Total displacement] has gone up from 250.1 cc to 307.9 cc, but the [Average speed] has gone down from 955 rpm to 903 rpm. The throttle is still almost closed, so the mixture that burns grows less than the displacement does, and the work of replacing the gas grows more.'],
+      ['Choose [Standard idle] under [Experiment] again and press [10 cycles]. Choose [Build], choose [The engine now running (Standard idle)] under [Engine to copy], and press [Copy]. In [Parts], choose [Engine], set [Next time you change the layout] to [Keep the size of each cylinder], and then set [Cylinder layout] to [Inline four]. Press [Run this engine], then press [10 cycles] again', '[Copy] has put the stroke back to 65 mm. You now have four cylinders, each as large as the original one. In [Before/after], the [Total displacement] goes up from 250.1 cc to 1,000.6 cc, and the [Average speed] from 955 rpm to 1,377 rpm, because more cylinders burn gas while the friction values are still those of one cylinder. The [Inline four] you made in [Rebuild] was different: it divided 250.1 cc among four cylinders, and its speed went down to 877 rpm.'],
     ],
     experiments: {
       heading: 'What to look for in the fifteen experiments',
@@ -61,7 +63,7 @@ export const helpEn: HelpTexts = {
     },
     notes: [
       'The engine does not stop while this help is open. Close it to try a step, then open it again to go on from where you were.',
-      'On a narrow screen, all controls except [Run], [Step Back], [Step] and [Next stroke] appear when you press [More controls].',
+      'On a narrow screen, all controls except [▶ Run], [Step Back], [Step] and [Next stroke] appear when you press [More controls].',
       'If your device is set to reduce motion, you see only the results, not the motion in between.',
     ],
   },
@@ -129,6 +131,16 @@ export const helpEn: HelpTexts = {
       ],
       note: 'The intake port opens by an assumed formula, so it does not match the area you see in the figure. The wall thickness, the number of teeth and the spark plug are schematic, and the flywheel and the weight are not drawn. Leaks past the apex and side seals, the slow spread of the flame through the long chamber, a second spark plug, changes in heat transfer caused by the gas flow, the recess in the rotor and knock are not calculated.',
     },
+    {
+      heading: 'The Build screen',
+      rows: [
+        ['[Figure]', 'On the left (at the top on a narrow screen), you see a cutaway of the engine you are building, a timing chart and the displacement. The bars of the chart show when the [Intake] and [Exhaust] valves are open, and ▼ marks the spark or the injection. With two or more cylinders, cylinder 1 is drawn. Click a part of the figure or a bar of the chart to see the values of that part.'],
+        ['[Parts], [JSON]', 'On the right (below the figure on a narrow screen). In [Parts], choose a part from the names at the top and change its values one by one. The unit and the range you can enter are next to each value. If a value differs from the original, the original value and [Restore] appear too. In [JSON], you see and edit the same definition as text.'],
+        ['[Checks]', 'After every change, Engine Lens checks whether the engine can run. An [Error] is a mistake in the writing or in a value. [Unsupported] means that the values are fine, but Engine Lens cannot calculate that combination yet. The engine cannot run while there is either. Click one to go to the place to fix.'],
+        ['[Notes]', 'They appear when the engine can run, and say what is not calculated for it.'],
+      ],
+      note: 'While the engine does not pass the checks, the figure shows a faded view of the last one that passed. Sizes and timings follow your values, but the bore (for a rotary, the distance from the center to the apex) is always drawn at the same size. Part thicknesses and other details are schematic.',
+    },
   ],
   moving: [
     {
@@ -136,8 +148,8 @@ export const helpEn: HelpTexts = {
       rows: [
         ['[Step]', 'Goes one record forward, to the next 15° mark. If the speed reaches zero on the way, it ends there. While the crank turns backward, the angle goes down.'],
         ['[Next stroke]', 'Goes to the next top or bottom dead center. With two or more cylinders, it is that of the selected one. On the rotary, it goes to the end of the stroke of the selected chamber. If the speed reaches zero on the way, it ends there.'],
-        ['[Run], [Pause]', 'One keeps the engine moving, and the other stops it. They take turns in the same place.'],
-        ['[Speed]', 'How fast [Run] goes: 1/10, 1/50 or 1/200 of real speed.'],
+        ['[▶ Run], [Pause]', 'One keeps the engine moving, and the other stops it. They take turns in the same place.'],
+        ['[Speed]', 'How fast [▶ Run] goes: 1/10, 1/50 or 1/200 of real speed.'],
         ['[10 cycles], [100 cycles]', 'Calculates them all at once and shows only the result. If the speed reaches zero, it ends there. Press [Stop] to end it earlier.'],
       ],
       note: 'In [Belt slip], it also ends where a valve hits the piston. The engine cannot go past that point, even if you change a control. Go back with [Step Back], or change the slip in [Rebuild] and begin from the start.',
@@ -148,7 +160,7 @@ export const helpEn: HelpTexts = {
         ['[Step Back]', 'Undoes the last move or the last change of a control.'],
         ['[History]', 'Move the slider to go to an earlier record.'],
         ['[Just before]', 'Press [Stop], [Reversal] or [Spark] to go back to just before the section where it happened. Then press [Step] to see that moment again. With two or more cylinders, [Spark] means the spark of the selected one. The knocking experiment also has [Knock], which finds auto-ignition before the spark too. The hydrogen experiments also have [Backfire], which finds ignition during the intake even when no gas went back. The belt slip experiment also has [Collision]. Diesel engines have [Ignition] in place of [Spark].'],
-        ['After going back', '[Step] and [Run] follow the records that are still there. At a record where you changed a control, the angle stays the same and only the control changes. If you change a control after going back, the later records are lost and the engine goes on from that point.'],
+        ['After going back', '[Step] and [▶ Run] follow the records that are still there. At a record where you changed a control, the angle stays the same and only the control changes. If you change a control after going back, the later records are lost and the engine goes on from that point.'],
       ],
       note: 'The newest 100,000 records are kept. That is about 2,000 cycles. The cycles of the rotary are longer, so for it, that is about 1,400.',
     },
@@ -157,7 +169,7 @@ export const helpEn: HelpTexts = {
       rows: [
         ['[Throttle], [Load], [Spark advance], [Spark on]', 'Controls you can change even while the engine is moving. A slider takes effect where you let it go. No time passes, and [Step Back] undoes it.'],
         ['[Fuel], [Injection timing], [Injection]', 'The controls a diesel engine has in place of [Throttle], [Spark advance] and [Spark on]. The [Injection timing] is how many degrees before top dead center the fuel is injected. With a negative value, it is injected after top dead center.'],
-        ['[Rebuild]', 'Things you cannot swap while the engine is moving, such as the flywheel inertia and the compression ratio. Enter the values and press [Restart with these values] to begin from the start with the new engine. The current throttle, load and other controls carry over.'],
+        ['[Rebuild]', 'Things you cannot swap while the engine is moving, such as the flywheel inertia and the compression ratio. Enter the values and press [Restart with these values] to begin from the start with the new engine. The current throttle, load and other controls carry over. To change values that are not here, such as the bore, the stroke and the valve timing, use [Build].'],
         ['[Restore], [Restore and restart]', 'Buttons in [Changed from the standard]. [Restore] puts a control back on the spot. [Restore and restart] puts back a part of the build or a starting value, and begins from the start.'],
         ['[Reset]', 'Returns the same engine to its initial state. The history is lost. If you opened a shared URL, you also go to the initial state, not to the state in the URL.'],
       ],
@@ -182,16 +194,42 @@ export const helpEn: HelpTexts = {
       ],
     },
     {
+      heading: 'Building your own engine',
+      rows: [
+        ['[Run], [Build]', 'These switch between the two screens, next to the title. In [Build], you copy an experiment and change its sizes, its valve timing and more to make an engine of your own. The running engine stops when you switch, but its state and its history stay. Choose [Run] to go back to it and continue.'],
+        ['[Engine to copy], [Copy]', 'Choose what to copy: the engine now running, or one of the fifteen experiments. The engine now running is copied with the values you changed in [Rebuild] and the current values of the controls. The copy replaces the engine you were building, so to keep that one, press [Save to a file] first. When you choose [Build] for the first time, the engine now running is already copied.'],
+        ['Changing values', 'Use the fields in [Parts]. If you change the [Cylinder layout] or the [Fuel], the names of the other values that changed with it appear below the buttons. Before you add cylinders, choose [Keep the size of each cylinder] or [Keep the total displacement] under [Next time you change the layout].'],
+        ['[Extra calculations]', 'For a gasoline piston engine with one cylinder, you can add either [Calculate knock] or [Calculate the valve-to-piston clearance]. The wall temperature of a diesel engine, and the fuel delivery and the hot spot temperature of a hydrogen engine, are here too.'],
+        ['[JSON]', 'You can copy the whole definition or paste one in. If it cannot be read, [Checks] gives the line and the column.'],
+        ['[Undo], [Redo]', 'You can go back through the last 200 changes. Copying, pasting and opening a file each count as one. Once you reload the page, you cannot go back to what was there before.'],
+        ['[Run this engine]', 'You can press this when the engine passes the [Checks]. The screen changes, and your engine is there, stopped at its initial state. Move it with [▶ Run] or [10 cycles]. Until you press it, the running engine stays as it is.'],
+        ['[Save to a file], [Open a file]', 'The definition is kept as a JSON file. Use this to keep more than one engine, or to give one to someone else.'],
+      ],
+      note: 'How your engine ends up has not been checked. The strength of the parts and the limits of the speed are not calculated either. An engine that could not be built, or that would break, may still run here.',
+    },
+    {
+      heading: 'Running your own engine',
+      rows: [
+        ['Figures and controls', 'They work as they do for the experiments. The name of your engine appears under [Experiment]. If you choose an experiment, that name goes away, but the engine you built stays. Choose [Build] and press [Run this engine] to run it again.'],
+        ['[Changed from the original]', 'Appears in place of [Changed from the standard]. [Restore] puts a control back on the spot. For the other values, [Restore on the Build screen] takes you to the field in [Build]. Press [Restore] there, and run the engine again.'],
+        ['[Before/after]', 'Puts the last results of the original next to the current ones. The displacement and the values you changed are at the top. If you have not run the original yet, there is nothing to compare with.'],
+        ['[Rebuild]', 'In place of the fields, there is a button that takes you to [Build].'],
+      ],
+    },
+    {
       heading: 'Showing someone else',
-      rows: [['[Copy URL]', 'Copies a URL that opens the current state. On a narrow screen, it is the button with a chain link. The other person sees the same engine at the same angle, with the same figure and the same cylinder chosen. The language and the speed of [Run] stay as they have them.']],
+      rows: [
+        ['[Copy URL]', 'Copies a URL that opens the current state. On a narrow screen, it is the button with a chain link. The other person sees the same engine at the same angle, with the same figure and the same cylinder chosen. The language and the speed of [▶ Run] stay as they have them.'],
+        ['With your own engine', 'The URL holds the whole definition too. It opens as a [Shared engine], and the engine the other person is building stays as it is. If the name of the engine or the cylinder IDs are too long for a URL, you see a message. In that case, pass the engine on with [Save to a file].'],
+      ],
     },
     {
       heading: 'What is lost when you reload',
       rows: [
         ['When you reload', 'If you close or reload the page, you return to the start of [Standard idle]. If you opened a shared URL and have not chosen an experiment or rebuilt the engine since, you return to the state in that URL. To keep a state, make a URL with [Copy URL].'],
-        ['Kept in the URL', 'The experiment, the rebuilt values, the current state and the view of the figures. If there is an earlier record when you copy the URL, the one just before is kept too, and you can go back only once with [Step Back] after opening the URL. If there is none, as at the initial state, you cannot go back. The record just before is also left out when the URL would be too long.'],
-        ['Not kept even in the URL', 'The history before that, and the [Before] results in [Before/after].'],
-        ['Kept without a URL', 'Your choice of Japanese or English, if the browser allows the page to store it.'],
+        ['Kept in the URL', 'The experiment, the rebuilt values, the current state and the view of the figures. For your own engine, its definition is kept too. If there is an earlier record when you copy the URL, the one just before is kept too, and you can go back only once with [Step Back] after opening the URL. If there is none, as at the initial state, you cannot go back. The record just before is also left out when the URL would be too long.'],
+        ['Not kept even in the URL', 'The history before that, the [Before] results in [Before/after], and what [Undo] in [Build] could bring back.'],
+        ['Kept without a URL', 'Your choice of Japanese or English, and the engine you are building in [Build] (only one), if the browser allows the page to store them. They stay in this browser and are not sent to a server. Choose [Build] to go on with that engine.'],
       ],
     },
   ],
@@ -251,6 +289,7 @@ export const helpEn: HelpTexts = {
         ['[Throttle]', 'How far the intake passage is open. The more it opens, the more gas gets in and the harder it pushes.'],
         ['[Load]', 'The torque on the crank from whatever the engine drives. It works against the rotation.'],
         ['[Compression ratio]', 'The volume at bottom dead center divided by the volume at top dead center. At 10, the gas is squeezed into one tenth of the space.'],
+        ['Displacement', 'The volume that the piston sweeps on its way from bottom dead center to top dead center. It depends on the [Bore] (how wide the cylinder is) and the [Stroke] (how far the piston moves). The [Total displacement] adds up all the cylinders.'],
       ],
     },
     {
@@ -282,7 +321,7 @@ export const helpEn: HelpTexts = {
       rows: [
         ['[Belt slip]', 'The teeth of the timing belt jump out of place. All the angles where the valves open and close become later, or earlier, by the same amount. Here, the angle of the spark does not change.'],
         ['Tooth', 'The slip is counted in teeth of the belt. Here, 1 tooth is 15° of crank angle. You can choose from 8 teeth early to 8 teeth late.'],
-        ['Valve lift', 'How far a valve has moved down from where it is closed. Here, it is 9 mm when the valve is open the widest.'],
+        ['Valve lift', 'How far a valve has moved down from where it is closed. In the experiments, it is 9 mm when the valve is open the widest. You can change it in [Build].'],
         ['[Clearance]', 'The distance between the bottom of a valve and the top of the piston. The higher the compression ratio, the closer the piston comes to the roof at top dead center, and the smaller the clearance.'],
         ['[Collision]', 'The piston, close to top dead center, hits an open valve. In a real engine, this often bends the valve. Some engines have pockets in the piston or a larger combustion chamber, so that they cannot hit.'],
         ['Slip and power', 'At a low speed with the throttle wide open, the engine loses more and more power as the slip grows to 2 or 3 teeth. When the valves are late, some of the gas that was drawn in is pushed back into the intake at the start of compression. When they are early, the exhaust valve opens while the gas could still push the piston. In the [Belt slip] experiment with only the [Throttle] and the [Load] set back to the standard, the opposite happens: up to 4 teeth, the later the valves, the higher the speed.'],

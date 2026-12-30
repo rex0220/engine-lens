@@ -2,10 +2,16 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SampleId } from '../../src/samples';
-import { LANGUAGES, type Language, ROTARY_TEXTS, TEXTS } from '../../src/text';
+import { settingsOf } from '../../src/share/experiment';
+import { FIRST_LOOK } from '../../src/share/look';
+import { BUILD_TEXTS, LANGUAGES, type Language, ROTARY_TEXTS, TEXTS } from '../../src/text';
 import * as help from '../../src/text/help';
 import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, type HelpTab, README_URLS } from '../../src/text/help';
+import { writtenOf } from '../../src/ui/model/opened';
+import { createPlayer } from '../../src/ui/model/player';
 import { HelpDialog } from '../../src/ui/panels/HelpDialog';
+import { full } from '../definitions';
+import { engineOf } from '../helpers';
 import { background, button, choose, dialog, dialogOrNull, figure, history as records, meter, openHelp, pass, press, pressEscape, region, select, settle, show, slide, slider } from './page';
 import { deliverClose, frame, isBooked, setCost } from './setup';
 
@@ -79,7 +85,7 @@ describe('`?` のボタンと中身（HLP-01・02・05）', () => {
     const seen = new Set<string>();
     const look = (): void => {
       for (const each of document.querySelectorAll('body *')) {
-        for (const text of [each.textContent, each.getAttribute('aria-label') ?? '', ...[...each.childNodes].map(({ textContent }) => textContent ?? '')]) seen.add(text.trim().replace(/^[▶⏸■◀] | ▶$|:$|\u200b/g, ''));
+        for (const text of [each.textContent, each.getAttribute('aria-label') ?? '', each.getAttribute('label') ?? '', ...[...each.childNodes].map(({ textContent }) => textContent ?? '')]) for (const mark of [/:$|\u200b/g, /^[▶⏸■◀] | ▶$|:$|\u200b/g]) seen.add(text.trim().replace(mark, ''));
       }
     };
     show();
@@ -171,6 +177,39 @@ describe('`?` のボタンと中身（HLP-01・02・05）', () => {
     select(t.settings.names.layout, '2-360');
     press(t.rebuild.apply);
     visit(1);
+    // 「作る」と、自分のエンジン。誤りと未対応の両方がある作りかけも
+    const b = BUILD_TEXTS[language];
+    choose('idle-1', language);
+    press(t.controls.step);
+    press(b.modes.names.build);
+    look();
+    press(b.parts.extra);
+    look();
+    press(b.parts.cylinder);
+    const field = (name: string): HTMLInputElement => screen.getByRole('textbox', { name });
+    fireEvent.change(field(b.fields['cylinders.stroke']), { target: { value: '80' } });
+    look();
+    press(b.bench.run);
+    press(t.controls.step);
+    for (const name of Object.values(t.tabs.names)) {
+      press(name);
+      look();
+    }
+    press(b.modes.names.build);
+    press(b.contents.json);
+    const definition = JSON.parse(field(b.json.label).value);
+    Object.assign(definition, { octane: 90, belt: { slip: 0, lift: 9 } });
+    fireEvent.change(field(b.json.label), { target: { value: JSON.stringify(definition) } });
+    look();
+    fireEvent.change(field(b.json.label), { target: { value: '{' } });
+    look();
+    // ほかの人から届いた、自分のエンジンの URL
+    const origin = { sample: 'idle-1' as const, settings: settingsOf('idle-1') };
+    const written = writtenOf({ ...origin, origin, player: createPlayer(engineOf(full('idle-1'))), look: FIRST_LOOK });
+    if (!written.ok) throw new Error(written.why);
+    history.replaceState(null, '', `/#${written.text}`);
+    fireEvent(window, new Event('hashchange'));
+    look();
     const names = new Set(JSON.stringify(HELP_TEXTS[language]).match(NAME)!.map((name) => name.slice(1, -1)));
     expect(names.size).toBeGreaterThan(50);
     expect([...names].filter((name) => !seen.has(name))).toEqual([]);
@@ -460,9 +499,11 @@ describe('エンジンの状態・動き・履歴を変えない（HLP-03、1R-0
 });
 
 describe('「始める前に」（HLP-02・06）', () => {
-  /** 案内に書いたとおり: ほかの実験を一度選んでから、標準のアイドルを選び直す */
+  const modes = BUILD_TEXTS.ja.modes.names;
+  /** 案内に書いたとおり: 「作る」を開いているなら「動かす」に戻り、ほかの実験を一度選んでから、標準のアイドルを選び直す */
   const prepare = (): void => {
-    expect(helpParts(HELP_TEXTS.ja.start.before).filter(({ kind }) => kind === 'name').map(({ text }) => text)).toEqual(['実験', '標準のアイドル', '速さ']);
+    expect(helpParts(HELP_TEXTS.ja.start.before).filter(({ kind }) => kind === 'name').map(({ text }) => text)).toEqual(['作る', '動かす', '実験', '標準のアイドル', '速さ']);
+    if (screen.queryByRole('region', { name: '操作' }) === null) press(modes.run);
     choose('balancer-1');
     choose('idle-1');
   };
@@ -504,15 +545,23 @@ describe('「始める前に」（HLP-02・06）', () => {
       press('Step ▶');
       settle();
     },
+    '動かした後に、「作る」の画面を開いている': () => {
+      press('Step ▶');
+      settle();
+      press(modes.build);
+    },
   };
 
   it.each(Object.entries(states))('%s: 書いたとおりにすれば、開いたばかりと同じに始められる', (_, reach) => {
-    const now = (): readonly unknown[] => [
-      ...['操作', '標準と違う値', '解説', '計測'].map((name) => region(name).textContent),
-      ...[...region('操作').querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')].map((each) => [each.value, each.disabled, 'checked' in each && each.checked]),
-      records(),
-      location.hash,
-    ];
+    const now = (): readonly unknown[] => {
+      if (screen.queryByRole('region', { name: '操作' }) === null) return ['「作る」の画面'];
+      return [
+        ...['操作', '標準と違う値', '解説', '計測'].map((name) => region(name).textContent),
+        ...[...region('操作').querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')].map((each) => [each.value, each.disabled, 'checked' in each && each.checked]),
+        records(),
+        location.hash,
+      ];
+    };
     show();
     const fresh = now();
     reach();
@@ -624,7 +673,7 @@ describe('手順（HLP-06 のうち、画面の文字で分かるところ）', 
 
   it.each(BOTH)('%s: ロータリーの 3 つの手順を、書いたとおりに押すと、書いたとおりになる（UI-20・22、PHY-19）', (language) => {
     const [t, r] = [TEXTS[language], ROTARY_TEXTS[language]];
-    const steps = HELP_TEXTS[language].start.steps.slice(20).map((texts) => texts.join());
+    const steps = HELP_TEXTS[language].start.steps.slice(20, 23).map((texts) => texts.join());
     expect(steps).toHaveLength(3);
     const compared = comparedIn(language);
     const cutaway = (): SVGSVGElement => figure(new RegExp(`^${t.figures.names.section}`));

@@ -10,7 +10,7 @@ Engine Lens is a set of gasoline, diesel and hydrogen engines that run in your b
 
 ## What you can do
 
-- **Go forward and back.** `Step` turns the crank to the next 15° mark and `Step Back` returns it, with every value exactly as it was. `Next stroke` goes to the next top or bottom dead center, and `Run` keeps the engine moving at 1/10 to 1/200 of real speed. `Step` and `Next stroke` end early if the crank stops or reverses, or if a valve hits the piston, on the way. The history slider jumps to any of the last 100,000 records.
+- **Go forward and back.** `Step` turns the crank to the next 15° mark and `Step Back` returns it, with every value exactly as it was. `Next stroke` goes to the next top or bottom dead center, and `▶ Run` keeps the engine moving at 1/10 to 1/200 of real speed. `Step` and `Next stroke` end early if the crank stops or reverses, or if a valve hits the piston, on the way. The history slider jumps to any of the last 100,000 records.
 - **Read what happened.** With each move, a short text built from the calculated values tells you how the pressure changed, how much the gas pushed, and how much friction and load used up. When the crank reverses or stops, it also says which stroke lost the energy.
 - **Compare four figures.** The cutaway, the waveform (net torque, pressure, temperature or speed), the view of all cylinders and the PV diagram always show the same moment. `All cylinders` appears with two or more cylinders and shows which stroke each one is in. In the rotary engine, `Strokes` takes its place.
 - **Divide it into cylinders.** Run the same displacement as one cylinder or as an inline two, four or six. Select a cylinder, and the explanation, the cutaway and the PV diagram follow it. Change the `Cylinder layout` to see what happens to the speed fluctuation and to the force that shakes the mount.
@@ -20,6 +20,7 @@ Engine Lens is a set of gasoline, diesel and hydrogen engines that run in your b
 - **Turn a rotor.** In the `Rotary idle` experiment, the three chambers between the three-sided rotor and the wall around it go through different strokes at the same time. Select a chamber, and the explanation, the cutaway and the PV diagram follow it. Change the `Cylinder layout` to a piston engine to compare the speed fluctuation and the share of heat lost to the walls.
 - **Change things on the way.** Adjust the throttle, the load and the spark advance, or switch the spark off. On a diesel engine, change how much fuel is injected and when.
 - **Rebuild and compare.** Change the flywheel inertia, the compression ratio, the counterweight and more, restart, and see the results before and after side by side. Values that differ from the standard are always listed, and you can restore them one by one.
+- **Build your own engine.** On the `Build` screen, copy the engine of an experiment and change its bore, stroke, valve timing, friction and more. Then run it just like an experiment, and compare it with the original.
 - **Return to the moment that matters.** `Just before` takes you back to the record right before the engine stopped, reversed, fired its spark, knocked, ignited during the intake, hit a valve with the piston and so on.
 - **Share a moment.** `Copy URL` makes a link that opens the same engine at the same angle, in the same view. If there is an earlier record when you copy it, the link includes the one just before, so you can press `Step Back` once. When the link would be too long, it holds only the current state.
 - **Read the guide.** `?` in the top right opens a guide with first steps, an explanation of the screen, what the parts do and engine terms. The engine keeps running while you read.
@@ -60,6 +61,20 @@ The interface is in English and Japanese.
 
 ![Rotary idle: on the left a cutaway of the three-sided rotor and the three chambers, with chamber A burning, on the right an explanation of what just happened, the net torque waveform, a list of the strokes of each chamber, the PV diagram and a table of the energy of each stroke](docs/images/rotary-en.png)
 
+## Build your own engine
+
+Choose `Build` next to the title to open the screen where you build engines. Choose `Run` to go back.
+
+- **Start from a copy.** Choose one of the fifteen experiments or the engine now running, and press `Copy`.
+- **Change the values.** The fields are grouped by part, each with its unit and the range you can enter. When you change a value, the original value and `Restore` appear next to it. You can also change the cylinder layout and the fuel. The cutaway and the valve timing chart are redrawn after every change.
+- **Check it.** If a value or a combination cannot run, `Checks` tells you why. Click the message to go to the place to fix.
+- **Run it.** Press `Run this engine`, and the screen changes to your engine, ready to run. If you have run the original first, `Before/after` puts the results side by side.
+- **Keep it and share it.** The browser keeps one engine that you are building. To keep more, save them as JSON files. A link made with `Copy URL` holds your engine too.
+
+![The Build screen: on the left a cutaway of the standard idle engine with a longer stroke, the valve timing chart and the displacement of 307.9 cc, on the right the cylinder fields, with the stroke set to 80 mm, the original value of 65 and a Restore button next to it, and below them the checks and notes](docs/images/build-en.png)
+
+The picture shows a copy of `Standard idle` with the stroke lengthened from 65 mm to 80 mm. The displacement goes up from 250.1 cc to 307.9 cc, but after 10 cycles, the speed is down from 955 rpm to 903 rpm. The guide (`?` in the top right) has the steps to try this yourself, and explains why the speed goes down.
+
 ## What is real and what is not
 
 - The motion and the numbers on screen are calculated from the mass and energy of the gas in the cylinder and the torques on the crank.
@@ -86,8 +101,9 @@ The interface is in English and Japanese.
 - In the cutaway, the thicknesses of the parts, the sizes of the flywheel and the weights, and the position of the balancer shaft are schematic. So is the spacing of the cylinders in the view of all cylinders, and so is how far the valves move, except in the belt slip experiment. For the rotary engine, the wall thickness, the number of gear teeth and the shape of the spark plug are schematic, and the flywheel and the weight are not drawn. The spray, flame, knock and backflow marks and the places of the hot spot and the injection nozzle are schematic too, and where ignition starts is not calculated.
 - Shaking is shown only as an arrow and numbers for the force on the mount. The engine itself does not shake.
 - For now, there are only four-stroke piston engines that burn gasoline, diesel fuel or hydrogen, and a gasoline rotary engine with one rotor. The gasoline piston engines come with one cylinder or an inline two, four or six. The diesel engines, the hydrogen engines and the knocking and belt slip experiments have a single cylinder only. Of the gasoline experiments, only `Knocking` calculates knock. Only `Belt slip` calculates the clearance between the valves and the piston.
+- Your own engines stay within this range too. To a gasoline piston engine with one cylinder, you can add the calculation of either knock or the clearance between the valves and the piston. How your engine ends up has not been checked. The strength of the parts and the limits of the speed are not calculated either. An engine that could not be built, or that would break, may still run here. In the cutaway, sizes and timings follow your values, but the bore (for a rotary, the distance from the center to the apex) is always drawn at the same size.
 
-Everything runs in your browser. The state and settings of the engine are never sent to a server. The browser remembers only your choice of language. It has been tested with Chrome on macOS.
+Everything runs in your browser. The state and settings of the engine, and the engines you build, are never sent to a server. The browser remembers only your choice of language and the one engine you are building. It has been tested with Chrome on macOS.
 
 ## Development
 
