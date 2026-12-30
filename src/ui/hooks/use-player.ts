@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalSt
 import type { Settings } from '../../share/experiment';
 import { type Comparer, createComparer } from '../model/compare';
 import type { Player } from '../model/player';
-import { createRecent, type Recent } from '../model/recent';
+import { createRecent, type Recent, type Shelf } from '../model/recent';
 import type { Shown } from '../model/reel';
 import { createTeller, type Teller } from '../model/teller';
 
@@ -13,6 +13,10 @@ import { createTeller, type Teller } from '../model/teller';
 const REFRESH_INTERVAL = 100;
 /** 1 回の描画で、計算に使う時間の目安（ミリ秒） */
 const BUDGET = 12;
+/** 図が動いていないときに、直近の区間を求めるのに使う、1 回の描画の時間の目安（ミリ秒） */
+const STILL_BUDGET = 40;
+/** 操作したその場で、計算に使う時間の目安（ミリ秒）。0.1 秒より長く、画面を止めない（BLD-09、11.6） */
+const ACT_BUDGET = 80;
 /** 描画の間隔の上限（ミリ秒）。裏に回したタブに戻ったとき、空いた時間のぶんを一度に進めない */
 const LONGEST_GAP = 100;
 
@@ -26,8 +30,8 @@ export interface PlayerHandle {
   readonly teller: Teller;
   /** 前と後の「後」 */
   readonly comparer: Comparer;
-  /** 操作する。動きが始まれば、描画のたびに進める */
-  readonly act: (change: (player: Player) => void) => void;
+  /** 操作する。動きが始まれば、描画のたびに進める。`hasTime` は、その場で、まだ計算してよいか */
+  readonly act: (change: (player: Player, hasTime: () => boolean) => void) => void;
   /** 別の再生に替える。速さは保つ。`cylinder` は、見る気筒（0 から数える） */
   readonly open: (next: Player, settings: Settings, cylinder: number) => void;
   /** 図に見せる瞬間が変わりうるときに、呼んでもらう */
@@ -35,8 +39,14 @@ export interface PlayerHandle {
 }
 
 function begin(player: Player, settings: Settings, cylinder: number): Pick<PlayerHandle, 'player' | 'settings' | 'recent' | 'teller' | 'comparer'> {
-  const recent = createRecent(player);
-  return { player, settings, recent, teller: createTeller(player, recent, cylinder), comparer: createComparer(player, settings) };
+  const shelf: Shelf = [];
+  const recent = createRecent(player, shelf);
+  return { player, settings, recent, teller: createTeller(player, recent, cylinder), comparer: createComparer(player, settings, shelf) };
+}
+/** いまから `milliseconds` の間、真 */
+function timer(milliseconds: number): () => boolean {
+  const deadline = performance.now() + milliseconds;
+  return () => performance.now() < deadline;
 }
 
 export function usePlayer(first: Player, firstSettings: Settings, firstCylinder: number): PlayerHandle {
@@ -47,21 +57,34 @@ export function usePlayer(first: Player, firstSettings: Settings, firstCylinder:
   const turn = useRef(0);
   const isBooked = useRef(false);
 
+  /** 図と「前と後」に使う、直近の区間を求める。片方が途中でも、もう片方を始めておく。描くときに、残りをまとめて求めないため。`least` は、時間が無くても求める区間の数 */
+  const fill = useCallback(
+    (hasTime: () => boolean, least = 0): void => {
+      recent.fill(player.shown.position, hasTime, least);
+      comparer.fill(hasTime, recent.isFilling ? 0 : least);
+    },
+    [player, recent, comparer],
+  );
   const start = useCallback((): void => {
-    if (isBooked.current || !player.isBusy) return;
+    /** 進めるものか、求めている途中のものがあるか */
+    const isBusy = (): boolean => player.isBusy || recent.isFilling || comparer.isFilling;
+    if (isBooked.current || !isBusy()) return;
     isBooked.current = true;
     const mine = (turn.current += 1);
     let before = performance.now();
     let written = before;
     const draw = (now: number): void => {
       if (mine !== turn.current) return;
-      const deadline = performance.now() + BUDGET;
+      const [hasTime, hasMore] = [timer(BUDGET), timer(STILL_BUDGET)];
       const gap = Math.min(Math.max(now - before, 0), LONGEST_GAP);
       before = Math.max(now, before);
-      player.advance(gap / 1000, () => performance.now() < deadline);
+      const isFollowing = player.motion === 'follow' || player.motion === 'skip';
+      player.advance(gap / 1000, hasTime);
+      // `Run` では、進めるだけで時間を使い切ることがある。止まっていても、1 区間は必ず求めて、いつか終わるようにする
+      fill(player.isBusy ? hasTime : hasMore, isFollowing ? 0 : 1);
       teller.advance(gap / 1000);
       for (const tell of watchers.current) tell();
-      isBooked.current = player.isBusy;
+      isBooked.current = isBusy();
       if (!isBooked.current || now - written >= REFRESH_INTERVAL) {
         written = now;
         refresh();
@@ -69,17 +92,19 @@ export function usePlayer(first: Player, firstSettings: Settings, firstCylinder:
       if (isBooked.current) requestAnimationFrame(draw);
     };
     requestAnimationFrame(draw);
-  }, [player, teller]);
+  }, [player, recent, teller, comparer, fill]);
 
   const act = useCallback<PlayerHandle['act']>(
     (change) => {
-      change(player);
+      const hasTime = timer(ACT_BUDGET);
+      change(player, hasTime);
+      fill(hasTime);
       teller.advance(0);
       for (const tell of watchers.current) tell();
       refresh();
       start();
     },
-    [player, teller, start],
+    [player, teller, fill, start],
   );
 
   const open = useCallback(

@@ -11,7 +11,7 @@ export function StoryPanel({ player: { progress }, teller: { story }, text }: St
     return (
       <Panel title={t.title} area="story" scrolls>
         <div role="status" />
-        {progress === null ? null : <p className="text-sm text-here">{t.skipping(progress.done, progress.whole)}</p>}
+        <p className="text-sm text-here">{progress === null ? t.working : t.skipping(progress.done, progress.whole)}</p>
       </Panel>
     );
   }

@@ -10,7 +10,7 @@ import type { Recent, Section } from './recent';
 export const KEEP_SECONDS = 1;
 
 export interface Teller {
-  /** いま出す解説。まとめて進めている間は null */
+  /** いま出す解説。まとめて進めている間と、直近の区間を求めている間は null */
   readonly story: Story | null;
   /** 見る気筒（0 から数える）を替える。解説も、1 秒を待たずに、その気筒のものに書き直す（2aB-04） */
   see(cylinder: number): void;
@@ -54,6 +54,7 @@ export function createTeller(player: Player, recent: Recent, first = 0): Teller 
     get story() {
       const { motion, record, shown } = player;
       if (motion === 'skip') return null;
+      if (recent.isFilling) return written?.story ?? null; // 途中までの区間で書くと、まだ求めていないだけの所を「記録が無い」と書いてしまう
       if (motion === 'run') return written?.story ?? tell(player.finished, shown.position);
       return tell(record.position, record.position);
     },
@@ -62,6 +63,10 @@ export function createTeller(player: Player, recent: Recent, first = 0): Teller 
       cylinder = next;
       kept = null;
       if (written === null) return;
+      if (recent.isFilling) {
+        written = null; // そろってから書く
+        return;
+      }
       const { zero } = written;
       const { shown, finished, oldest } = player;
       if (zero !== null && zero > oldest) {
@@ -82,6 +87,7 @@ export function createTeller(player: Player, recent: Recent, first = 0): Teller 
       const { shown, finished: position } = player;
       const before = seen ?? position;
       age += seconds;
+      if (recent.isFilling) return; // そろってから、`before` の後の区間をまとめて見る
       // 「視差効果を減らす」を切り替えると、図は、区間の終わりから途中へ戻ることがある。追いつくまで、書き換えない（1S-02）
       if (position < before) return;
       seen = position;

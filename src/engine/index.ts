@@ -10,7 +10,7 @@ export { type Chamber, type Engine, isDiesel, isHydrogen, TOOTH } from './defini
 export { crankAngle, cylinderAngle, mapCylinders, type PerCylinder } from './cylinders';
 export { AMBIENT, valveAreaAt } from './gas';
 export { type Autoignition, type ChamberState, type ControlChanges, type ControlKey, controlOf, type Hydrogen, type Injected, isIgnitionOn, type Lit, type State, withControls } from './state';
-export { initialState } from './start';
+export { finish, initialState } from './start';
 export { advance, type Advance, type Balance, type ChamberBalance, type EngineEvent, type EventKind, type FailureReason, type Point, type Residual, sparkAngle } from './section';
 export { type Collision, inspect, type Reading, type Stroke, strokeAt, strokeBetween, type ValveReading } from './inspect';
 export { type Surge, trace, type Trace } from './trace';

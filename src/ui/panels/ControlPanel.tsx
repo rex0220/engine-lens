@@ -43,7 +43,7 @@ export function ControlPanel({ player, act, cylinder, runButton, text }: Control
         <Button disabled={isLocked} onClick={() => act((p) => p.step())}>
           {t.step}
         </Button>
-        <Button disabled={isLocked} onClick={() => act((p) => p.nextStroke(cylinder))}>
+        <Button disabled={isLocked} onClick={() => act((p, hasTime) => p.nextStroke(cylinder, hasTime))}>
           {t.nextStroke}
         </Button>
         <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className="rounded border border-line px-2 py-1 text-sm font-semibold hover:bg-raised md:hidden">

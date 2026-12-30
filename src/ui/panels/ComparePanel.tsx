@@ -3,8 +3,7 @@ import { isSameShape, ROTARY } from '../../share/layout';
 import { clearanceText, cycleName, delayWords, nameSetting, type Text, writeSetting } from '../../text';
 import { degrees, fineDegrees, finePressure, fixed, force, grams, mass, percent, pressure, progress, speed, strength } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
-import type { PlayerHandle } from '../hooks/use-player';
-import { differencesBetween, type Outcome } from '../model/compare';
+import { type Comparer, differencesBetween, type Outcome } from '../model/compare';
 
 /** 速さが 0 になったところ。 */
 function zeroText({ zero, isCut, settings: { layout } }: Outcome, text: Text): string {
@@ -69,34 +68,32 @@ function heatText({ heat }: Outcome, key: 'work' | 'wall', { compare: { heat: t,
   return heat.kind === 'little' ? t.little : unknown;
 }
 
-/** 組み替えの前と後（UI-08・UI-15・UI-22、5.11・6.6・10.5）。 */
-export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 'before'> & Pick<PlayerHandle, 'comparer'> & { readonly text: Text }) {
-  const { compare: t, settings: s } = text;
-  if (before === null) return <p className="text-xs text-muted">{t.none}</p>;
-  const after = comparer.outcome;
-  const both = [before, after] as const;
-  const known = (value: number | null, write: (value: number) => string): string => (value === null ? t.unknown : write(value));
-  /** 並びが違うときだけ、熱の行き先を比べる（UI-22） */
-  const hasHeat = before.settings.layout !== after.settings.layout;
-  const rowOf = (name: string, write: (outcome: Outcome) => string): readonly [string, ...string[]] => [name, ...both.map(write)];
+/** 比べる 2 つの結果 */
+type Both = readonly [before: Outcome, after: Outcome];
+/** 名前と、前と、後 */
+export type CompareRow = readonly [name: string, before: string, after: string];
+/** 並びが違うときだけ、熱の行き先を比べる（UI-22） */
+const hasHeat = ([before, after]: Both): boolean => before.settings.layout !== after.settings.layout;
 
-  const rows = [
-    ...differencesBetween(before, after).map(({ kind, key }) => {
-      // 片方でも 2 気筒以上なら、質量は合計と書く。ピストンとロータリーでは、別のものなので、両方の名前を書く（10.4）
-      const isMixed = key === 'mass' && !isSameShape(before.settings.layout, after.settings.layout);
-      const own = isMixed ? s.eitherMass : nameSetting(text, key, before.settings.layout === '1' ? after.settings : before.settings);
-      const name = { setting: own, start: s.start(own), end: s.end(own) }[kind];
-      return rowOf(name, ({ settings, controls }) => writeSetting(text, key, kind === 'end' ? { ...settings, ...controls }[key] : settings[key]));
-    }),
+/** 結果の行。`omitted` は、片方のエンジンだけが計算するものの、もう片方に書く文 */
+function resultRows(both: Both, omitted: string, text: Text): readonly CompareRow[] {
+  const { compare: t } = text;
+  const known = (value: number | null, write: (value: number) => string): string => (value === null ? t.unknown : write(value));
+  const rowOf = (name: string, write: (outcome: Outcome) => string): CompareRow => [name, write(both[0]), write(both[1])];
+  /** どちらも計算しないなら、出さない */
+  const optional = (key: 'knock' | 'delay' | 'closing' | 'backfire' | 'contact', name: string, write: (outcome: Outcome, text: Text) => string): readonly CompareRow[] =>
+    both.every((outcome) => outcome[key] === null) ? [] : [rowOf(name, (outcome) => (outcome[key] === null ? omitted : write(outcome, text)))];
+  return [
     ...(both.some(({ isControlled }) => isControlled) ? [rowOf(t.controlled.name, ({ isControlled, isOpened }) => (isControlled ? t.controlled.yes : isOpened ? t.controlled.noKept : t.controlled.no))] : []),
     // この実験で見たいことなので、低い窓でも見える上のほうに置く（7.5）
-    ...(both.some(({ knock }) => knock !== null) ? [rowOf(t.knock.name, (outcome) => knockText(outcome, text))] : []),
-    ...(both.some(({ delay }) => delay !== null) ? [rowOf(t.delay.name, (outcome) => delayText(outcome, text))] : []),
-    ...(both.some(({ closing }) => closing !== null) ? [rowOf(t.charge.name, (outcome) => closingText(outcome, text)), rowOf(t.backfire.name, (outcome) => backfireText(outcome, text))] : []),
+    ...optional('knock', t.knock.name, knockText),
+    ...optional('delay', t.delay.name, delayText),
+    ...optional('closing', t.charge.name, closingText),
+    ...optional('backfire', t.backfire.name, backfireText),
     rowOf(t.zero.name, (outcome) => zeroText(outcome, text)),
-    ...(both.some(({ contact }) => contact !== null) ? [rowOf(text.valves.title, (outcome) => contactText(outcome, text))] : []),
+    ...optional('contact', text.valves.title, contactText),
     rowOf(t.speed, ({ average }) => known(average.rpm, speed)),
-    ...(hasHeat ? (['work', 'wall'] as const).map((key) => rowOf(t.heat[key], (outcome) => heatText(outcome, key, text))) : []),
+    ...(hasHeat(both) ? (['work', 'wall'] as const).map((key) => rowOf(t.heat[key], (outcome) => heatText(outcome, key, text))) : []),
     rowOf(t.pressure, ({ highestPressure }) => known(highestPressure, pressure)),
     rowOf(t.swing, ({ swing }) => known(swing, (share) => percent(share, 1))),
     rowOf(t.shake, ({ strongestShake }) => known(strongestShake, force)),
@@ -104,6 +101,18 @@ export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 
     ...(both.some(({ settings: { layout } }) => layout !== '1' && layout !== ROTARY) ? (['first', 'second'] as const).map((order) => rowOf(t.couples[order], ({ couples }) => known(couples?.[order] ?? null, strength))) : []),
     rowOf(t.when.name, ({ average, cycle }) => (average.degrees === 0 ? t.when.start : t.when.text(cycleName(cycle, text), degrees(average.degrees)))),
   ];
+}
+
+interface CompareTableProps {
+  readonly both: Both;
+  /** 違う値の行。結果の行は、この下に続ける */
+  readonly values: readonly CompareRow[];
+  readonly omitted: string;
+  readonly text: Text;
+}
+export function CompareTable({ both, values, omitted, text }: CompareTableProps) {
+  const { compare: t } = text;
+  const [before, after] = both;
   return (
     <div className="text-xs">
       <table className="compare w-full" aria-label={t.title}>
@@ -115,19 +124,35 @@ export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 
           </tr>
         </thead>
         <tbody>
-          {rows.map(([name, ...values]) => (
+          {[...values, ...resultRows(both, omitted, text)].map(([name, ...cells]) => (
             <tr key={name}>
               <th scope="row">{name}</th>
-              {values.map((value, i) => (
+              {cells.map((value, i) => (
                 <td key={i}>{value}</td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
-      {hasHeat ? <p className="mt-0.5 text-muted">{t.heat.note}</p> : null}
+      {hasHeat(both) ? <p className="mt-0.5 text-muted">{t.heat.note}</p> : null}
       {both.every(({ knock }) => knock === null) ? null : <p className="mt-0.5 text-muted">{`${text.story.knocking.real}${text.gap}${text.story.knocking.omitted}`}</p>}
       {before.cycle === after.cycle ? null : <p className="mt-0.5 text-changed">{t.cyclesDiffer}</p>}
     </div>
   );
+}
+
+/** 組み替えの前と後（UI-08・UI-15・UI-22、5.11・6.6・10.5）。 */
+export function ComparePanel({ before, comparer, text }: Pick<ExperimentHandle, 'before'> & { readonly comparer: Pick<Comparer, 'outcome'>; readonly text: Text }) {
+  const { settings: s } = text;
+  if (before === null) return <p className="text-xs text-muted">{text.compare.none}</p>;
+  const after = comparer.outcome;
+  const values = differencesBetween(before, after).map(({ kind, key }): CompareRow => {
+    // 片方でも 2 気筒以上なら、質量は合計と書く。ピストンとロータリーでは、別のものなので、両方の名前を書く（10.4）
+    const isMixed = key === 'mass' && !isSameShape(before.settings.layout, after.settings.layout);
+    const own = isMixed ? s.eitherMass : nameSetting(text, key, before.settings.layout === '1' ? after.settings : before.settings);
+    const name = { setting: own, start: s.start(own), end: s.end(own) }[kind];
+    const write = ({ settings, controls }: Outcome): string => writeSetting(text, key, kind === 'end' ? { ...settings, ...controls }[key] : settings[key]);
+    return [name, write(before), write(after)];
+  });
+  return <CompareTable both={[before, after]} values={values} omitted={text.compare.unknown} text={text} />;
 }

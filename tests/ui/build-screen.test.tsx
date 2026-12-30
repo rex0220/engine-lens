@@ -223,17 +223,12 @@ describe('「このエンジンを動かす」（BLD-06）', () => {
     }
   });
 
-  it('段 4 までの仮の姿: コピーは押せない。組み替える値の「戻す」は出ない。「前と後」は、まだ動かしていないときの文', () => {
+  it('「組み替え」の欄から「作る」へ移ると、操作の段へフォーカスが移る。値の戻し方と「前と後」は own-engine.test.tsx', () => {
     show();
     enterBuild();
     openPart('クランク');
     type('はずみ車の慣性', '0.2');
     run();
-    slide('負荷', 2);
-    pass(40);
-    expect(button('URL をコピー').disabled).toBe(true);
-    const changes = region('標準と違う値');
-    expect([...changes.querySelectorAll('[data-change]')].map((each) => [each.getAttribute('data-change'), each.querySelector('button') !== null])).toEqual([['inertia', false], ['load', true]]);
     press('組み替え');
     press(t.ownRebuild.open);
     expect([isOn('作る'), document.activeElement]).toEqual([true, region(t.modes.build)]);

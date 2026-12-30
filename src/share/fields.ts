@@ -86,7 +86,8 @@ export const PARTS = {
 } as const satisfies Readonly<Record<string, readonly Place[]>>;
 export type PartKey = keyof typeof PARTS;
 export const PART_KEYS = Object.keys(PARTS) as readonly PartKey[];
-const partOf = (place: Place): PartKey => PART_KEYS.find((key) => (PARTS[key] as readonly Place[]).includes(place)) as PartKey;
+/** 欄の入っている部品 */
+export const partOf = (place: Place): PartKey => PART_KEYS.find((key) => (PARTS[key] as readonly Place[]).includes(place)) as PartKey;
 const fieldOf = (place: Place): Field => FIELDS.find((field) => field.place === place) as Field;
 
 /** どの欄があるかと、欄の名前を決めるもの */

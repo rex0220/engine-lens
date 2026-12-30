@@ -1,13 +1,15 @@
-import { type ChamberState, type Engine, inspect, isDiesel, isHydrogen } from '../../engine';
+import { type ChamberState, inspect, isDiesel, isHydrogen } from '../../engine';
 import { accountsOf, canAutoignite, chargeIn, eventOf, knockingIn, narrowerOf, returnedIn } from '../../explain';
 import { type BuildText, clearanceText, returnedText, type Text } from '../../text';
 import { degrees, displacement, fineDegrees, fixed, ignitionDelay, mass, millimeters, percent, progress, signed, temperature, time, torque, volume } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
+import { omissionOf } from '../model/notes';
 import { averageOf, lastCycleOf, type Section } from '../model/recent';
 import { type Tab, TABS } from '../../share/look';
 import { Segments } from './Button';
 import { ComparePanel } from './ComparePanel';
+import { OwnCompare } from './OwnCompare';
 import { Panel } from './Panel';
 import { OwnRebuild, RebuildPanel } from './RebuildPanel';
 import { VibrationPanel } from './VibrationPanel';
@@ -220,14 +222,6 @@ function Rotary({ player: { engine }, text: { values: { rotary: t } } }: Pick<Se
   );
 }
 
-/** その実験で、計算していないこと（SHR-05、9.5・10.5） */
-const omissionOf = (engine: Engine): keyof Text['values']['omitted'] => {
-  if (engine.rotor !== null) return 'rotary';
-  if (engine.valveTrain !== null) return 'belt';
-  if (isHydrogen(engine)) return 'hydrogen';
-  return canAutoignite(engine) ? 'ignition' : 'gasoline';
-};
-
 interface ValuesPanelProps {
   readonly handle: PlayerHandle;
   readonly experiment: ExperimentHandle;
@@ -235,19 +229,22 @@ interface ValuesPanelProps {
   /** 選んだ気筒（0 から数える） */
   readonly cylinder: number;
   readonly onTab: (tab: Tab) => void;
-  /** 「作る」へ移る */
+  /** 「作る」の作りかけが、動いているエンジンと同じか */
+  readonly isDraft: boolean;
+  /** 「作る」へ移る。作りかけが違えば、写してから */
   readonly onBuild: () => void;
   readonly build: BuildText;
   readonly text: Text;
 }
 
 /** 値の欄（5.10・6.6・10.5）。 */
-export function ValuesPanel({ handle, experiment, tab, cylinder, onTab, onBuild, build, text }: ValuesPanelProps) {
+export function ValuesPanel({ handle, experiment, tab, cylinder, onTab, isDraft, onBuild, build, text }: ValuesPanelProps) {
   const { title, names } = text.tabs;
   const { engine } = handle.player;
+  const { origin } = experiment;
   const draw = () => {
-    if (tab === 'rebuild') return experiment.origin === null ? <RebuildPanel {...handle} {...experiment} text={text} /> : <OwnRebuild onBuild={onBuild} build={build} />;
-    if (tab === 'compare') return <ComparePanel {...handle} {...experiment} text={text} />;
+    if (tab === 'rebuild') return origin === null ? <RebuildPanel {...handle} {...experiment} text={text} /> : <OwnRebuild isDraft={isDraft} onBuild={onBuild} build={build} />;
+    if (tab === 'compare') return origin === null ? <ComparePanel {...handle} {...experiment} text={text} /> : <OwnCompare {...handle} origin={origin} trial={experiment.trial} words={{ t: build, text }} />;
     if (tab === 'vibration') return <VibrationPanel {...handle} text={text} />;
     return (
       <div className="text-xs">

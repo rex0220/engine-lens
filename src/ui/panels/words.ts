@@ -1,12 +1,14 @@
-import { FUELS, STARTS, SUPPLIES } from '../../engine';
+import { type Fields, FUELS, STARTS, SUPPLIES } from '../../engine';
+import { differing, type Origin, settingsOf } from '../../share/experiment';
 import { type Difference, type Field, formOf, type Place } from '../../share/fields';
 import { LAYOUT_IDS } from '../../share/layout';
-import { BUILD_TEXTS, type BuildText, type Language, nameField, nameFully, shortValue, type Text, TEXTS } from '../../text';
+import { BUILD_TEXTS, type BuildText, type Language, nameField, nameFully, shortValue, type Text, TEXTS, unitAt } from '../../text';
+import { fixed, UNITS } from '../../text/format';
 import type { Deed } from '../model/draft';
 import type { Readable } from '../model/edit';
 import { type JsonTrouble, MAX_BYTES, MAX_DEPTH } from '../model/json-text';
 
-// 「作る」の画面で使う、名前と文（docs/architecture.md 11.3〜11.5）。文は src/text/ にあり、ここでは、画面のモデルの値を当てはめる。
+// 「作る」の画面と、自分のエンジンの欄で使う、名前と文（docs/architecture.md 11.3〜11.5）。文は src/text/ にあり、ここでは、画面のモデルの値を当てはめる。
 
 export interface Words {
   /** 「作る」の文 */
@@ -19,6 +21,8 @@ export const wordsFor = (language: Language): Words => ({ t: BUILD_TEXTS[languag
 /** 大きさ。上限を超えたものが「16 KB」にならないように、切り上げる */
 export const kilobytes = (bytes: number): string => `${Math.ceil((bytes / 1024) * 10) / 10} KB`;
 export const LIMIT = kilobytes(MAX_BYTES);
+/** 容積。「動かす」の排気量より、1 桁多く書く。小さい燃焼室の違いも見えるように */
+export const cc = (cubicMeters: number): string => `${fixed(UNITS.volume.convert(cubicMeters), 1)} cc`;
 
 /** 欄の HTML の ID。検査の結果から移るときに使う */
 export const fieldId = (place: Place, cylinder: number | null = null): string => `build-${place}${cylinder === null || cylinder === 0 ? '' : `-${cylinder + 1}`}`;
@@ -50,7 +54,25 @@ export function choicesOf({ t, text: { settings: s } }: Words, { place }: Field,
   }
 }
 /** 欄の値を、文の中に書く */
-export const valueText = (words: Words, field: Field, value: unknown, json: Readable['json']): string => shortValue(words.t, field, value, (each) => choicesOf(words, field, json).find(([key]) => key === each)?.[1]);
+export const valueText = (words: Words, field: Field, value: unknown, json: Fields): string => shortValue(words.t, field, value, (each) => choicesOf(words, field, json).find(([key]) => key === each)?.[1]);
+/** 欄の値を、単位を付けて書く。`json` は、その値の入っている定義 */
+export function fullText(words: Words, field: Field, value: unknown, json: Fields): string {
+  if (typeof value === 'number' && field.place === 'belt.slip') return words.text.settings.slip(value);
+  const written = valueText(words, field, value, json);
+  const unit = typeof value === 'number' ? unitAt(words.t, field.place) : '';
+  return written.endsWith(unit) ? written : `${written} ${unit}`;
+}
+/** 写した元の名前 */
+export function originName({ t, text }: Words, { sample, settings }: Origin): string {
+  const name = text.samples[sample];
+  return differing(settingsOf(sample), settings).length === 0 ? name : t.rebuilt(name);
+}
+/** 写した元と違う値の名前。形が違えば、同じ名前の別のもの（おもり、絞りの面積）に、どちらの形のものかを付ける */
+export function differenceName({ t }: Words, { field, form, cylinder }: Pick<Difference, 'field' | 'form' | 'cylinder'>, isOtherShape: boolean): string {
+  const name = nameFully(t, field, form, cylinder);
+  const isAmbiguous = isOtherShape && field.differsBy === 'shape' && field.shape === undefined && name === nameFully(t, field, { ...form, isRotary: !form.isRotary }, cylinder);
+  return isAmbiguous ? t.ofShape(name, form.isRotary) : name;
+}
 
 /** 並びや燃料を替えて、一緒に変わった欄の名前。気筒の ID は、1 つにまとめる */
 export const changedNames = ({ t }: Words, differences: readonly Difference[], chosen: Field): readonly string[] => [

@@ -168,7 +168,7 @@ describe('フォーカスと読み上げ（BLD-10、3bB-14 の表）', () => {
     open();
     copySample('six-1');
     const written = jsonText();
-    const title = within(region(t.check.title)).getByRole('heading');
+    const title = within(region(t.check.title)).getByRole('heading', { level: 2 });
     const slowly = (text: string): void => {
       setCost(7);
       write(text);

@@ -1,6 +1,9 @@
 import type { Field, Form } from '../../share/fields';
 import { buildEngine, differing, type Origin, type Settings, settingsOf } from '../../share/experiment';
 import { isSampleId } from '../../samples';
+import { checkDefinition, type Engine } from '../../engine';
+import { writeOwn } from '../../share/own';
+import { readJson } from './json-text';
 
 // 作りかけのエンジンと、その履歴（BLD-07・BLD-08、docs/architecture.md 11.4）。動いているエンジンとは別に持つ。Watch Lens のものを写して直した。
 
@@ -44,7 +47,7 @@ export const isWholeChange = (inputType: string): boolean => WHOLE_CHANGES.inclu
 
 export const beginDrafts = (now: Draft): Drafts => ({ past: [], now, future: [], typing: null });
 const kept = (past: readonly Step[]): readonly Step[] => past.slice(-KEPT);
-const isSameOrigin = (one: Origin, other: Origin): boolean => one.sample === other.sample && differing(one.settings, other.settings).length === 0;
+export const isSameOrigin = (one: Origin, other: Origin): boolean => one.sample === other.sample && differing(one.settings, other.settings).length === 0;
 const isSame = (one: Draft | undefined, other: Draft): boolean => one?.text === other.text && isSameOrigin(one.origin, other.origin);
 
 /** 変える。`typing` は、打っている欄の名前。貼り付け・写す・ファイル・ボタンなど、それだけで 1 回のものは省く */
@@ -70,6 +73,14 @@ export function redoDraft(drafts: Drafts): Drafts {
   const { past, now, future } = drafts;
   const [next, ...rest] = future;
   return next === undefined ? leaveField(drafts) : { past: kept([...past, { draft: now, deed: next.deed }]), now: next.draft, future: rest, typing: null };
+}
+
+/** 作りかけが、動いているエンジンと同じものか。定義は、書き方でなく、値で比べる。写した元も比べる */
+export function isRunning({ text, origin }: Draft, engine: Engine, from: Origin): boolean {
+  if (!isSameOrigin(origin, from)) return false;
+  const read = readJson(text);
+  const checked = read.ok ? checkDefinition(read.value) : null;
+  return checked?.ok === true && writeOwn(checked.definition) === writeOwn(engine.definition);
 }
 
 /** ブラウザーに覚える形の版 */

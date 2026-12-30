@@ -1,5 +1,5 @@
 import { type Fields, isFields, type Path } from '../../engine';
-import { buildEngine, type Origin } from '../../share/experiment';
+import { checkBuild, type Origin } from '../../share/experiment';
 import { type Difference, type Field, pathOf } from '../../share/fields';
 import { SAMPLES } from '../../samples';
 import { type JsonNode, laidOut, nodeAt, rewritten } from './json-text';
@@ -57,9 +57,9 @@ const definitions = new WeakMap<Origin, Fields>();
 export function definitionOf(origin: Origin): Fields {
   const known = definitions.get(origin);
   if (known !== undefined) return known;
-  const result = buildEngine(origin.sample, origin.settings);
-  if (!result.ok) throw new Error(`写した元の値が検査を通りません: ${JSON.stringify(result.diagnostics)}`);
-  const definition = result.engine.definition as unknown as Fields;
+  const checked = checkBuild(origin.sample, origin.settings);
+  if (!checked.ok) throw new Error(`写した元の値が検査を通りません: ${JSON.stringify(checked.diagnostics)}`);
+  const definition = checked.definition as unknown as Fields; // 動かせるかどうかは、写したときに調べてある
   definitions.set(origin, definition);
   return definition;
 }

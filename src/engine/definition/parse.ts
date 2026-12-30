@@ -20,7 +20,7 @@ export type ParseResult =
   | { readonly ok: false; readonly diagnostics: readonly Diagnostic[] };
 /** すぐ済むところまでの結果（AD-66）。`rest` は、初めの状態を作る、残りの検査。`next()` の 1 回が、長くて 15° の 1 区間で、終わると結果を返す */
 export type Checked =
-  | { readonly ok: true; readonly rest: Generator<void, ParseResult> }
+  | { readonly ok: true; readonly definition: EngineDefinition; readonly rest: Generator<void, ParseResult> }
   | { readonly ok: false; readonly diagnostics: readonly Diagnostic[] };
 
 /** 燃料によって、書けないことのある項目と、書ける燃料（DEF-12〜14） */
@@ -280,5 +280,6 @@ export function checkDefinition(input: unknown): Checked {
   } as unknown as EngineDefinition;
   const unsupported = unsupportedIn(definition);
   if (unsupported.length > 0) return failed(unsupported);
-  return { ok: true, rest: checkStart(compileEngine(definition)) };
+  const engine = compileEngine(definition);
+  return { ok: true, definition: engine.definition, rest: checkStart(engine) };
 }

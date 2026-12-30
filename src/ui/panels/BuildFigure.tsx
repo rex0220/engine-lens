@@ -2,30 +2,27 @@ import { type MouseEvent, useMemo } from 'react';
 import { type Engine, isHydrogen } from '../../engine';
 import type { PartKey } from '../../share/fields';
 import { type Language, textFor } from '../../text';
-import { fixed, UNITS } from '../../text/format';
 import { useSize } from '../hooks/use-size';
 import { sceneOf } from '../model/scene';
+import { volumesOf } from '../model/volumes';
 import { Cutaway } from './Cutaway';
 import { Panel } from './Panel';
 import { partAt } from './pick';
 import { RotaryFigure } from './RotaryFigure';
 import { TIMING_HEIGHT, TimingChart } from './TimingChart';
-import type { Words } from './words';
+import { cc, type Words } from './words';
 
 // 「作る」の図: 断面図と、時期の図と、容積の数（BLD-02、docs/architecture.md 11.5）。
 
-/** 容積。「動かす」の排気量より、1 桁多く書く。小さい燃焼室の違いも見えるように */
-const cc = (cubicMeters: number): string => `${fixed(UNITS.volume.convert(cubicMeters), 1)} cc`;
-
 /** 容積の数の行。ロータリーは、部屋の数を掛けず、出力軸 2 回転ぶんを書く（3bB-01） */
-export function volumesText({ definition, chambers, period, rotor }: Engine, { t: { figure: t } }: Words): string {
-  const [least, most] = [0, period / 4].map((angle) => chambers[0].shapeAt(angle).volume) as [number, number];
-  const swept = most - least;
-  if (rotor !== null || !('cylinders' in definition)) return t.rotary(cc(swept), cc(2 * swept), cc(least));
+export function volumesText(engine: Engine, { t: { figure: t } }: Words): string {
+  const { definition } = engine;
+  const { least, one, turns } = volumesOf(engine);
+  if (!('cylinders' in definition)) return t.rotary(cc(one), cc(turns), cc(least));
   const { cylinders } = definition;
-  if (cylinders.length === 1) return t.single(cc(swept), cc(least));
+  if (cylinders.length === 1) return t.single(cc(one), cc(least));
   const order = [...cylinders].sort((one, other) => one.delay - other.delay).map(({ id }) => id);
-  return t.multi(cc(swept), cc(cylinders.length * swept), cc(least), order.join('-'));
+  return t.multi(cc(one), cc(turns), cc(least), order.join('-'));
 }
 function captionOf(engine: Engine, { t: { figure: t }, text: { gap } }: Words): string {
   const { captions } = t;

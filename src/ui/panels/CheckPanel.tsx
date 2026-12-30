@@ -1,8 +1,10 @@
 import type { Ref } from 'react';
-import type { Diagnostic } from '../../engine';
-import { namePlace } from '../../text';
+import type { Diagnostic, Engine } from '../../engine';
+import { type Language, namePlace, textFor } from '../../text';
+import { fineDegrees } from '../../text/format';
 import type { Findings } from '../hooks/use-check';
 import { type JsonTrouble, lineAt } from '../model/json-text';
+import { type Note, notesOf } from '../model/notes';
 import { Panel } from './Panel';
 import { troubleText, type Words } from './words';
 
@@ -33,15 +35,42 @@ const Row = ({ kind, place, problem, onGo, words: { t } }: RowProps) => (
   </button>
 );
 
+/** 検査を通ったエンジンの、注意（BLD-05、11.6） */
+function Notes({ engine, language, words: { t: { check: { notes: t } } } }: { readonly engine: Engine; readonly language: Language; readonly words: Words }) {
+  const write = (note: Note): string => {
+    switch (note.kind) {
+      case 'omitted':
+        return textFor(language, engine, true).values.omitted[note.what];
+      case 'latePort':
+        return t.latePort(fineDegrees(note.degrees));
+      default:
+        return t[note.kind];
+    }
+  };
+  return (
+    <div className="mt-1">
+      <h3 className="font-semibold text-muted">{t.title}</h3>
+      <ul aria-label={t.title} className="ml-4 list-disc leading-5">
+        {notesOf(engine).map((note) => (
+          <li key={note.kind}>{write(note)}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 interface CheckPanelProps {
   readonly findings: Findings;
+  /** 検査を通った、最後のエンジン */
+  readonly last: Engine | null;
+  readonly language: Language;
   readonly headingRef: Ref<HTMLHeadingElement>;
   readonly onTrouble: (trouble: JsonTrouble) => void;
   readonly onFound: (diagnostic: Diagnostic) => void;
   readonly words: Words;
 }
 
-export function CheckPanel({ findings, headingRef, onTrouble, onFound, words }: CheckPanelProps) {
+export function CheckPanel({ findings, last, language, headingRef, onTrouble, onFound, words }: CheckPanelProps) {
   const { text, trouble, value, found } = findings;
   const { t } = words;
   const placeOf = (each: JsonTrouble): string => {
@@ -54,6 +83,7 @@ export function CheckPanel({ findings, headingRef, onTrouble, onFound, words }: 
     <Panel title={t.check.title} headingRef={headingRef} area="check" scrolls>
       <div className="text-xs">
         {isClean ? <p className="text-muted">{t.check.clean}</p> : null}
+        {isClean && last !== null ? <Notes engine={last} language={language} words={words} /> : null}
         {isClean ? null : (
           <ul aria-label={t.check.list} className="flex flex-col gap-0.5">
             {trouble === null ? null : (

@@ -1,7 +1,8 @@
-import { type ChamberState, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeBetween, trace, type Trace } from '../../engine';
+import { type ChamberState, type Engine, type HistoryRecord, inspect, type State, type Stroke, strokeBetween, type Trace } from '../../engine';
 import { angleIn, cylinderCycle, eventOf, type IgnitionPhase, newsIn, type Passage, phaseOf, valveNewsIn } from '../../explain';
 import type { Player } from './player';
 import { travelled } from './reel';
+import { recall, retrace } from './retrace';
 
 // 直近の区間の、途中の値（docs/architecture.md 5.8）。波形・PV 線図・値の欄・解説で使う。
 // いまの記録から 2 サイクル（ピストンなら 1,440°）さかのぼるぶんだけを持ち、範囲から外れたら捨てる。
@@ -52,8 +53,15 @@ export interface Span {
 }
 
 export interface Recent {
-  /** 記録 `position` までの区間。`cylinder` は、途中の値を読む気筒（0 から数える） */
+  /** 記録 `position` までの区間。`cylinder` は、途中の値を読む気筒（0 から数える）。`fill()` の途中なら、求めた所まで */
   at(position: number, cylinder?: number): Span;
+  /**
+   * 記録 `position` までの区間を、新しい順に求める。`hasTime` が偽なら、そこで止めて false を返す。続きは、また呼ぶ（BLD-09、11.6）。
+   * `least` は、時間が無くても求める区間の数
+   */
+  fill(position: number, hasTime: () => boolean, least?: number): boolean;
+  /** 求めている途中か */
+  readonly isFilling: boolean;
 }
 
 /** 状態から、図に描く値を読む。`cycle` は、角度を数える気筒のサイクル。 */
@@ -88,7 +96,7 @@ interface Traced {
   readonly sections: Section[];
 }
 function traceFrom(engine: Engine, from: State, position: number): Traced {
-  const result = trace(engine, from);
+  const result = retrace(engine, from);
   if (result === null) throw new Error('記録にある区間を、計算し直せません');
   return { position, from, result, sections: [] };
 }
@@ -146,46 +154,104 @@ export function averageOf(sections: readonly Section[], period: number): Average
 }
 
 const NOTHING: Span = Object.freeze({ near: [], far: [] });
+/** 途中でやめた範囲のものを、控えておく数の上限。2 サイクルは、ふつう 144 区間まで */
+const MOST_KEPT = 600;
 
-export function createRecent(history: Pick<Player, 'engine' | 'oldest' | 'recordAt'>): Recent {
+/** 計算し直した区間を探す。無ければ undefined */
+type Finder = (position: number, from: State) => Traced | undefined;
+/** 計算し直した区間を、見せ合う仲間。図は見ている記録のまわりを、「前と後」は最新の記録のまわりを持つ */
+export type Shelf = Finder[];
+
+/** 1 つの記録からさかのぼる範囲。`near` と `far` は、新しい順 */
+interface Range {
+  readonly record: HistoryRecord;
+  readonly near: Traced[];
+  readonly far: Traced[];
+  readonly used: Map<number, Traced>;
+  /** 次に見る記録の番号と、そこまでに進んだ角度の大きさの合計（度） */
+  next: number;
+  sum: number;
+  isWhole: boolean;
+  /** 気筒ごとに読んだもの。範囲が延びたら作り直す */
+  spans: Span[];
+}
+
+export function createRecent(history: Pick<Player, 'engine' | 'oldest' | 'recordAt'>, shelf: Shelf = []): Recent {
   const { engine } = history;
   const { period } = engine;
-  /** 終わりの記録の番号から引く */
+  /** 前の範囲で求めたもの。終わりの記録の番号から引く */
   let kept = new Map<number, Traced>();
-  /** 前に求めた範囲。`spans` は、気筒ごと */
-  let last: { readonly record: HistoryRecord; readonly near: readonly Traced[]; readonly far: readonly Traced[]; readonly spans: Span[] } | null = null;
+  let range: Range | null = null;
 
-  const collect = (record: HistoryRecord): NonNullable<typeof last> => {
-    const { position } = record;
-    const [near, far]: [Traced[], Traced[]] = [[], []];
-    const used = new Map<number, Traced>();
+  const find: Finder = (position, from) => {
+    const found = range?.used.get(position) ?? kept.get(position);
+    return found?.from === from ? found : undefined;
+  };
+  shelf.push(find);
+  const search: Finder = (position, from) => {
+    for (const look of shelf) {
+      const found = look(position, from);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+  /** 新しい範囲を始める。途中でやめた範囲のものも、次に使えるように控えておく */
+  const open = (record: HistoryRecord): Range => {
+    if (range !== null) for (const [at, traced] of range.used) kept.set(at, traced);
+    for (const at of kept.keys()) {
+      if (kept.size <= MOST_KEPT) break;
+      kept.delete(at);
+    }
+    return { record, near: [], far: [], used: new Map(), next: record.position, sum: 0, isWhole: false, spans: [] };
+  };
+  /** 範囲を、時間のあるだけ延ばす */
+  const extend = (target: Range, hasTime: () => boolean, least: number): void => {
+    let rest = least;
     // 向きによらず、進んだ大きさを足す。区間は途中で切らない（1A-07）
-    for (let at = position, sum = 0; at > history.oldest && sum < 2 * period; at -= 1) {
+    for (; target.next > history.oldest && target.sum < 2 * period; target.next -= 1) {
+      const at = target.next;
       const { cause, state } = history.recordAt(at);
       if (cause.type !== 'section') continue;
       const { state: from } = history.recordAt(at - 1);
-      const before = kept.get(at);
-      const traced = before?.from === from ? before : traceFrom(engine, from, at);
-      used.set(at, traced);
-      (sum < period ? near : far).push(traced);
-      sum += travelled(from, state, period);
+      let traced = search(at, from);
+      if (traced === undefined) {
+        // 図の動きのために求めたばかりの区間なら、時間はかからない
+        if (recall(engine, from) === undefined) {
+          if (rest <= 0 && !hasTime()) return;
+          rest -= 1;
+        }
+        traced = traceFrom(engine, from, at);
+      }
+      target.used.set(at, traced);
+      (target.sum < period ? target.near : target.far).push(traced);
+      target.sum += travelled(from, state, period);
+      target.spans = [];
     }
-    kept = used;
-    return { record, near: near.reverse(), far: far.reverse(), spans: [] };
+    target.isWhole = true;
+    kept = target.used; // 範囲から外れたものは捨てる
   };
 
+  const fill: Recent['fill'] = (position, hasTime, least = 0) => {
+    // まとめて進めている間に、始めたところの記録が消えることがある
+    if (position < history.oldest) return true;
+    const record = history.recordAt(position);
+    if (range?.record !== record) range = open(record);
+    if (!range.isWhole) extend(range, hasTime, least);
+    return range.isWhole;
+  };
   return {
     at(position, cylinder = 0) {
-      // まとめて進めている間に、始めたところの記録が消えることがある
-      if (position < history.oldest) {
-        if (last?.record.position !== position) return NOTHING;
-      } else {
-        const record = history.recordAt(position);
-        if (last?.record !== record) last = collect(record);
+      if (position < history.oldest ? range?.record.position !== position : range?.record !== history.recordAt(position)) {
+        if (position < history.oldest) return NOTHING;
+        fill(position, () => true);
       }
-      const { near, far, spans } = last;
-      const read = (parts: readonly Traced[]): readonly Section[] => parts.map((traced) => sectionOf(engine, traced, cylinder));
+      const { near, far, spans } = range as Range;
+      const read = (parts: readonly Traced[]): readonly Section[] => parts.map((traced) => sectionOf(engine, traced, cylinder)).reverse();
       return (spans[cylinder] ??= { near: read(near), far: read(far) });
+    },
+    fill,
+    get isFilling() {
+      return range !== null && !range.isWhole;
     },
   };
 }

@@ -153,11 +153,16 @@ export const ja = {
     manual: '自動でコピーできませんでした。この URL を、選んでコピーしてください。',
     address: 'コピーする URL',
     tooFar: 'この状態は URL にできません。時間、サイクルの数、温度などが、URL で扱える範囲を超えています。',
+    /** ここから 3 つは、自分のエンジンのときだけ（11.7） */
+    tooLong: 'この状態は URL にできません。エンジンの名前や気筒の ID が長く、URL に書ける 2,000 文字を超えます。「作る」でファイルに書き出すと、エンジンを渡せます。',
+    short: '長いので、直前の記録は入れていません。開いた人は、1 つ戻れません。',
+    checking: '共有されたエンジンを調べています。',
     problems: {
       unreadable: '共有 URL を読めませんでした。途中で切れているか、書き換わっています。',
       newer: 'この共有 URL は、新しい版の Engine Lens で作られています。ページを読み直すと、開けることがあります。',
       'unknown-sample': 'この共有 URL の実験は、この版の Engine Lens にはありません。',
       'out-of-range': 'この共有 URL は、組み替えの値が範囲の外なので、開けません。',
+      unfit: 'この共有 URL は、エンジンの値が検査を通らないので、開けません。',
       impossible: 'この共有 URL は、ありえない状態を指しているので、開けません。',
     } satisfies Record<ShareProblem, string>,
     /** 開けなかったときに、代わりに出しているもの */
@@ -214,6 +219,8 @@ export const ja = {
   story: {
     title: '解説',
     skipping: (done: number, whole: number) => `まとめて進めています: ${done} / ${whole} サイクル`,
+    /** 次の行程まで進めている間と、直近の区間を計算し直している間（11.6） */
+    working: '計算しています',
     /** 何サイクル目か。`before` は、始めた所より前へ逆転したとき */
     cycle: { nth: (count: string) => `${count} サイクル目`, before: (count: string) => `始めた所より ${count} サイクル前` },
     /** 何サイクル目の、どの気筒か。後ろに、行程の名前か角度が続く。1 気筒なら `n` は null */
@@ -471,8 +478,8 @@ export const ja = {
     delay: { title: '着火まで', text: (angle: string | null, time: string) => (angle === null ? time : `${angle}・${time}`) },
     knock: 'ノッキング',
     note: '長さと動きは計算のとおり。厚み、弁の動き、はずみ車とおもりの大きさは模式です。',
-    /** 2 気筒以上のときに足す */
-    enlarged: '小さい気筒を、1 気筒のときと同じ大きさに拡大しています。',
+    /** 図の大きさのこと。1 気筒の実験は、どれも同じ太さなので、書かない */
+    enlarged: (isMulti: boolean): string | null => (isMulti ? '小さい気筒を、1 気筒のときと同じ大きさに拡大しています。' : null),
     /** 自然着火を計算する実験のときに足す */
     marks: '霧・炎・ノッキングの印も模式で、どこから火が付くかは計算していません。',
     /** 水素の実験のときに足す */

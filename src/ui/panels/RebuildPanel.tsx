@@ -99,12 +99,18 @@ function ChoiceField<K extends string>({ label, value, choices, names, note = nu
   );
 }
 
-/** 自分のエンジンのときの、組み替えの欄。値は「作る」で変える（11.6） */
-export const OwnRebuild = ({ onBuild, build: { ownRebuild: t } }: { readonly onBuild: () => void; readonly build: BuildText }) => (
+interface OwnRebuildProps {
+  /** 作りかけが、動いているエンジンと同じか。違えば、写してから移る（11.6） */
+  readonly isDraft: boolean;
+  readonly onBuild: () => void;
+  readonly build: BuildText;
+}
+/** 自分のエンジンのときの、組み替えの欄。値は「作る」で変える */
+export const OwnRebuild = ({ isDraft, onBuild, build: { ownRebuild: t } }: OwnRebuildProps) => (
   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
     <p className="text-muted">{t.note}</p>
     <Button className="py-0.5" onClick={onBuild}>
-      {t.open}
+      {isDraft ? t.open : t.copy}
     </Button>
   </div>
 );

@@ -2,12 +2,11 @@ import { useState } from 'react';
 import { checkDefinition, type Diagnostic, type Engine, isFields, type ParseResult } from '../../engine';
 import type { Readable } from '../model/edit';
 import { type JsonTrouble, readJson } from '../model/json-text';
+import { pace } from './pace';
 
 // 作りかけの検査（BLD-04・BLD-09、AD-66、docs/architecture.md 11.4）。
-// 読み取りと、すぐ済むところは、変えたその場で行う。初めの状態を作るところは、1 回の描画で `BUDGET` ミリ秒ぶんまで進めて、次の描画を待つ。時刻を読むのは、このファイルと use-player.ts だけ。
+// 読み取りと、すぐ済むところは、変えたその場で行う。初めの状態を作るところは、描画のたびに少しずつ進める（pace.ts）。
 
-/** 1 回の描画で、検査に使う時間の目安（ミリ秒） */
-const BUDGET = 12;
 /** これより長くかかるときだけ、「調べています」と出す（ミリ秒） */
 const SLOW = 200;
 
@@ -67,27 +66,14 @@ export function createChecker(): Checker {
     const checked = checkDefinition(value);
     if (!checked.ok) return finish(checked);
 
-    const began = performance.now();
-    /** 時間のあるだけ進める。終われば true */
-    const work = (): boolean => {
-      const deadline = performance.now() + BUDGET;
-      do {
-        const step = checked.rest.next();
-        if (step.done === true) {
-          finish(step.value);
-          return true;
-        }
-      } while (performance.now() < deadline);
-      return false;
-    };
-    if (work()) return;
-    put({ readable, isWorking: true, isSlow: false, engine: null });
-    const draw = (): void => {
-      if (mine !== turn || work()) return;
-      if (!state.isSlow && performance.now() - began > SLOW) put({ isSlow: true });
-      requestAnimationFrame(draw);
-    };
-    requestAnimationFrame(draw);
+    pace(checked.rest, {
+      isWanted: () => mine === turn,
+      onWait: () => put({ readable, isWorking: true, isSlow: false, engine: null }),
+      onFrame: (spent) => {
+        if (!state.isSlow && spent > SLOW) put({ isSlow: true });
+      },
+      onDone: finish,
+    });
   };
   return {
     read: () => state,

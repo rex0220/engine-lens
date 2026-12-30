@@ -61,8 +61,9 @@ function Caption({ look: { figure, wave, cylinder }, engine, text }: { readonly 
   const extra = (note: string): string => (isMulti ? `${text.gap}${note}` : '');
   if (figure === 'section') {
     if (engine.rotor !== null) return text.rotary.note;
+    const enlarged = text.cutaway.enlarged(isMulti);
     const marks = canAutoignite(engine) ? text.cutaway.marks : isHydrogen(engine) ? text.cutaway.hydrogenMarks : null;
-    return `${engine.valveTrain === null ? text.cutaway.note : text.cutaway.belt.note}${extra(text.cutaway.enlarged)}${marks === null ? '' : `${text.gap}${marks}`}`;
+    return `${engine.valveTrain === null ? text.cutaway.note : text.cutaway.belt.note}${enlarged === null ? '' : `${text.gap}${enlarged}`}${marks === null ? '' : `${text.gap}${marks}`}`;
   }
   if (figure === 'wave') return `${text.wave.note}${wave === 'torque' ? `${text.wave.torqueNote}${extra(text.wave.cylinderNote(cylinder + 1))}` : ''}`;
   if (figure === 'row') return text.row.note;

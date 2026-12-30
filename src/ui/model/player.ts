@@ -1,7 +1,8 @@
-import { type ControlChanges, type ControlKey, controlOf, createSession, type Engine, type Halt, type HistoryRecord, initialState, type Opening, type State, trace } from '../../engine';
+import { type ControlChanges, type ControlKey, controlOf, createSession, type Engine, type Halt, type HistoryRecord, initialState, type Opening, type State, type Trace } from '../../engine';
 import { collisionOf, hasEnded } from '../../explain';
 import { createLandmarks, type Landmark } from './landmarks';
 import { elapsedOf, type Leg, type Shown, shownIn, travelled } from './reel';
+import { retrace } from './retrace';
 
 // 再生（docs/architecture.md 5.5・9.2）。過ぎた秒数を受け取って進める。時計も DOM も使わない。
 //
@@ -53,7 +54,7 @@ export interface Player {
   /** 図が一度でも見せ終えた、いちばん新しい記録の番号。`Run` で計算したばかりの区間を見せている間だけ、`latest` より前になる（5.11） */
   readonly seen: number;
   readonly slowness: Slowness;
-  /** まとめて進めている間の、進んだサイクルの数（切り捨て）と、進めるサイクルの数 */
+  /** まとめて進めている間の、進んだサイクルの数（切り捨て）と、進めるサイクルの数。次の行程まで進めている途中なら null */
   readonly progress: { readonly done: number; readonly whole: number } | null;
   /** 最後の操作で、進めなくなった理由。当たっている状態を開いた直後も、`collided` */
   readonly halt: Halt | null;
@@ -68,6 +69,8 @@ export interface Player {
   readonly firstControl: number | null;
   /** 途中の状態から始めたか（共有 URL）。それより前の記録は、初めから無い。`Reset` すると偽になる */
   readonly isOpened: boolean;
+  /** 開いた後か、`Reset` の後に、1 区間でも動かしたか（AD-64） */
+  readonly hasRun: boolean;
   /** 渡された直前の記録を、使わなかったか */
   readonly droppedBefore: boolean;
 
@@ -76,8 +79,11 @@ export interface Player {
   pause(): void;
   step(): void;
   stepBack(): void;
-  /** 気筒 `cylinder`（0 から数える）の、次の上死点か下死点、または速さが 0 になるまで進める（STP-11） */
-  nextStroke(cylinder?: number): void;
+  /**
+   * 気筒 `cylinder`（0 から数える）の、次の上死点か下死点、または速さが 0 になるまで進める（STP-11）。
+   * `hasTime` が偽になったら、残りは、まとめて進めるときと同じように `advance()` で進める（11.6）
+   */
+  nextStroke(cylinder?: number, hasTime?: () => boolean): void;
   /** `cycles` サイクルぶん、途中を見せずに進める（UI-02） */
   skip(cycles: number): void;
   /** 残っている記録へ移る。範囲の外なら、いちばん近いところへ */
@@ -118,6 +124,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
   let slowness: Slowness = 50;
   let isAnimated = true;
   let isOpened = session.record(session.oldest).cause.type === 'opened';
+  let hasRun = false;
   // 当たっている状態から始まるのは、共有 URL で開いたとき。初めから、進めないわけを書く（9.5）
   let halt: Halt | null = collisionOf(engine, session.current.state) === null ? null : 'collided';
   /** これから図に見せる区間。先頭を `spent` 秒見せた */
@@ -139,6 +146,8 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
   })();
   /** まとめて進めている間の、進んだ角度と、進める角度（度） */
   let skipping = { done: 0, whole: 0 };
+  /** 次の行程まで進めている途中。`first` は、始めた記録の番号 */
+  let striding: { readonly cylinder: number; readonly first: number } | null = null;
   /** `wait` は、記録にするまでの秒数。つかんでいる間は null */
   let draft: (Draft & { readonly wait: number | null }) | null = null;
   /** いまの記録そのもの */
@@ -160,6 +169,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
   /** 図の動きを打ち切り、いまの記録を見せる。 */
   const settle = (): void => {
     motion = 'still';
+    striding = null;
     legs = [];
     spent = 0;
     carry = 0;
@@ -196,11 +206,31 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
 
   /** `from` から、記録 `position` までの区間。計算できないか、見せる時間が無ければ、何も見せない。 */
   const legsFrom = (from: State, position: number, secondsFor: (elapsed: number) => number, isBackward = false): Leg[] => {
-    const traced = trace(engine, from);
+    const traced = retrace(engine, from);
     if (traced === null) return [];
     const { points, events, elapsed } = traced;
     const seconds = secondsFor(elapsed);
     return seconds > 0 ? [{ position, points, events, seconds, isBackward }] : [];
+  };
+  /** 見せるときに初めて、途中の点を求める区間。何区間もまとめて見せるときに使う（11.6） */
+  const legLater = (from: State, position: number, seconds: number): Leg => {
+    let traced: Trace | null = null;
+    const read = (): Trace => {
+      traced ??= retrace(engine, from);
+      if (traced === null) throw new Error('記録にある区間を、計算し直せません');
+      return traced;
+    };
+    return {
+      position,
+      seconds,
+      isBackward: false,
+      get points() {
+        return read().points;
+      },
+      get events() {
+        return read().events;
+      },
+    };
   };
   const running = (elapsed: number): number => Math.min(elapsed * slowness, LONGEST_SECONDS);
   const show = (next: Leg[]): void => {
@@ -210,11 +240,16 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     look();
   };
 
+  /** 1 つ進む。残っている記録があれば、それをたどる */
+  const stepOn = (): void => {
+    halt = session.step();
+    hasRun ||= halt === null;
+  };
   /** `Run` の次の区間へ移る。操作の記録には、見せるものが無い。 */
   const continueRun = (): void => {
     const from = session.current.state;
     const { latest } = session;
-    halt = session.step();
+    stepOn();
     isFresh = session.latest > latest;
     if (halt !== null) motion = 'still';
     else if (session.current.cause.type === 'section') legs = legsFrom(from, session.current.position, running);
@@ -248,11 +283,36 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     if (motion === 'follow' && legs.length === 0) settle();
     carry = rest;
   };
+  /** 次の行程まで進める。終われば、進んだ区間を続けて見せる。 */
+  const strideOn = (cylinder: number, first: number, hasTime: () => boolean): void => {
+    do {
+      stepOn();
+      if (halt !== null || session.endsStroke(cylinder)) {
+        showStroke(first);
+        return;
+      }
+    } while (hasTime());
+    motion = 'skip';
+    striding = { cylinder, first };
+  };
+  const showStroke = (first: number): void => {
+    striding = null;
+    const sections: { readonly from: State; readonly position: number; readonly size: number }[] = [];
+    // 履歴の上限で、始めたところの記録が消えていることがある
+    const start = Math.max(first, session.oldest);
+    for (let from = session.record(start), position = start + 1; position <= session.current.position; position += 1) {
+      const next = session.record(position);
+      if (next.cause.type === 'section') sections.push({ from: from.state, position, size: travelled(from.state, next.state, engine.period) });
+      from = next;
+    }
+    const whole = sections.reduce((sum, { size }) => sum + size, 0);
+    show(sections.filter(({ size }) => size > 0).map(({ from, position, size }) => legLater(from, position, (STROKE_SECONDS * size) / whole)));
+  };
   /** まとめて進める。1 件ごとに、終わるかどうかを見る。 */
   const skipOn = (hasTime: () => boolean): void => {
     do {
       const from = session.current.state;
-      halt = session.step();
+      stepOn();
       const { cause, state } = session.current;
       if (halt === null && cause.type === 'section') skipping.done += travelled(from, state, engine.period);
       if (halt !== null || skipping.done >= skipping.whole || (cause.type === 'section' && hasEnded(engine, state))) {
@@ -290,7 +350,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       return slowness;
     },
     get progress() {
-      return motion === 'skip' ? { done: Math.floor(skipping.done / engine.period), whole: skipping.whole / engine.period } : null;
+      return motion === 'skip' && striding === null ? { done: Math.floor(skipping.done / engine.period), whole: skipping.whole / engine.period } : null;
     },
     get halt() {
       return halt;
@@ -310,6 +370,9 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     },
     get isOpened() {
       return isOpened;
+    },
+    get hasRun() {
+      return hasRun;
     },
     droppedBefore: session.droppedBefore,
 
@@ -334,7 +397,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     step() {
       if (!begin()) return;
       const from = session.current.state;
-      halt = session.step();
+      stepOn();
       if (halt === null) show(session.current.cause.type === 'section' ? legsFrom(from, session.current.position, () => STEP_SECONDS) : []);
     },
     stepBack() {
@@ -342,20 +405,8 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       const { cause, position } = session.current;
       if (session.stepBack()) show(cause.type === 'section' ? legsFrom(session.current.state, position, () => STEP_SECONDS, true) : []);
     },
-    nextStroke(cylinder) {
-      if (!begin()) return;
-      const first = session.current.position;
-      halt = session.nextStroke(cylinder);
-      const sections: { readonly from: State; readonly position: number; readonly size: number }[] = [];
-      // 履歴の上限で、始めたところの記録が消えていることがある
-      const start = Math.max(first, session.oldest);
-      for (let from = session.record(start), position = start + 1; position <= session.current.position; position += 1) {
-        const next = session.record(position);
-        if (next.cause.type === 'section') sections.push({ from: from.state, position, size: travelled(from.state, next.state, engine.period) });
-        from = next;
-      }
-      const whole = sections.reduce((sum, { size }) => sum + size, 0);
-      show(sections.flatMap(({ from, position, size }) => legsFrom(from, position, () => (STROKE_SECONDS * size) / whole)));
+    nextStroke(cylinder = 0, hasTime = () => true) {
+      if (begin()) strideOn(cylinder, session.current.position, hasTime);
     },
     skip(cycles) {
       if (!begin()) return;
@@ -391,6 +442,7 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       halt = null;
       firstControl = null;
       isOpened = false;
+      hasRun = false;
       session.reset();
       landmarks.forgetLater();
       settle();
@@ -415,7 +467,8 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
     },
     advance(seconds, hasTime) {
       let rest = seconds;
-      if (motion === 'skip') skipOn(hasTime);
+      if (striding !== null) strideOn(striding.cylinder, striding.first, hasTime);
+      else if (motion === 'skip') skipOn(hasTime);
       // つまみの待ち時間が先に終われば、そこで記録にしてから、続きを見せる
       while (draft !== null && draft.wait !== null && draft.wait <= rest + SAME_MOMENT) {
         const { wait } = draft;

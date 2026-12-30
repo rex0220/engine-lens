@@ -2,7 +2,7 @@
 // 公開した版と、計算がビットまで同じかを調べる（TST-05、SHR-05、docs/architecture.md 6.9・7.9・8.9・9.9・10.9・11.9）。
 //
 // 使い方: node scripts/check-v1.mjs [比べるタグ]（書かなければ v1.0.0）
-// v1.0.0 とは 1 気筒を、v1.1.0 からは多気筒も、v1.2.0 からは自然着火も、v1.3.0 からは水素も、v1.4.0 からはベルトのずれも、v1.5.0 からはロータリーも比べる。Git のタグから src/ の一部を取り出し、いまのものと並べて動かす。同じ CPU の上で比べるので、動かすのは 1 つの CPU でよい（6.9）。
+// v1.0.0 とは 1 気筒を、v1.1.0 からは多気筒も、v1.2.0 からは自然着火も、v1.3.0 からは水素も、v1.4.0 からはベルトのずれも、v1.5.0 からはロータリーも、v1.6.0 からは自分のエンジン（でたらめな定義。AD-65）も比べる。Git のタグから src/ の一部を取り出し、いまのものと並べて動かす。同じ CPU の上で比べるので、動かすのは 1 つの CPU でよい（6.9）。
 // 1 つでも違えば、終わりの値を 1 にする。調べる組は、分けて同時に動かす。
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -38,10 +38,14 @@ const ROTARY_SECTIONS = 1440;
 const ROTARY_GROUPS = ['turned-1', 'turned-2', 'turned-3', 'turned-4'];
 const ROTARY_ENGINES = { count: 20, sections: 120 };
 const ROTARY_PARTS = [...ROTARY, 'urls-rotary', ...ROTARY_GROUPS];
+/** 自分のエンジンの組。形と燃料ごとに、範囲の全部から選んだ定義を、`own` の URL も通して比べる。重いものは台数を減らす（11.7） */
+const OWN = /** @type {const} */ (['gasoline', 'octane', 'belt', 'diesel', 'hydrogen', '2-360', '2-180', '4', '6', 'rotary']);
+const OWN_ENGINES = { count: 60, heavy: 16, sections: 60 };
+const OWN_PARTS = ['urls-own', ...OWN.map((kind) => `own-${kind}`)];
 /** 公開済みの URL の一覧の、ファイルの名前の頭 */
-const ADDRESSES = /** @type {Readonly<Record<string, string>>} */ ({ urls: '', 'urls-multi': 'v1.1.0-', 'urls-fired': 'v1.2.0-', 'urls-hydrogen': 'v1.3.0-', 'urls-belt': 'v1.4.0-', 'urls-rotary': 'v1.5.0-' });
+const ADDRESSES = /** @type {Readonly<Record<string, string>>} */ ({ urls: '', 'urls-multi': 'v1.1.0-', 'urls-fired': 'v1.2.0-', 'urls-hydrogen': 'v1.3.0-', 'urls-belt': 'v1.4.0-', 'urls-rotary': 'v1.5.0-', 'urls-own': 'v1.6.0-' });
 /** 数えるもの。0 のままなら、調べたつもりで、調べていない */
-const COUNTS = /** @type {const} */ (['区間', '逆転', '停止', '逆向きの区間', '負のサイクル', '途中の操作', '自然着火', '水素の着火', '弁の衝突', 'ロータリーの区間', '違い']);
+const COUNTS = /** @type {const} */ (['区間', '逆転', '停止', '逆向きの区間', '負のサイクル', '途中の操作', '自然着火', '水素の着火', '弁の衝突', 'ロータリーの区間', '自分のエンジン', '違い']);
 
 const [, , first = 'v1.0.0', folder] = process.argv;
 if (folder === undefined) await checkAll(first);
@@ -53,11 +57,12 @@ async function checkAll(TAG) {
   const hasHydrogen = hasFired && TAG !== 'v1.2.0';
   const hasBelt = hasHydrogen && TAG !== 'v1.3.0';
   const hasRotary = hasBelt && TAG !== 'v1.4.0';
-  const PARTS = [...SINGLE_PARTS, ...(TAG === 'v1.0.0' ? [] : MULTI_PARTS), ...(hasFired ? FIRED_PARTS : []), ...(hasHydrogen ? HYDROGEN_PARTS : []), ...(hasBelt ? BELT_PARTS : []), ...(hasRotary ? ROTARY_PARTS : [])];
+  const hasOwn = hasRotary && TAG !== 'v1.5.0';
+  const PARTS = [...SINGLE_PARTS, ...(TAG === 'v1.0.0' ? [] : MULTI_PARTS), ...(hasFired ? FIRED_PARTS : []), ...(hasHydrogen ? HYDROGEN_PARTS : []), ...(hasBelt ? BELT_PARTS : []), ...(hasRotary ? ROTARY_PARTS : []), ...(hasOwn ? OWN_PARTS : [])];
   const place = mkdtempSync(join(tmpdir(), 'engine-lens-v1-'));
   try {
     mkdirSync(join(place, 'src'));
-    const packed = execFileSync('git', ['archive', '--format=tar', TAG, 'src/engine', 'src/samples', 'src/share'], { cwd: ROOT, maxBuffer: 2 ** 28 });
+    const packed = execFileSync('git', ['archive', '--format=tar', TAG, 'src/engine', 'src/samples', 'src/share', ...(hasOwn ? ['tests/definitions.ts', 'tests/helpers.ts'] : [])], { cwd: ROOT, maxBuffer: 2 ** 28 });
     execFileSync('tar', ['-xf', '-', '-C', place], { input: packed });
 
     const waiting = [...PARTS];
@@ -77,7 +82,7 @@ async function checkAll(TAG) {
       show(name, counts);
     }
     show('合計', total);
-    const empty = COUNTS.filter((key) => key !== '違い' && (hasFired || key !== '自然着火') && (hasHydrogen || key !== '水素の着火') && (hasBelt || key !== '弁の衝突') && (hasRotary || key !== 'ロータリーの区間') && !((total[key] ?? 0) > 0));
+    const empty = COUNTS.filter((key) => key !== '違い' && (hasFired || key !== '自然着火') && (hasHydrogen || key !== '水素の着火') && (hasBelt || key !== '弁の衝突') && (hasRotary || key !== 'ロータリーの区間') && (hasOwn || key !== '自分のエンジン') && !((total[key] ?? 0) > 0));
     if (empty.length > 0) console.log(`調べていないもの: ${empty.join('・')}`);
     if (total['違い'] !== 0 || empty.length > 0) process.exitCode = 1;
   } finally {
@@ -118,13 +123,13 @@ async function checkPart(name, place) {
     load: (url, context, next) => next(url, url.endsWith('.json') ? { ...context, importAttributes: { type: 'json' } } : context),
   });
   const load = async (/** @type {string} */ root) => {
-    const [engine, samples, experiment, { decodeShare, encodeShare }] = await Promise.all(
-      ['engine/index', 'samples/index', 'share/experiment', 'share/index'].map((file) => import(pathToFileURL(join(root, 'src', `${file}.ts`)).href)),
+    const [engine, samples, experiment, { decodeShare, encodeShare }, { FIRST_LOOK } = {}] = await Promise.all(
+      ['engine/index', 'samples/index', 'share/experiment', 'share/index', ...(name.startsWith('own-') ? ['share/look'] : [])].map((file) => import(pathToFileURL(join(root, 'src', `${file}.ts`)).href)),
     );
     // v1.0.0 は、見本のエンジンを samples/ で作り、値を定義から読む。いまは、どちらも share/experiment.ts にある（AD-29）
     const { sampleEngine = experiment.sampleEngine } = samples;
     const settingsOf = (/** @type {string} */ id) => experiment.settingsOf(samples.sampleEngine === undefined ? id : sampleEngine(id).definition);
-    return { ...engine, SAMPLES: samples.SAMPLES, sampleEngine, buildEngine: experiment.buildEngine, settingsOf, decodeShare, encodeShare };
+    return { ...engine, SAMPLES: samples.SAMPLES, sampleEngine, buildEngine: experiment.buildEngine, settingsOf, decodeShare, encodeShare, FIRST_LOOK };
   };
   const [old, now] = [await load(place), await load(ROOT)];
   /** v1.0.0 には、気筒の番号も、気筒ごとの収支も無い */
@@ -208,6 +213,8 @@ async function checkPart(name, place) {
     for (const id of ['light-flywheel-1', 'early-spark-1']) runSample(id, 4800);
   } else if (ADDRESSES[name] !== undefined) {
     checkAddresses(ADDRESSES[name]);
+  } else if (name.startsWith('own-')) {
+    await checkOwn(name.slice('own-'.length));
   } else if (HYDROGEN_GROUPS.includes(name)) {
     checkRebuilt(30 + HYDROGEN_GROUPS.indexOf(name), null, ENGINES, SECTIONS, HYDROGEN);
   } else if (BELT_GROUPS.includes(name)) {
@@ -224,6 +231,9 @@ async function checkPart(name, place) {
   } else runSample(name, ROTARY.includes(name) ? ROTARY_SECTIONS : (/** @type {Record<string, number>} */ (MULTI_SECTIONS)[name] ?? 4800));
   return counts;
 
+  function plainShared(/** @type {any} */ { opening: { state, before }, ...others }) {
+    return { ...others, engine: null, state: plainState(state), before: before === undefined ? null : plainState(before) };
+  }
   /** 公開済みの URL。開いた履歴と書き直した文字を比べ、直前の記録からの計算し直しと、いまの状態からの続きを見る。 */
   function checkAddresses(/** @type {string} */ version) {
     for (const cpu of ['arm64', 'x64']) {
@@ -236,7 +246,6 @@ async function checkPart(name, place) {
           continue;
         }
         const engines = /** @type {[any, any]} */ ([a.shared.engine, b.shared.engine]);
-        const plainShared = (/** @type {any} */ { opening: { state, before }, ...others }) => ({ ...others, engine: null, state: plainState(state), before: before === undefined ? null : plainState(before) });
         compare('URL の中身', plainShared(a.shared), plainShared(b.shared), false);
         compare('書き直した文字', old.encodeShare(a.shared), now.encodeShare(b.shared));
         const [before, after] = [old.createSession(engines[0], { opening: a.shared.opening }), now.createSession(engines[1], { opening: b.shared.opening })];
@@ -249,16 +258,46 @@ async function checkPart(name, place) {
     }
   }
 
+  /** 自分のエンジン。前の版で検査を通った定義が、いまも通り、同じに動き、同じ URL になるか。断る定義が減るのはよい（AD-65） */
+  async function checkOwn(/** @type {string} */ kind) {
+    // 前の版の検査を通るものを作る。いまの検査で作ると、範囲を狭めても気づかない
+    const { randomDefinition } = await import(pathToFileURL(join(place, 'tests', 'definitions.ts')).href);
+    const random = numbersFrom(20261230 + OWN.findIndex((each) => each === kind) * 7919);
+    const isHeavy = ['4', '6', 'rotary'].includes(kind);
+    for (let n = 0; n < (isHeavy ? OWN_ENGINES.heavy : OWN_ENGINES.count); n += 1) {
+      const json = randomDefinition(kind, random);
+      const [a, b] = [old.parseEngine(json), now.parseEngine(json)];
+      if (!a.ok) continue;
+      compare('検査を通るか', true, b.ok);
+      if (!b.ok) continue;
+      count('自分のエンジン');
+      const engines = /** @type {[any, any]} */ ([a.engine, b.engine]);
+      let both = /** @type {[any, any] | null} */ (start(engines));
+      let last = both;
+      for (let i = 1; i <= OWN_ENGINES.sections && both !== null; i += 1) {
+        if (i % 23 === 0) {
+          const next = { load: random() * 25, advance: random() * 80 - 20 };
+          both = [old.withControls(both[0], next), now.withControls(both[1], next)];
+          count('途中の操作');
+        }
+        const next = step(engines, both);
+        if (next !== null) last = both;
+        both = next;
+        if (next === null || i % 20 !== 0) continue;
+        const shared = [old, now].map(({ settingsOf, FIRST_LOOK: look }, at) => ({ sample: 'idle-1', settings: settingsOf('idle-1'), engine: engines[at], opening: { state: next[at], before: last?.[at] }, look, isOwn: true }));
+        const texts = [old.encodeShare(shared[0]), now.encodeShare(shared[1])];
+        compare('own の URL', texts[0], texts[1]);
+        if (typeof texts[0] !== 'string') continue;
+        const [before, after] = [old.decodeShare(texts[0]), now.decodeShare(texts[0])];
+        compare('own を開けるか', [true, true], [before.ok, after.ok]);
+        if (before.ok && after.ok) compare('own の中身', plainShared(before.shared), plainShared(after.shared), false);
+      }
+    }
+  }
+
   /** 組み替えの値と、途中の操作。値は決まった並びのでたらめで、4 回に 1 回は範囲の端にする。`layout` があれば、標準のアイドルをその並びにする。`fired` は、自然着火か水素かベルトのずれかロータリーの実験。 */
   function checkRebuilt(/** @type {number} */ group, /** @type {string | null} */ layout, /** @type {number} */ engineCount, /** @type {number} */ sections, /** @type {readonly string[]} */ fired = []) {
-    // tests/helpers.ts の randomNumbers() と同じ。大きな数の掛け算で作ると、桁が落ちて短い周期に入り、同じ条件を何度も調べてしまう
-    let seed = 20261226 + group * 7919;
-    const random = () => {
-      seed = (seed + 0x6d2b79f5) | 0;
-      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
+    const random = numbersFrom(20261226 + group * 7919);
     const kinds = new Set();
     const between = (/** @type {number} */ min, /** @type {number} */ max) => {
       const way = random();
@@ -307,6 +346,16 @@ async function checkPart(name, place) {
     }
     if (kinds.size !== engineCount) throw new Error(`${engineCount} 台のうち、違うものは ${kinds.size} 台だけです`);
   }
+}
+
+/** 決まった順のでたらめな数。tests/helpers.ts の randomNumbers() と同じ。大きな数の掛け算で作ると、桁が落ちて短い周期に入り、同じ条件を何度も調べてしまう。 @param {number} seed */
+function numbersFrom(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 /**

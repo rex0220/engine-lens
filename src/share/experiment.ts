@@ -1,4 +1,4 @@
-import { between, type ControlKey, controlOf, type Controls, type DieselControls, type Engine, type EngineDefinition, type Fields, type FuelName, type GasolineControls, MOST_SLIP, parseEngine, type ParseResult, type Path, RANGES, type Span, type StartDefinition, type SupplyName } from '../engine';
+import { between, checkDefinition, type Checked, type ControlKey, controlOf, type Controls, type DieselControls, type Engine, type EngineDefinition, type Fields, finish, type FuelName, type GasolineControls, MOST_SLIP, type ParseResult, type Path, RANGES, type Span, type StartDefinition, type SupplyName } from '../engine';
 import { MODELS, type SampleId, SAMPLES } from '../samples';
 import { divide, type LayoutId, layoutOf, ROTARY } from './layout';
 
@@ -98,10 +98,10 @@ export function settingsFrom(definition: EngineDefinition): Settings {
   return read(definition, layout, 'cylinders' in definition ? definition.cylinders.length : 1);
 }
 
-/** 見本に、値を当てはめたエンジン。値は `parseEngine()` が検査する。ピストンの質量の合計（6.3）と、ロータリーの圧縮比（10.4）の範囲だけは、エンジンのほうが広いので、ここで調べる。 */
-export function buildEngine(sample: SampleId, { layout, inertia, ratio, octane, wall, supply, spot, slip, mass, weight, shaft, ...start }: Settings): ParseResult {
+/** 見本に、値を当てはめた定義の検査。すぐ済むところまで行う（AD-66）。ピストンの質量の合計（6.3）と、ロータリーの圧縮比（10.4）の範囲だけは、エンジンのほうが広いので、ここで調べる。 */
+export function checkBuild(sample: SampleId, { layout, inertia, ratio, octane, wall, supply, spot, slip, mass, weight, shaft, ...start }: Settings): Checked {
   const own = SAMPLES[sample].definition;
-  const no = (where: Path, code: 'rebuild-ratio' | 'rebuild-mass', { min, max }: Span): ParseResult => ({ ok: false, diagnostics: [{ kind: 'error', where, code, min, max }] });
+  const no = (where: Path, code: 'rebuild-ratio' | 'rebuild-mass', { min, max }: Span): Checked => ({ ok: false, diagnostics: [{ kind: 'error', where, code, min, max }] });
   const common = {
     crankshaft: { ...own.crankshaft, inertia },
     balancer: { counterweight: weight, shaft },
@@ -117,12 +117,17 @@ export function buildEngine(sample: SampleId, { layout, inertia, ratio, octane, 
   if (layout === ROTARY) {
     if (!ROTARY_RATIO.accepts(ratio)) return no(['rotor', 'compressionRatio'], 'rebuild-ratio', ROTARY_RATIO);
     const definition = 'rotor' in own ? own : SAMPLES['rotary-1'].definition;
-    return parseEngine({ ...definition, ...common, rotor: { ...definition.rotor, compressionRatio: ratio, mass } });
+    return checkDefinition({ ...definition, ...common, rotor: { ...definition.rotor, compressionRatio: ratio, mass } });
   }
   if (!BUILD_RANGES.mass.accepts(mass)) return no(['cylinders'], 'rebuild-mass', BUILD_RANGES.mass);
   const definition = 'rotor' in own ? SAMPLES['idle-1'].definition : own;
   const cylinders = definition.cylinders.map((cylinder) => ({ ...cylinder, compressionRatio: ratio, reciprocatingMass: mass }));
-  return parseEngine(divide({ ...definition, ...common, cylinders }, layout));
+  return checkDefinition(divide({ ...definition, ...common, cylinders }, layout));
+}
+/** 見本に、値を当てはめたエンジン */
+export function buildEngine(sample: SampleId, settings: Settings): ParseResult {
+  const checked = checkBuild(sample, settings);
+  return checked.ok ? finish(checked.rest) : checked;
 }
 
 /** 見本と、組み替えの値。「作る」では、写した元（11.6） */

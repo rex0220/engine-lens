@@ -2,7 +2,7 @@ import { type Collision, type ControlKey, controlOf, type Controls, type EventKi
 import { type Backfire, backfireIn, canAutoignite, type Charge, chargeIn, collisionOf, cycleOf, endsOf, type Ignition, ignitionOf, type Knocking, knockingIn, type Lag, lagIn, type ValveNews } from '../../explain';
 import { CONTROL_KEYS, differing, type SettingKey, type Settings } from '../../share/experiment';
 import type { Player } from './player';
-import { type Average, averageOf, createRecent, type Section } from './recent';
+import { type Average, averageOf, createRecent, type Section, type Shelf } from './recent';
 
 // 組み替えの前と後（docs/architecture.md 5.11・6.6・9.5・10.5）。どちらも、履歴のいちばん新しい記録の値とする。
 
@@ -154,40 +154,66 @@ function contactIn({ engine }: Player, state: State, sections: readonly Section[
 }
 
 export interface Comparer {
-  /** いまの結果。`Run` の間は、図が一度でも見せ終えた記録まで */
+  /** いまの結果。`Run` の間は、図が一度でも見せ終えた記録まで。`fill()` の途中なら、求めた所までの結果 */
   readonly outcome: Outcome;
+  /** 結果に使う区間を、時間のあるだけ求める。そろえば true。`least` は、時間が無くても求める区間の数（11.6） */
+  readonly fill: (hasTime: () => boolean, least?: number) => boolean;
+  readonly isFilling: boolean;
+  /** 残りをその場で求めて、結果を返す。実験を離れる前に使う */
+  readonly finish: () => Outcome;
 }
 
-/** `settings` は、組み立てた値（AD-29） */
-export function createComparer(player: Player, settings: Settings): Comparer {
+/** `settings` は、組み立てた値（AD-29）。`shelf` は、図と見せ合う、計算し直した区間 */
+export function createComparer(player: Player, settings: Settings, shelf?: Shelf): Comparer {
   // 図は、いまの記録のまわりを見ている。同じ控えを使うと、過去を見ている間、互いに捨て合う
-  const recent = createRecent(player);
+  const recent = createRecent(player, shelf);
+  /** 結果を見る記録。まとめて進めている間は、図と同じく、始めたところのまま */
+  let target = player.recordAt(player.seen);
+  const aim = (): void => {
+    if (player.motion !== 'skip') target = player.recordAt(player.seen);
+  };
+  const fill: Comparer['fill'] = (hasTime, least) => {
+    aim();
+    return recent.fill(target.position, hasTime, least);
+  };
+  const read = (): Outcome => {
+    aim();
+    const { engine: { period }, oldest, firstZero, firstControl, isOpened } = player;
+    const { position, state } = target;
+    const { near } = recent.at(position, FIRST);
+    const average = averageOf(near, period);
+    const isWhole = average.degrees >= period;
+    const most = (values: readonly number[]): number | null => (values.length === 0 ? null : Math.max(...values));
+    return {
+      settings,
+      controls: state.controls,
+      isControlled: firstControl !== null && firstControl <= position,
+      zero: firstZero === null || firstZero > position ? null : zeroAt(player, firstZero),
+      isCut: isOpened || oldest > 0,
+      isOpened,
+      cycle: near.at(-1)?.cycle ?? state.cycle,
+      average,
+      highestPressure: most(near.map(({ highestOfAll }) => highestOfAll)),
+      strongestShake: most(near.map(({ strongestShake }) => strongestShake)),
+      swing: swingOf(near, period),
+      heat: heatOf(near, isWhole),
+      couples: couplesOf(player, average.rpm),
+      ...ignitionsIn(player, state, near, isWhole),
+      ...hydrogenIn(player, near, isWhole),
+      contact: contactIn(player, state, near, isWhole),
+    };
+  };
   return {
     get outcome() {
-      const { engine: { period }, oldest, seen: position, firstZero, firstControl, isOpened } = player;
-      const { state } = player.recordAt(position);
-      const { near } = recent.at(position, FIRST);
-      const average = averageOf(near, period);
-      const isWhole = average.degrees >= period;
-      const most = (values: readonly number[]): number | null => (values.length === 0 ? null : Math.max(...values));
-      return {
-        settings,
-        controls: state.controls,
-        isControlled: firstControl !== null && firstControl <= position,
-        zero: firstZero === null || firstZero > position ? null : zeroAt(player, firstZero),
-        isCut: isOpened || oldest > 0,
-        isOpened,
-        cycle: near.at(-1)?.cycle ?? state.cycle,
-        average,
-        highestPressure: most(near.map(({ highestOfAll }) => highestOfAll)),
-        strongestShake: most(near.map(({ strongestShake }) => strongestShake)),
-        swing: swingOf(near, period),
-        heat: heatOf(near, isWhole),
-        couples: couplesOf(player, average.rpm),
-        ...ignitionsIn(player, state, near, isWhole),
-        ...hydrogenIn(player, near, isWhole),
-        contact: contactIn(player, state, near, isWhole),
-      };
+      return read();
+    },
+    fill,
+    get isFilling() {
+      return recent.isFilling;
+    },
+    finish() {
+      fill(() => true);
+      return read();
     },
   };
 }

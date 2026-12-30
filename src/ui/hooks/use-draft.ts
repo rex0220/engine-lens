@@ -24,6 +24,8 @@ export interface Bench {
 }
 export interface DraftBox {
   readonly read: () => Bench;
+  /** いまの作りかけ。このページで、まだ「作る」に入っていなければ null */
+  readonly peek: () => Draft | null;
   readonly subscribe: (listener: () => void) => () => void;
   /** 「作る」に入る。このページで変えたものが無ければ、保存してあるものか、`copy()` で、動いているエンジンを写したものから始める（3bR-02） */
   readonly enter: (copy: () => Draft) => void;
@@ -89,15 +91,19 @@ export function createDraftBox(check: (text: string) => void): DraftBox {
   };
   /** 保存する。ほかのタブの知らせがまだ届いていないこともあるので、書く直前に、保存の中身を確かめる */
   const save = (draft: Draft): Stored => (others() === null ? write(draft) : 'elsewhere');
-  /** 履歴を動かす。中身が変わったら、調べ直して、保存する。選ぶのを待っている間は、保存しない */
+  /** 履歴を動かす。中身が変わったら、調べ直して、保存する */
   const move = (drafts: Drafts): void => {
-    const { drafts: before, stored } = now();
+    const { drafts: before } = now();
     if (drafts === before) return;
-    const isChanged = drafts.now !== before.now;
-    if (!isChanged) return put({ drafts });
-    begun = true;
+    if (drafts.now === before.now) return put({ drafts });
     check(drafts.now.text);
-    put({ drafts, stored: stored === 'elsewhere' || stored === 'unreadable' ? stored : save(drafts.now) });
+    put({ drafts, stored: started(drafts.now) });
+  };
+  /** 作りかけを、あるものとして保存する。選ぶのを待っている間は、保存しない */
+  const started = (draft: Draft): Stored => {
+    const { stored } = now();
+    begun = true;
+    return stored === 'elsewhere' || stored === 'unreadable' ? stored : save(draft);
   };
   const begin = (draft: Draft, stored: Stored): void => {
     check(draft.text);
@@ -107,6 +113,7 @@ export function createDraftBox(check: (text: string) => void): DraftBox {
   };
   return {
     read: now,
+    peek: () => bench?.drafts.now ?? null,
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
@@ -119,7 +126,11 @@ export function createDraftBox(check: (text: string) => void): DraftBox {
       begun = saved !== null;
       begin(saved?.draft ?? copy(), written !== null && saved === null ? 'unreadable' : 'ok');
     },
-    change: (next, deed, typing = null) => move(changeDraft(now().drafts, next, deed, typing)),
+    change(next, deed, typing = null) {
+      move(changeDraft(now().drafts, next, deed, typing));
+      // 自分で写したものは、入ったときに自動で写したものと同じでも、作りかけに数える。後で、ほかのエンジンで上書きしない
+      if (!begun && (deed.kind === 'copy' || deed.kind === 'file')) put({ stored: started(next) });
+    },
     leave: () => move(leaveField(now().drafts)),
     undo: () => move(undoDraft(now().drafts)),
     redo: () => move(redoDraft(now().drafts)),

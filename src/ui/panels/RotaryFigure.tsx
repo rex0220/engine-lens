@@ -3,13 +3,13 @@ import { inspect, shake } from '../../engine';
 import { happenedIn } from '../../explain';
 import { force } from '../../text/format';
 import { polar, type Vector } from '../model/cutaway';
-import { type RotaryBody, rotaryBodyOf, type RotaryPlan, rotaryPlan, type RotaryPose, rotaryPoseOf, type RoomView } from '../model/rotary';
+import { type RotaryBody, rotaryBodyOf, type RotaryPlan, rotaryPlan, type RotaryPose, rotaryPoseOf, type RoomView, TOOTH_DEPTH } from '../model/rotary';
 import { FONT, widthOf } from './chart';
 import { BOLD, type CutawayProps, GAS, ShakeArrow } from './Cutaway';
 import { Flame, Spark } from './marks';
 
-/** 歯車の、歯の高さの半分（mm）と、歯の数。比の 3:2 は本物と同じで、数は模式 */
-const TEETH = { depth: 0.9, rotor: 36, fixed: 24 } as const;
+/** 歯車の、歯の数。比の 3:2 は本物と同じで、数は模式 */
+const TEETH = { rotor: 36, fixed: 24 } as const;
 /** 回る向きの矢印の、ローターの中心からの半径（mm）と、A 室の真ん中から見た両端の角度 */
 const ARROW = { radius: 40, from: 42, to: 78 } as const;
 /** 台を揺らす力の矢印の、いちばん長いときの長さ（mm）。左右の名前に届かないところまで */
@@ -25,7 +25,7 @@ const OUTLINED = { className: 'cursor-pointer fill-canvas stroke-piston', stroke
 
 const point = ([x, y]: Vector): string => `${x.toFixed(2)} ${y.toFixed(2)}`;
 function gear(radius: number, teeth: number): string {
-  const edges = Array.from({ length: teeth * 4 }, (_, i) => polar(((i + 0.5) * 90) / teeth, radius + (i % 4 < 2 ? TEETH.depth : -TEETH.depth)));
+  const edges = Array.from({ length: teeth * 4 }, (_, i) => polar(((i + 0.5) * 90) / teeth, radius + (i % 4 < 2 ? TOOTH_DEPTH : -TOOTH_DEPTH)));
   return `M${edges.map(point).join('L')}z`;
 }
 

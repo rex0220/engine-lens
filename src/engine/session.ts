@@ -46,6 +46,8 @@ export interface Session {
    * 進めなくなれば、その理由を返す。無い番号なら例外
    */
   nextStroke(cylinder?: number): Halt | null;
+  /** いまの記録で、`nextStroke()` が終わるか。区切って進めるときに、`step()` のたびに見る（BLD-09）。無い番号なら例外 */
+  endsStroke(cylinder?: number): boolean;
   /** 1 つ前の記録へ移る。いちばん古い記録では何もせず、false を返す */
   stepBack(): boolean;
   /** 残っている記録へ移る。範囲の外なら例外 */
@@ -130,6 +132,12 @@ export function createSession(engine: Engine, options: SessionOptions = {}): Ses
     return null;
   };
 
+  const endsStroke = (cylinder = 0): boolean => {
+    const { cause, state } = record(position);
+    const [{ delay }] = cylinderOf(engine, state, cylinder);
+    return cause.type === 'section' && (cylinderAngle(state.angle, delay, engine.period) % (engine.period / 4) === 0 || state.omega === 0 || hitOf(engine, state) !== null);
+  };
+
   return {
     engine,
     droppedBefore,
@@ -145,14 +153,13 @@ export function createSession(engine: Engine, options: SessionOptions = {}): Ses
     record,
     step,
     nextStroke(cylinder = 0) {
-      const [{ delay }] = cylinderOf(engine, record(position).state, cylinder);
+      cylinderOf(engine, record(position).state, cylinder); // 無い番号なら、進む前に例外にする
       for (;;) {
         const halt = step();
-        if (halt !== null) return halt;
-        const { cause, state } = record(position);
-        if (cause.type === 'section' && (cylinderAngle(state.angle, delay, engine.period) % (engine.period / 4) === 0 || state.omega === 0 || hitOf(engine, state) !== null)) return null;
+        if (halt !== null || endsStroke(cylinder)) return halt;
       }
     },
+    endsStroke,
     stepBack() {
       if (position === oldest) return false;
       position -= 1;

@@ -140,7 +140,7 @@ describe('値の欄の「弁とピストン」の組（UI-19、9.5）', () => {
     const player = createPlayer(engineOf(overlapped(-1, 6.725317815201886)));
     while (player.halt === null) player.step();
     const handle = { player, recent: createRecent(player) } as unknown as PlayerHandle;
-    const { unmount } = render(<ValuesPanel handle={handle} experiment={{} as ExperimentHandle} tab="values" cylinder={0} onTab={() => {}} onBuild={() => {}} build={BUILD_TEXTS.ja} text={ja} />);
+    const { unmount } = render(<ValuesPanel handle={handle} experiment={{} as ExperimentHandle} tab="values" cylinder={0} onTab={() => {}} isDraft={false} onBuild={() => {}} build={BUILD_TEXTS.ja} text={ja} />);
     const { collision } = inspect(player.engine, player.record.state).valves!;
     expect([rows()[ja.valves.clearance], rows()[NARROWEST]]).toEqual([['0.00 mm', '（衝突）', '排気弁と吸気弁'], ['0.00 mm', '（衝突）', '排気弁と吸気弁', fineDegrees(collision!.angle)]]);
     unmount();

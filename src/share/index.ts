@@ -1,15 +1,18 @@
-import { type ChamberState, type Controls, controlOf, type Engine, initialState, type Lit, mapCylinders, type Opening, type PerCylinder, restoreState, type State } from '../engine';
+import { type ChamberState, checkDefinition, type Controls, controlOf, cylinderAngle, type Engine, finish, initialState, type Lit, mapCylinders, type Opening, type PerCylinder, restoreState, type State } from '../engine';
 import { isSampleId, type SampleId } from '../samples';
-import { type Build, buildEngine, canDivide, controlKeysOf, differing, type SettingKey, type Settings, settingsOf } from './experiment';
+import { type Build, buildEngine, canDivide, checkBuild, controlKeysOf, differing, type SettingKey, type Settings, settingsOf } from './experiment';
 import { isLayoutId } from './layout';
 import { FIGURES, figuresFor, FIRST_LOOK, type Look, TABS, WAVES } from './look';
+import { readOwn, writeOwn } from './own';
 
-// 共有 URL の `#` の後ろ（docs/architecture.md 5.12・6.7・7.7・8.7・9.7・10.7、SHR-01〜06）。
+// 共有 URL の `#` の後ろ（docs/architecture.md 5.12・6.7・7.7・8.7・9.7・10.7・11.7、SHR-01〜07）。
 //
 // 同じ記録と見え方からは、いつも同じ文字ができる。読むときは、他人が作ったものとして検査する。
 
-/** URL で開くもの。 */
+/** URL で開くもの。自分のエンジンなら、`sample` と `settings` は、写した元（11.7） */
 export interface Shared extends Build {
+  /** 自分のエンジンか。定義のまるごとを、`own` に書く（SHR-07） */
+  readonly isOwn?: boolean;
   /** いまの状態と、直前の記録の状態 */
   readonly opening: Opening;
   readonly look: Look;
@@ -17,16 +20,16 @@ export interface Shared extends Build {
 
 /**
  * 開けない理由。unreadable: 書き方が違う、newer: 知らない版、unknown-sample: 知らない見本、
- * out-of-range: 組み替えの値が範囲の外、impossible: そのエンジンではありえない状態。
+ * out-of-range: 組み替えの値が範囲の外、unfit: 自分のエンジンの値が検査を通らない、impossible: そのエンジンではありえない状態。
  */
-export type ShareProblem = 'unreadable' | 'newer' | 'unknown-sample' | 'out-of-range' | 'impossible';
+export type ShareProblem = 'unreadable' | 'newer' | 'unknown-sample' | 'out-of-range' | 'unfit' | 'impossible';
 export type ShareResult = { readonly ok: true; readonly shared: Shared } | { readonly ok: false; readonly problem: ShareProblem };
 
 const VERSION = '1';
 /** これより長い文字は読まず、書かない（SHR-06） */
 export const MAX_LENGTH = 2000;
 /** 書く順 */
-const KEYS = ['v', 'e', 'set', 'now', 'last', 'fig', 'wave', 'tab', 'cyl'] as const;
+const KEYS = ['v', 'e', 'set', 'own', 'now', 'last', 'fig', 'wave', 'tab', 'cyl'] as const;
 type Key = (typeof KEYS)[number];
 
 const write = (value: number | boolean | string): string => String(typeof value === 'boolean' ? Number(value) : value);
@@ -137,12 +140,19 @@ function readChoice<T extends string>(text: string | undefined, choices: readonl
   return text === undefined ? first : (others.find((each) => each === text) ?? null);
 }
 
-/**
- * `#` の後ろに書く文字を作る。読んだときに断られる状態（時刻が大きすぎるときなど）なら null。
- * 2,000 文字を超えるときは、直前の記録が無いものとして書く（SHR-04・SHR-06）。
- */
-export function encodeShare({ sample, settings, engine, opening: { state, before }, look }: Shared): string | null {
-  if ([state, before].some((each) => each !== undefined && restoreState(engine, each) === null)) return null;
+/** 外から来た状態を検査する。だめなら null */
+function readable(engine: Engine, state: State, isOwn: boolean): State | null {
+  // 180° に着いた気筒は、いつも「点火済み」を消すので、エンジンはこの状態を作らない。開けると、点火が 1 回抜ける。公開済みの実験の URL では、いままでどおり開く（3bA-03、SHR-05）
+  const isLitTooEarly = isOwn && engine.rotor === null && engine.chambers.some(({ delay }, i) => state.chambers[i]?.fired === true && cylinderAngle(state.angle, delay, engine.period) === 180);
+  return isLitTooEarly ? null : restoreState(engine, state);
+}
+
+/** 書いた結果。`isShort` は、長いので、直前の記録を省いたか。impossible: 読んだときに断られる状態（時刻が大きすぎるときなど）、long: 直前の記録を省いても長すぎる */
+export type Written = { readonly ok: true; readonly text: string; readonly isShort: boolean } | { readonly ok: false; readonly why: 'impossible' | 'long' };
+
+/** `#` の後ろに書く文字を作る。2,000 文字を超えるときは、直前の記録が無いものとして書く（SHR-04・SHR-06）。 */
+export function writeShare({ sample, settings, engine, opening: { state, before }, look, isOwn = false }: Shared): Written {
+  if ([state, before].some((each) => each !== undefined && readable(engine, each, isOwn) === null)) return { ok: false, why: 'impossible' };
   const now = writeState(engine, state);
   /** 省けるものは空 */
   const textWith = (last: string): string => {
@@ -150,6 +160,7 @@ export function encodeShare({ sample, settings, engine, opening: { state, before
       v: VERSION,
       e: sample,
       set: differing(settingsOf(sample), settings).map((key) => `${key}:${write(settings[key] ?? '')}`).join(),
+      own: isOwn ? writeOwn(engine.definition) : '',
       now: last === '' && now === writeState(engine, initialState(engine)) ? '' : now,
       last,
       fig: look.figure === FIRST_LOOK.figure ? '' : look.figure,
@@ -160,11 +171,32 @@ export function encodeShare({ sample, settings, engine, opening: { state, before
     return KEYS.flatMap((key) => (values[key] === '' ? [] : [`${key}=${values[key]}`])).join('&');
   };
   const text = textWith(before === undefined ? '' : writeState(engine, before));
-  return text.length > MAX_LENGTH ? textWith('') : text;
+  if (text.length <= MAX_LENGTH) return { ok: true, text, isShort: false };
+  const short = textWith('');
+  return short.length <= MAX_LENGTH ? { ok: true, text: short, isShort: before !== undefined } : { ok: false, why: 'long' };
+}
+/** `writeShare()` の文字だけ。作れなければ null */
+export function encodeShare(shared: Shared): string | null {
+  const written = writeShare(shared);
+  return written.ok ? written.text : null;
 }
 
-/** `#` の後ろを読む（SHR-02）。例外は出さない。`last` が `now` につながるかどうかは、履歴を作るときに調べる。 */
-export function decodeShare(text: string): ShareResult {
+/** 自分のエンジンを組み立てる。写した元も、エンジンの定義も、動かせるものだけを読む */
+function* openOwn(own: string, sample: SampleId, settings: Settings): Generator<void, Engine | ShareProblem> {
+  const definition = readOwn(own);
+  if (definition === null) return 'unreadable';
+  const [source, checked] = [checkBuild(sample, settings), checkDefinition(definition)];
+  if (!source.ok || !checked.ok) return 'unfit';
+  const { ok } = yield* source.rest;
+  const result = yield* checked.rest;
+  return ok && result.ok ? result.engine : 'unfit';
+}
+
+/**
+ * `#` の後ろを読む（SHR-02）。例外は出さない。`last` が `now` につながるかどうかは、履歴を作るときに調べる。
+ * 自分のエンジンの検査は、長いと 0.5 秒を超えるので、区切りごとに手を止める（AD-66）。公開済みの実験では、止めない。
+ */
+export function* readShare(text: string): Generator<void, ShareResult> {
   const no = (problem: ShareProblem): ShareResult => ({ ok: false, problem });
 
   if (text.length > MAX_LENGTH) return no('unreadable');
@@ -187,9 +219,18 @@ export function decodeShare(text: string): ShareResult {
   const settings = set === undefined ? settingsOf(sample) : readSettings(set, sample);
   if (settings === null) return no('unreadable');
 
-  const built = buildEngine(sample, settings);
-  if (!built.ok) return no('out-of-range');
-  const { engine } = built;
+  const own = values.get('own');
+  const isOwn = own !== undefined;
+  let engine: Engine;
+  if (isOwn) {
+    const found = yield* openOwn(own, sample, settings);
+    if (typeof found === 'string') return no(found);
+    engine = found;
+  } else {
+    const built = buildEngine(sample, settings);
+    if (!built.ok) return no('out-of-range');
+    ({ engine } = built);
+  }
 
   const [now, last] = [values.get('now'), values.get('last')];
   if (now === undefined && last !== undefined) return no('unreadable');
@@ -197,12 +238,14 @@ export function decodeShare(text: string): ShareResult {
   const given = now === undefined ? initialState(engine) : readState(now, engine);
   const givenBefore = last === undefined ? undefined : readState(last, engine);
   if (given === null || givenBefore === null) return no('unreadable');
-  const state = restoreState(engine, given);
-  const before = givenBefore === undefined ? undefined : restoreState(engine, givenBefore);
+  const state = readable(engine, given, isOwn);
+  const before = givenBefore === undefined ? undefined : readable(engine, givenBefore, isOwn);
   if (state === null || before === null) return no('impossible');
 
   const [figure, wave, tab] = [readChoice(values.get('fig'), FIGURES), readChoice(values.get('wave'), WAVES), readChoice(values.get('tab'), TABS)];
   const cylinder = readChoice(values.get('cyl'), mapCylinders(engine.chambers, (_, i) => String(i + 1)));
   if (figure === null || wave === null || tab === null || cylinder === null || !figuresFor(engine.chambers.length).includes(figure)) return no('unreadable');
-  return { ok: true, shared: { sample, settings, engine, opening: { state, before }, look: { figure, wave, tab, cylinder: Number(cylinder) - 1 } } };
+  return { ok: true, shared: { sample, settings, engine, opening: { state, before }, look: { figure, wave, tab, cylinder: Number(cylinder) - 1 }, ...(isOwn ? { isOwn } : {}) } };
 }
+/** `#` の後ろを、終わりまで続けて読む */
+export const decodeShare = (text: string): ShareResult => finish(readShare(text));

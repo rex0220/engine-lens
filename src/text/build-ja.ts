@@ -213,8 +213,30 @@ export const buildJa = {
   modes: { title: '画面', run: '動かす', build: '作る', names: { run: '動かす', build: '作る' } },
   /** 実験の欄での、自分のエンジンの組 */
   own: '自分のエンジン',
-  /** 自分のエンジンのときの、組み替えの欄 */
-  ownRebuild: { note: '自分のエンジンの値は、「作る」で変えます。', open: '「作る」を開く' },
+  /** 共有 URL から開いたもの */
+  shared: '共有されたエンジン',
+  /** 自分のエンジンのときの、組み替えの欄。`copy` は、いまの作りかけと違うとき */
+  ownRebuild: { note: '自分のエンジンの値は、「作る」で変えます。', open: '「作る」を開く', copy: '写して「作る」で変える' },
+  /** 自分のエンジンのときの、「写した元と違う値」（11.6） */
+  ownChanges: {
+    restore: '「作る」で戻す',
+    /** 燃料が違い、写した元に無い操作。写した元の、対になる操作を並べる */
+    instead: (name: string, value: string) => `（写した元は、${name} ${value}）`,
+  },
+  /** 自分のエンジンのときの、「前と後」（11.6） */
+  ownCompare: {
+    none: (name: string) => `写した元「${name}」は、まだ動かしていません。動かしてから、もう一度「このエンジンを動かす」を押すと、並べて比べられます。`,
+    /** `one` は 1 気筒、`all` は合計。どちらかがロータリーなら、`either` と `turns` */
+    displacements: { one: '1 気筒の排気量', all: '合計の排気量', either: '1 室か 1 気筒の排気量', turns: '出力軸 2 回転ぶんの排気量' },
+    /** 2 気筒以上の、1 気筒ぶんの質量と面積 */
+    each: (name: string) => `1 気筒の${name}`,
+    /** 片方のエンジンだけが計算する結果 */
+    omitted: '計算していない',
+  },
+  /** 組み替えた実験の名前 */
+  rebuilt: (name: string) => `${name}（組み替えたもの）`,
+  /** ピストンとロータリーで、同じ名前の別のもの */
+  ofShape: (name: string, isRotary: boolean) => `${name}（${isRotary ? 'ロータリー' : 'ピストン'}）`,
   /** 操作の段（11.5） */
   bench: {
     run: 'このエンジンを動かす',
@@ -272,6 +294,14 @@ export const buildJa = {
     counts: (errors: number, unsupported: number) => [...(errors === 0 ? [] : [`エラー ${errors} 件`]), ...(unsupported === 0 ? [] : [`未対応 ${unsupported} 件`])].join('、'),
     list: '検査の結果',
     clean: 'エラーも、未対応のところもありません。',
+    /** 検査を通ったときの、注意（BLD-05、11.6）。計算していないことの一覧は、「動かす」の値の欄と同じ文 */
+    notes: {
+      title: '注意',
+      unchecked: 'この値での結末は、確かめていません。部品の強さと、回転数の限界も、計算していません。',
+      optional: 'ノッキングを計算するにはオクタン価を、弁とピストンのすき間を計算するにはベルトを足します。両方を一緒には足せません。',
+      latePort: (angle: string) => `図の吸気口は、開く角度より ${angle} 遅れて見え始めます。計算では、書いた角度で開きます。`,
+      gear: '図の歯車が、ローターからはみ出します。本物では作れない形ですが、計算はできます。',
+    },
     kinds: { error: 'エラー', unsupported: '未対応' } satisfies Record<Diagnostic['kind'], string>,
     more: (count: number) => `ほか ${count} 件`,
     at: (line: number, column: number) => `JSON の ${line} 行 ${column} 桁`,
@@ -289,6 +319,8 @@ export const buildJa = {
     redone: (what: string) => `やり直しました: ${what}`,
     /** 1 回の変更の名前 */
     deeds: { json: 'JSON の書き換え', paste: '貼り付け', copy: '写す', file: 'ファイルの読み込み', adopt: 'ほかのタブのものの読み込み', restore: (name: string) => `${name}を戻す` },
+    /** 前の作りかけが無いとき */
+    first: (name: string) => `「${name}」を写しました。`,
     copied: (name: string) => `「${name}」を写しました。「元に戻す」で、前のものに戻せます。`,
     loaded: (name: string) => `「${name}」を読みました。「元に戻す」で、前のものに戻せます。`,
     same: (name: string) => `「${name}」は、いまの作りかけと同じです。`,

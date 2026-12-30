@@ -12,11 +12,11 @@ const OWN = 'own';
 
 interface HeaderProps {
   readonly text: Text;
-  readonly build: BuildText;
+  readonly modes: BuildText['modes'];
   readonly screen: Screen;
   readonly onScreen: (screen: Screen) => void;
-  /** 自分のエンジンを動かしているなら、その名前。実験なら null */
-  readonly own: string | null;
+  /** 自分のエンジンを動かしているなら、その組と、エンジンの名前。実験なら null */
+  readonly own: { readonly group: string; readonly name: string } | null;
   readonly language: Language;
   readonly onLanguage: (language: Language) => void;
   readonly sample: SampleId;
@@ -26,7 +26,7 @@ interface HeaderProps {
 }
 
 /** 題名と、画面の切り替えと、実験（見本）と言語を選ぶ欄と、使い方の案内。「作る」では、実験の欄を出さない（11.5）。 */
-export function Header({ text, build: { modes, own: ownEngine }, screen, onScreen, own, language, onLanguage, sample, onSample, children }: HeaderProps) {
+export function Header({ text, modes, screen, onScreen, own, language, onLanguage, sample, onSample, children }: HeaderProps) {
   return (
     <header className="flex flex-wrap items-center gap-x-3 gap-y-1 max-md:gap-x-2 max-[32rem]:gap-x-1.5">
       <h1 className="text-lg leading-7 font-bold whitespace-nowrap max-md:text-base max-[32rem]:text-[0.9375rem]">{text.title}</h1>
@@ -42,8 +42,8 @@ export function Header({ text, build: { modes, own: ownEngine }, screen, onScree
             className={`min-w-0 rounded border border-line bg-raised px-1.5 py-0.5 text-sm font-semibold text-ink max-[32rem]:field-sizing-content ${own === null ? '' : 'max-w-64 max-[52rem]:max-w-44'}`}
           >
             {own === null ? null : (
-              <optgroup label={ownEngine}>
-                <option value={OWN}>{own}</option>
+              <optgroup label={own.group}>
+                <option value={OWN}>{own.name}</option>
               </optgroup>
             )}
             {(Object.keys(MODELS) as Model[]).map((model) => (

@@ -9,10 +9,16 @@ function noticeText(notice: Notice, { gap, share: t }: Text): string {
       return `${t.problems[notice.problem]}${gap}${notice.isStart ? t.instead.start : t.instead.same}`;
     case 'dropped':
       return t.dropped;
+    case 'checking':
+      return t.checking;
     case 'too-far':
       return t.tooFar;
+    case 'too-long':
+      return t.tooLong;
+    case 'short':
+      return t.short;
     case 'manual':
-      return t.manual;
+      return notice.isShort ? `${t.manual}${gap}${t.short}` : t.manual;
   }
 }
 
@@ -53,7 +59,8 @@ export function NoticeBar({ notice, onClose, text }: NoticeBarProps) {
         {noticeText(notice, text)}
       </p>
       {notice.kind === 'manual' ? <AddressField notice={notice} label={text.share.address} /> : null}
-      <Button onClick={onClose}>{text.share.close}</Button>
+      {/* 調べ終わると、消えるか、ほかの知らせに替わる */}
+      {notice.kind === 'checking' ? null : <Button onClick={onClose}>{text.share.close}</Button>}
     </div>
   );
 }

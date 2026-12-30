@@ -10,6 +10,8 @@ import type { Vector } from './cutaway';
 const RADIUS = 60.2 * 0.001;
 /** 頂点までの長さが、偏心量のこの倍数より短いと、歯車が部屋の文字に重なる。見本の絵を見て決めた */
 const CROWDED = 6.5;
+/** 描く歯車の、歯の高さの半分（mm） */
+export const TOOTH_DEPTH = 0.9;
 
 /** ハウジングの壁の厚みと、排気口の管が壁の外へ出る長さ */
 const WALL = 9;
@@ -122,6 +124,8 @@ export interface RotaryBody {
   readonly shell: string;
   /** 口の縁。吸気口は、置ける所が無ければ null */
   readonly intake: string | null;
+  /** 吸気口の縁の点（m） */
+  readonly edge: readonly PlanePoint[] | null;
   readonly exhaust: string;
   /** 口の名前から引く線の、口の側の点。吸気口は左上のすみ、排気口は管の先 */
   readonly pointed: { readonly intake: Vector | null; readonly exhaust: Vector };
@@ -139,7 +143,8 @@ function bodyFor({ period, chambers: [chamber] }: Engine, rotor: Rotor): RotaryB
   const enlargement = enlargementOf(rotor);
   const around = range(0, 358, 179);
   const shell = around.map((toward) => outside(at, rotor, toward, WALL));
-  const intake = intakeOf(rotor, chamber, period)?.map(at) ?? null;
+  const edge = intakeOf(rotor, chamber, period);
+  const intake = edge?.map(at) ?? null;
   const [first, last] = mouthOf(chamber.exhaust.open, chamber.exhaust.close);
   const mouth = range(first, last, 8);
   const eccentricity = rotor.eccentricity * 1000 * enlargement;
@@ -149,6 +154,7 @@ function bodyFor({ period, chambers: [chamber] }: Engine, rotor: Rotor): RotaryB
     housing: `${lineOf(around.map((toward) => at(housingAt(rotor, toward))))}z`,
     shell: `${lineOf(shell)}z`,
     intake: intake === null ? null : `${lineOf(intake)}z`,
+    edge,
     exhaust: `${lineOf([...mouth.map((toward) => at(housingAt(rotor, toward))), ...[...mouth].reverse().map((toward) => outside(at, rotor, toward, WALL + PIPE))])}z`,
     pointed: { intake: intake === null ? null : intake.reduce((best, point) => (point[0] + point[1] < best[0] + best[1] ? point : best)), exhaust: outside(at, rotor, (first + last) / 2, WALL + PIPE) },
     plug: at(housingAt(rotor, 90))[0],
@@ -168,6 +174,23 @@ export function rotaryBodyOf(engine: Engine): RotaryBody {
   BODIES.set(engine, body);
   return body;
 }
+
+/** 図の吸気口が、開く角度より、何度遅れて見え始めるか。0.25° おきに見る。形と時期によっては、口をどこに置いても遅れる（3aR-01、11.6）。口が無ければ 0 */
+export function intakeLagOf(engine: Engine): number {
+  const { rotor, chambers: [{ intake: { open, close } }] } = engine;
+  if (rotor === null) return 0;
+  const { edge } = rotaryBodyOf(engine);
+  if (edge === null) return 0;
+  let late = 0;
+  while (open + late < close) {
+    const placed = placeAt(rotor, open + late);
+    if (edge.some((point) => isSeen(placed, point, rotor))) break;
+    late += 0.25;
+  }
+  return late;
+}
+/** 描く歯車の歯の先が、ローターの横腹からはみ出すか（3bA-11） */
+export const isGearWide = ({ eccentricity, radius, flank }: Rotor): boolean => 3 * eccentricity + (TOOTH_DEPTH / 1000 / RADIUS) * radius > radius / 2 + flank.height;
 
 /** 1 つの部屋の、いまのようす。 */
 export interface RoomView {

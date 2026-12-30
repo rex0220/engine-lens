@@ -32,6 +32,11 @@ export interface Running {
   readonly name: string;
   readonly copy: () => Draft;
 }
+/** 写した結果。`name` は、写したエンジンの名前 */
+export interface Arrival {
+  readonly told: 'first' | 'copied' | 'same';
+  readonly name: string;
+}
 interface BuildScreenProps {
   readonly box: DraftBox;
   readonly checker: Checker;
@@ -39,6 +44,8 @@ interface BuildScreenProps {
   readonly language: Language;
   /** 操作の段。知らせを閉じたときと、選んだ後に、ここへフォーカスを移す */
   readonly benchRef: RefObject<HTMLElement | null>;
+  /** 入る前に、動いているエンジンを写したときの知らせ。無ければ null */
+  readonly arrival: Arrival | null;
   readonly onRun: (engine: Engine, origin: Origin) => void;
 }
 
@@ -61,6 +68,8 @@ function focusFirst(ids: readonly string[]): void {
   found?.scrollIntoView({ block: 'nearest' });
   found?.focus({ preventScroll: true });
 }
+/** 欄へ、フォーカスを移す。`optional` の欄が閉じていれば「計算する」へ、どちらも無ければ部品へ */
+export const focusField = ({ place, optional }: Field, cylinder: number | null): void => focusFirst([fieldId(place, cylinder), ...(optional === undefined ? [] : [switchId(optional)]), PART_ID]);
 /** 書き出す。サーバーには送らない（GEN-03） */
 function download(text: string, name: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
@@ -71,7 +80,7 @@ function download(text: string, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000); // すぐに放すと、書き出しが間に合わないブラウザーがある
 }
 
-export function BuildScreen({ box, checker, running, language, benchRef, onRun }: BuildScreenProps) {
+export function BuildScreen({ box, checker, running, language, benchRef, arrival, onRun }: BuildScreenProps) {
   const { drafts, stored, contents, chosen, isEach } = useSyncExternalStore(box.subscribe, box.read);
   const check = useSyncExternalStore(checker.subscribe, checker.read);
   const { now, past, future } = drafts;
@@ -83,7 +92,7 @@ export function BuildScreen({ box, checker, running, language, benchRef, onRun }
   /** 書きかけか、日本語の変換中で、まだ JSON に入っていない文字があるか。ある間は、動かせない */
   const [isPending, setIsPending] = useState(false);
   /** 知らせ。言語を替えたら文も替わるように、文を作る関数で持つ。無ければ null。同じ文が続いても読み上げるように、番号を付ける */
-  const [notice, setNotice] = useState<{ readonly write: ((words: Words) => string) | null; readonly turn: number }>({ write: null, turn: 0 });
+  const [notice, setNotice] = useState<{ readonly write: ((words: Words) => string) | null; readonly turn: number }>({ write: arrival === null ? null : ({ t: { notices } }) => notices[arrival.told](arrival.name), turn: 0 });
   const tell = (write: ((words: Words) => string) | null): void => setNotice(({ turn }) => ({ write, turn: turn + 1 }));
   const [source, setSource] = useState<SampleId | typeof RUNNING>(RUNNING);
   const json = useRef<JsonHandle>(null);
@@ -129,7 +138,7 @@ export function BuildScreen({ box, checker, running, language, benchRef, onRun }
       const name = nameFully(each.t, field, form, cylinder);
       return before === undefined ? each.t.notices.removed(name) : each.t.notices.restored(name, valueText(each, field, before, was));
     });
-    later(() => focusFirst([fieldId(field.place, cylinder), ...(field.optional === undefined ? [] : [switchId(field.optional)]), PART_ID]));
+    later(() => focusField(field, cylinder));
   };
   const drop: Editing['onDrop'] = (field, cylinder, value) => {
     if (readable === null) return;
@@ -219,7 +228,7 @@ export function BuildScreen({ box, checker, running, language, benchRef, onRun }
     if (spot !== null && place !== undefined && (spot.field === null ? diagnostic.code === 'unsupported' : place.fields.includes(spot.field))) {
       const { field, cylinder } = spot;
       box.show({ contents: 'parts', chosen: place.key });
-      later(() => focusFirst([...(field === null ? [] : [fieldId(field.place, field.kind === 'ids' ? cylinder : null), ...(field.optional === undefined ? [] : [switchId(field.optional)])]), PART_ID]));
+      later(() => (field === null ? focusFirst([PART_ID]) : focusField(field, field.kind === 'ids' ? cylinder : null)));
       return;
     }
     const { where } = diagnostic;
@@ -382,7 +391,7 @@ export function BuildScreen({ box, checker, running, language, benchRef, onRun }
             <PartFields key={part.key} part={part} editing={editing} />
           )}
         </Panel>
-        <CheckPanel findings={findings} headingRef={heading} onTrouble={goTrouble} onFound={goFound} words={words} />
+        <CheckPanel findings={findings} last={check.last} language={language} headingRef={heading} onTrouble={goTrouble} onFound={goFound} words={words} />
       </main>
     </div>
   );
