@@ -1,7 +1,7 @@
 import { type FormEvent, useId } from 'react';
 import { BUILD_KEYS, type BuildKey, type BuildSettings, canDivide, isSingleOnly, isWeightKey, type NumberKey, SINGLE_ONLY, SLIPS, weightsFor } from '../../share/experiment';
 import { isSameShape, LAYOUT_IDS, type LayoutId, ROTARY } from '../../share/layout';
-import { longestOf, nameSetting, rangeOf, readNumber, type Text, unitOf, writeNumber, writeSetting } from '../../text';
+import { type BuildText, longestOf, nameSetting, rangeOf, readNumber, type Text, unitOf, writeNumber, writeSetting } from '../../text';
 import { draftKeyOf, type ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
 import { Button } from './Button';
@@ -98,6 +98,16 @@ function ChoiceField<K extends string>({ label, value, choices, names, note = nu
     </div>
   );
 }
+
+/** 自分のエンジンのときの、組み替えの欄。値は「作る」で変える（11.6） */
+export const OwnRebuild = ({ onBuild, build: { ownRebuild: t } }: { readonly onBuild: () => void; readonly build: BuildText }) => (
+  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+    <p className="text-muted">{t.note}</p>
+    <Button className="py-0.5" onClick={onBuild}>
+      {t.open}
+    </Button>
+  </div>
+);
 
 type RebuildPanelProps = Pick<PlayerHandle, 'player' | 'settings'> & Pick<ExperimentHandle, 'sample' | 'drafts' | 'write' | 'rebuild'> & { readonly text: Text };
 

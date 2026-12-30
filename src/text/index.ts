@@ -22,6 +22,7 @@ export const ROTARY_TEXTS: Readonly<Record<Language, Text>> = { ja: rotaryJa, en
 export const BUILD_TEXTS: Readonly<Record<Language, BuildText>> = { ja: buildJa, en: buildEn };
 /** そのエンジンの形に合う文の組 */
 export const textFor = (language: Language, { rotor }: Pick<Engine, 'rotor'>): Text => (rotor === null ? TEXTS : ROTARY_TEXTS)[language];
-export { type BuildText, nameField, namePart, namePlace } from './build';
+export { type BuildText, nameField, nameFully, namePart, namePlace } from './build';
+export { entryText, rangeText, readEntry, shortValue, unitAt } from './entry';
 export { longestOf, nameSetting, readNumber, rangeOf, unitOf, writeNumber, writeSetting } from './settings';
 export { clearanceText, cycleName, delayWords, returnedText, tellStory, type ToldStory } from './story';

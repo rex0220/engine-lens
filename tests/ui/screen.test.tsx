@@ -17,13 +17,13 @@ describe('画面の部品（UI-01・UI-02・UI-10）', () => {
   it('操作には、すべて名前と役割がある', () => {
     show();
     expect(screen.getAllByRole('button').map((each) => each.textContent)).toEqual([
-      'URL をコピーコピーしました', 'JA', 'EN', '?', '▶ Run', '◀ Step Back', 'Step ▶', '次の行程', 'ほかの操作', '10 サイクル', '100 サイクル', 'Reset', '1/10', '1/50', '1/200', '止まった', '逆転', '点火',
+      '動かす', '作る', 'URL をコピーコピーしました', 'JA', 'EN', '?', '▶ Run', '◀ Step Back', 'Step ▶', '次の行程', 'ほかの操作', '10 サイクル', '100 サイクル', 'Reset', '1/10', '1/50', '1/200', '止まった', '逆転', '点火',
       '断面図', '波形', 'PV 線図', '値', '組み替え', '前と後', '振動',
     ]);
-    expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label') ?? each.getAttribute('label'))).toEqual(['単気筒', '多気筒', 'ディーゼル', '水素', 'ロータリー', '言語', '速さ', '直前へ', '大きく見る図', '値の欄']);
+    expect(screen.getAllByRole('group').map((each) => each.getAttribute('aria-label') ?? each.getAttribute('label'))).toEqual(['画面', '単気筒', '多気筒', 'ディーゼル', '水素', 'ロータリー', '言語', '速さ', '直前へ', '大きく見る図', '値の欄']);
     expect(screen.getAllByRole('slider')).toEqual(['履歴', '絞り', '負荷', '進角'].map(slider));
-    // 動いている間に読み上げが続かないように、知らせる場所は、コピーできたことと、進めないわけの 2 か所だけ
-    expect(screen.getAllByRole('status')).toHaveLength(2);
+    // 動いている間に読み上げが続かないように、知らせる場所は、コピーできたことと、「作る」から動かしたエンジンの名前と、進めないわけの 3 か所だけ
+    expect(screen.getAllByRole('status').map(({ textContent }) => textContent)).toEqual(['', '', '']);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '点火する' }).checked).toBe(true);
     expect(screen.getByRole('combobox', { name: /^実験/ })).toBeDefined();

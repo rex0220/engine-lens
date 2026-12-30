@@ -106,6 +106,40 @@
   }
 }
 
+/*
+ * 「作る」の並び（11.5）。寸法は、見本（prototypes/phase3b/page/build.css）で測って決めた値（付録 I.6・I.11）。
+ * 欄の名前: draw は図、contents は部品と JSON、check は検査。
+ */
+.build {
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.build > * {
+  min-width: 0;
+  min-height: 0;
+}
+/* 断面図 */
+.shape {
+  min-height: 0;
+  flex: 1;
+}
+/* 部品の欄 */
+.entry {
+  display: grid;
+  gap: 0.25rem 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+}
+.json {
+  height: 100%;
+}
+/* 知らせの場所。いつも空けておく */
+.told {
+  min-height: 1.25rem;
+}
+
 /* 狭い窓。解説と大きい図をひとまとまりにして、窓の高さに収める。小さい図は出さない */
 @media (max-width: 47.99rem) {
   .page {
@@ -131,6 +165,17 @@
   }
   .minis {
     display: none;
+  }
+  /* ピクセルで決める。文字を大きくしても、図の中の文字と釣り合う大きさにする */
+  .shape {
+    height: clamp(208px, 62vw, 320px);
+    flex: none;
+  }
+  .json {
+    height: 24rem;
+  }
+  .told {
+    min-height: 2.5rem;
   }
 }
 
@@ -169,6 +214,13 @@
   .values {
     grid-area: 5 / 2;
   }
+  .build {
+    grid-template-columns: minmax(0, 1fr) min(54%, 34rem);
+    grid-template-rows: minmax(12rem, 1.5fr) minmax(7rem, 1fr);
+  }
+  .draw {
+    grid-area: 1 / 1 / 3 / 2;
+  }
 }
 
 /* 高い窓では、標準と違う値を 3 行まで出す */
@@ -201,6 +253,9 @@
   }
   .meters-panel {
     grid-area: 5 / 1 / 6 / 3;
+  }
+  .build {
+    grid-template-columns: minmax(0, 1fr) min(54%, 46rem);
   }
 }
 

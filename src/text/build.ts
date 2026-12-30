@@ -13,6 +13,12 @@ export function nameField({ fields, timing, idOf }: BuildText, { place, kind }: 
   if (kind === 'ids' && cylinder !== null && !isSingle) return idOf(cylinder + 1);
   return place === 'start.advance' && fuel === 'diesel' ? timing : fields[place];
 }
+/** 欄だけを文の中に書くときの名前。吸気と排気で同じ名前の欄には、部品の名前を付ける */
+export function nameFully(text: BuildText, field: Field, form: Form, cylinder: number | null = null): string {
+  const name = nameField(text, field, form, cylinder);
+  const [section] = field.place.split('.');
+  return (section === 'intake' || section === 'exhaust') && field.place !== 'intake.throttleArea' ? text.inside(namePart(text, section, form), name) : name;
+}
 /** 知らせの場所。部品と欄の名前で書き、欄に無ければ、JSON の中の場所を書く。`json` は、検査したもの */
 export function namePlace(text: BuildText, diagnostic: Diagnostic, json: unknown): string {
   const spot = spotOf(diagnostic);

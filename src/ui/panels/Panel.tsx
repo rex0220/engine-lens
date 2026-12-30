@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 
 interface PanelProps {
   readonly title: string;
@@ -6,6 +6,8 @@ interface PanelProps {
   readonly heading?: string;
   /** 見出しを、本文と同じ濃さで、終わりまで書くか */
   readonly isStrong?: boolean;
+  /** 見出し。渡すと、フォーカスを移せる */
+  readonly headingRef?: Ref<HTMLHeadingElement>;
   /** 見出しの代わりに置く、選ぶ欄。見出しは読み上げだけに残す */
   readonly tools?: ReactNode;
   /** 並びでの場所（layout.css） */
@@ -16,10 +18,10 @@ interface PanelProps {
 }
 
 /** パネルの枠。見出しと中身を持つ、画面の 1 区画。 */
-export function Panel({ title, heading = title, isStrong = false, tools, area = '', scrolls = false, children }: PanelProps) {
+export function Panel({ title, heading = title, isStrong = false, headingRef, tools, area = '', scrolls = false, children }: PanelProps) {
   return (
     <section aria-label={title} className={`flex min-h-0 min-w-0 flex-col rounded-md border border-line bg-panel px-2.5 py-1.5 ${area}`}>
-      <h2 className={tools === undefined ? `text-[0.8125rem] leading-5 font-semibold ${isStrong ? 'text-ink' : 'truncate text-muted'}` : 'sr-only'}>{heading}</h2>
+      <h2 ref={headingRef} tabIndex={headingRef === undefined ? undefined : -1} className={tools === undefined ? `text-[0.8125rem] leading-5 font-semibold ${isStrong ? 'text-ink' : 'truncate text-muted'}` : 'sr-only'}>{heading}</h2>
       {tools === undefined ? null : <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">{tools}</div>}
       <div className={`min-h-0 flex-1 ${scrolls ? 'scroll-pane' : ''}`}>{children}</div>
     </section>

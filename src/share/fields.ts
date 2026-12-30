@@ -192,6 +192,9 @@ const isSame = (one: unknown, other: unknown): boolean => one === other || (type
 const CHOSEN: readonly Place[] = ['name', 'layout', 'fuel'];
 /** 2 気筒以上とロータリーで、値が 1 つに決まる欄（DEF-11） */
 const FIXED: readonly Place[] = ['start.from', 'balancer.shaft'];
+/** 値が 1 つに決まる欄か。気筒の数が分からなければ、決めつけない */
+export const isFixed = ({ cylinders, rotor }: Fields, { place }: Field): boolean =>
+  FIXED.includes(place) && (cylinders === undefined ? rotor !== undefined : rotor === undefined && Array.isArray(cylinders) && cylinders.length > 1);
 
 /** 比べる値 1 つ。`cylinder` は、気筒の ID なら、何番目か */
 interface Item extends Pick<Difference, 'field' | 'form' | 'cylinder'> {

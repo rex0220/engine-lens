@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
+import type { Engine } from '../../engine';
 import type { SampleId } from '../../samples';
-import { build, type Build, type BuildKey, type BuildSettings, isWeightKey, type WeightKey } from '../../share/experiment';
+import { build, type BuildKey, type BuildSettings, isWeightKey, type Origin, type Settings, settingsFrom, type WeightKey } from '../../share/experiment';
 import { type LayoutId, ROTARY } from '../../share/layout';
 import { type Look, lookFor } from '../../share/look';
 import type { Outcome } from '../model/compare';
@@ -15,8 +16,14 @@ export const draftKeyOf = (key: BuildKey, layout: LayoutId): DraftKey => (layout
 /** 組み替えの欄に書いた、まだ当てはめていない文字 */
 export type Drafts = Partial<Readonly<Record<DraftKey, string>>>;
 
+/** 画面。「動かす」か「作る」 */
+export type Screen = 'run' | 'build';
+
 interface Experiment {
+  readonly screen: Screen;
   readonly sample: SampleId;
+  /** 自分のエンジンを動かしているなら、その写した元。実験なら null */
+  readonly origin: Origin | null;
   /** 組み替える前に、動かした結果。まだ組み替えていなければ null */
   readonly before: Outcome | null;
   readonly drafts: Drafts;
@@ -32,6 +39,12 @@ export interface ExperimentHandle extends Experiment {
   readonly choose: (sample: SampleId) => void;
   /** 値を変えて、始めからやり直す。いまの操作の値を、初めの値に引き継ぐ */
   readonly rebuild: (changes: Partial<BuildSettings>) => void;
+  /** 「作る」へ入る。動いているエンジンは止まり、記録は残る */
+  readonly enter: () => void;
+  /** 「動かす」へ戻る。止まった所から続けられる */
+  readonly leave: () => void;
+  /** 作ったエンジンに替えて、「動かす」へ移る。初めの状態で止まっている */
+  readonly runOwn: (engine: Engine, origin: Origin) => void;
   readonly see: (changes: Partial<Look>) => void;
   readonly closeNotice: () => void;
   /**
@@ -48,7 +61,7 @@ function openPage(): Opened {
   const opened = openText(text);
   return typeof opened === 'string' ? openStart({ kind: 'problem', problem: opened, isStart: true }) : opened;
 }
-const experimentOf = ({ sample, look, notice }: Opened): Experiment => ({ sample, look, notice, before: null, drafts: {} });
+const experimentOf = ({ sample, look, notice }: Opened): Experiment => ({ screen: 'run', sample, origin: null, look, notice, before: null, drafts: {} });
 
 export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
   const [first] = useState(openPage);
@@ -70,16 +83,19 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
     handle.open(opened.player, opened.settings, opened.look.cylinder);
   });
   /** 始めからやり直す。アドレスに残っている、前に開いた状態は消す */
-  const restart = ({ sample: next, settings, engine }: Build, changes: Pick<Experiment, 'before' | 'drafts'>): void => {
+  const restart = (engine: Engine, settings: Settings, changes: Pick<Experiment, 'sample' | 'origin' | 'before' | 'drafts'>): void => {
     turn.current += 1;
     const fitted = lookFor(look, engine.chambers.length);
-    change({ ...changes, sample: next, look: fitted, notice: null });
+    change({ ...changes, screen: 'run', look: fitted, notice: null });
     handle.open(createPlayer(engine), settings, fitted.cylinder);
     clearAddress();
   };
 
   const write: ExperimentHandle['write'] = (key, text) => setExperiment((now) => ({ ...now, drafts: { ...now.drafts, [key]: text } }));
-  const choose: ExperimentHandle['choose'] = (next) => restart(build(next), { before: null, drafts: {} });
+  const choose: ExperimentHandle['choose'] = (next) => {
+    const { engine, settings } = build(next);
+    restart(engine, settings, { sample: next, origin: null, before: null, drafts: {} });
+  };
   const rebuild: ExperimentHandle['rebuild'] = (changes) => {
     const { player, comparer } = handle;
     if (!player.finish()) return;
@@ -89,8 +105,15 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
     const rest = Object.fromEntries(Object.entries(drafts).filter(([key]) => !applied.some((each) => each === key)));
     const { outcome } = comparer;
     // まだ動かしていないうちに続けて組み替えたら、動かした結果のほうを「前」に残す
-    restart(build(sample, settings), { before: outcome.average.degrees > 0 ? outcome : (before ?? outcome), drafts: rest });
+    restart(build(sample, settings).engine, settings, { sample, origin: null, before: outcome.average.degrees > 0 ? outcome : (before ?? outcome), drafts: rest });
   };
+  const enter = (): void => {
+    turn.current += 1; // コピーの途中なら、その知らせは出さない
+    handle.act((player) => player.stop());
+    change({ screen: 'build' });
+  };
+  const leave = (): void => change({ screen: 'run' });
+  const runOwn: ExperimentHandle['runOwn'] = (engine, origin) => restart(engine, settingsFrom(engine.definition), { sample: origin.sample, origin, before: null, drafts: {} });
   const see: ExperimentHandle['see'] = (changes) => {
     // 解説も、すぐその気筒のものに書き直す（2aB-04）
     if (changes.cylinder !== undefined) handle.teller.see(changes.cylinder);
@@ -116,5 +139,5 @@ export function useExperiment(): readonly [PlayerHandle, ExperimentHandle] {
     change({ notice: isCopied ? null : { kind: 'manual', address } });
     return isCopied;
   };
-  return [handle, { ...experiment, write, choose, rebuild, see, closeNotice, copy }];
+  return [handle, { ...experiment, write, choose, rebuild, enter, leave, runOwn, see, closeNotice, copy }];
 }

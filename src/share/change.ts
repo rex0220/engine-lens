@@ -40,9 +40,11 @@ const ROTARY_IDLE: Standard = SAMPLES['rotary-1'].definition;
 const standardOf = (json: Fields): Standard => (isFields(json.rotor) ? ROTARY_IDLE : IDLES[formOf(json).fuel]);
 
 const firstOf = ({ cylinders }: Fields): Fields | undefined => (Array.isArray(cylinders) && isFields(cylinders[0]) ? cylinders[0] : undefined);
-/** 並びか燃料を替えるときに作り直す部品が、どれも壊れていないか。壊れていれば、並びと燃料の欄は「選んでください」になる（11.4） */
+/** 並びを替えるときに作り直す部品が、どれも壊れていないか。壊れていれば、並びの欄は「選んでください」になる（11.4） */
 export const isWhole = (json: Fields): boolean =>
   (json.rotor === undefined ? firstOf(json) !== undefined : isFields(json.rotor) && json.cylinders === undefined) && ['intake', 'exhaust', 'balancer', 'start'].every((name) => isFields(json[name]));
+/** 燃料を替えるときに作り直す部品が、壊れていないか。燃料の欄は、選べば直るときだけ「選んでください」にする */
+export const isFuelWhole = ({ intake, start }: Fields): boolean => isFields(intake) && isFields(start);
 
 /** ピストン（1 室の壁）の広さに比例する数。寸法が数でなければ NaN */
 function faceOf(json: Fields): number {

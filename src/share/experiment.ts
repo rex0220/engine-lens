@@ -1,6 +1,6 @@
-import { between, type ControlKey, controlOf, type Controls, type DieselControls, type Engine, type FuelName, type GasolineControls, MOST_SLIP, parseEngine, type ParseResult, type Path, RANGES, type Span, type StartDefinition, type SupplyName } from '../engine';
+import { between, type ControlKey, controlOf, type Controls, type DieselControls, type Engine, type EngineDefinition, type Fields, type FuelName, type GasolineControls, MOST_SLIP, parseEngine, type ParseResult, type Path, RANGES, type Span, type StartDefinition, type SupplyName } from '../engine';
 import { MODELS, type SampleId, SAMPLES } from '../samples';
-import { divide, type LayoutId, ROTARY } from './layout';
+import { divide, type LayoutId, layoutOf, ROTARY } from './layout';
 
 // 画面で変えられる値（docs/architecture.md 5.11・5.12・6.4・7.4・8.4・9.4・10.4、AD-24・AD-29・AD-36・AD-44・AD-51・AD-57）。単位は、定義の JSON と同じ。
 // 実験によって、無い値がある。無い値は、`undefined` を入れるのでなく、項目も置かない。
@@ -66,31 +66,36 @@ const ROTARY_RATIO = between(4, 14);
 /** その並びで、組み替えられる範囲。ロータリーで違うのは、圧縮比だけ */
 export const rangeFor = (key: NumberKey, layout: LayoutId): Span => (key === 'ratio' && layout === ROTARY ? ROTARY_RATIO : BUILD_RANGES[key]);
 
-type Definition = (typeof SAMPLES)[SampleId]['definition'];
-function pistonOf({ cylinders: [cylinder] }: Exclude<Definition, { readonly rotor: unknown }>): { readonly ratio: number; readonly mass: number } {
-  if (cylinder === undefined) throw new Error('気筒がありません');
-  return { ratio: cylinder.compressionRatio, mass: cylinder.reciprocatingMass };
-}
-
-/** 見本の値。組み替えた後の値は、エンジンの定義から逆算せず、エンジンと一緒に持つ（AD-29） */
-export function settingsOf(sample: SampleId): Settings {
-  const { definition, layout } = SAMPLES[sample];
+/** 定義に書いてある、画面で変えられる値。`count` は、質量の合計を求める気筒の数 */
+function read(definition: EngineDefinition, layout: LayoutId, count: number): Settings {
   const { crankshaft, balancer, start } = definition;
-  const part = 'rotor' in definition ? { ratio: definition.rotor.compressionRatio, mass: definition.rotor.mass } : pistonOf(definition);
+  const [cylinder] = 'cylinders' in definition ? definition.cylinders : [];
+  const part = 'rotor' in definition ? definition.rotor : cylinder;
+  if (part === undefined) throw new Error('気筒がありません');
   return {
     layout,
     inertia: crankshaft.inertia,
-    ratio: part.ratio,
-    ...('octane' in definition ? { octane: definition.octane } : {}),
+    ratio: part.compressionRatio,
+    ...('octane' in definition && definition.octane !== undefined ? { octane: definition.octane } : {}),
     ...('wallTemperature' in definition ? { wall: definition.wallTemperature } : {}),
-    ...('hotSpot' in definition ? { supply: definition.supply as SupplyName, spot: definition.hotSpot } : {}),
-    ...('belt' in definition ? { slip: definition.belt.slip } : {}),
-    mass: part.mass,
+    ...('hotSpot' in definition ? { supply: definition.supply, spot: definition.hotSpot } : {}),
+    ...('belt' in definition && definition.belt !== undefined ? { slip: definition.belt.slip } : {}),
+    mass: 'mass' in part ? part.mass : part.reciprocatingMass * count,
     weight: balancer.counterweight,
     ...start,
-    from: start.from as StartDefinition['from'], // JSON から読むと、ただの文字になる（`supply` も）。値は `parseEngine()` が検査する
     shaft: balancer.shaft,
   };
+}
+/** 見本の値。組み替えた後の値は、エンジンの定義から逆算せず、エンジンと一緒に持つ（AD-29） */
+export function settingsOf(sample: SampleId): Settings {
+  const { definition, layout } = SAMPLES[sample]; // 気筒に分ける前の定義なので、質量は、もう合計
+  return read(definition as unknown as EngineDefinition, layout, 1); // JSON から読むと、選ぶ値が、ただの文字の型になる。中身は `parseEngine()` が検査する
+}
+/** 自分のエンジンの値（11.6）。`definition` は、検査を通ったもの */
+export function settingsFrom(definition: EngineDefinition): Settings {
+  const layout = layoutOf(definition as unknown as Fields);
+  if (layout === undefined) throw new Error('動かせない並びです');
+  return read(definition, layout, 'cylinders' in definition ? definition.cylinders.length : 1);
 }
 
 /** 見本に、値を当てはめたエンジン。値は `parseEngine()` が検査する。ピストンの質量の合計（6.3）と、ロータリーの圧縮比（10.4）の範囲だけは、エンジンのほうが広いので、ここで調べる。 */
@@ -120,10 +125,13 @@ export function buildEngine(sample: SampleId, { layout, inertia, ratio, octane, 
   return parseEngine(divide({ ...definition, ...common, cylinders }, layout));
 }
 
-/** 動かす実験: 見本と、組み替えの値と、それを当てはめたエンジン。 */
-export interface Build {
+/** 見本と、組み替えの値。「作る」では、写した元（11.6） */
+export interface Origin {
   readonly sample: SampleId;
   readonly settings: Settings;
+}
+/** 動かす実験: 見本と、組み替えの値と、それを当てはめたエンジン。 */
+export interface Build extends Origin {
   readonly engine: Engine;
 }
 /** 値を当てはめて組み立てる。値が検査を通らなければ例外。画面は、通る値だけを渡す */

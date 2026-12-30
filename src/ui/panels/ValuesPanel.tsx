@@ -1,6 +1,6 @@
 import { type ChamberState, type Engine, inspect, isDiesel, isHydrogen } from '../../engine';
 import { accountsOf, canAutoignite, chargeIn, eventOf, knockingIn, narrowerOf, returnedIn } from '../../explain';
-import { clearanceText, returnedText, type Text } from '../../text';
+import { type BuildText, clearanceText, returnedText, type Text } from '../../text';
 import { degrees, displacement, fineDegrees, fixed, ignitionDelay, mass, millimeters, percent, progress, signed, temperature, time, torque, volume } from '../../text/format';
 import type { ExperimentHandle } from '../hooks/use-experiment';
 import type { PlayerHandle } from '../hooks/use-player';
@@ -9,7 +9,7 @@ import { type Tab, TABS } from '../../share/look';
 import { Segments } from './Button';
 import { ComparePanel } from './ComparePanel';
 import { Panel } from './Panel';
-import { RebuildPanel } from './RebuildPanel';
+import { OwnRebuild, RebuildPanel } from './RebuildPanel';
 import { VibrationPanel } from './VibrationPanel';
 
 /** 収支を出す行程の数 */
@@ -235,15 +235,18 @@ interface ValuesPanelProps {
   /** 選んだ気筒（0 から数える） */
   readonly cylinder: number;
   readonly onTab: (tab: Tab) => void;
+  /** 「作る」へ移る */
+  readonly onBuild: () => void;
+  readonly build: BuildText;
   readonly text: Text;
 }
 
 /** 値の欄（5.10・6.6・10.5）。 */
-export function ValuesPanel({ handle, experiment, tab, cylinder, onTab, text }: ValuesPanelProps) {
+export function ValuesPanel({ handle, experiment, tab, cylinder, onTab, onBuild, build, text }: ValuesPanelProps) {
   const { title, names } = text.tabs;
   const { engine } = handle.player;
   const draw = () => {
-    if (tab === 'rebuild') return <RebuildPanel {...handle} {...experiment} text={text} />;
+    if (tab === 'rebuild') return experiment.origin === null ? <RebuildPanel {...handle} {...experiment} text={text} /> : <OwnRebuild onBuild={onBuild} build={build} />;
     if (tab === 'compare') return <ComparePanel {...handle} {...experiment} text={text} />;
     if (tab === 'vibration') return <VibrationPanel {...handle} text={text} />;
     return (

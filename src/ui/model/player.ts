@@ -93,6 +93,8 @@ export interface Player {
   reset(): void;
   /** 動いている図を打ち切り、つまみの値を記録にする。組み替える前に呼ぶ。まとめて進めている間は、何もせずに false を返す */
   finish(): boolean;
+  /** 「作る」へ移る前に、動きを止める。まとめて進めている途中でも、そこまでの記録で終わる。つまみの値は記録にし、進めないわけは残す（11.5） */
+  stop(): void;
 
   /** 速さは、記録も、つまみの待ち時間も変えない */
   setSlowness(slowness: Slowness): void;
@@ -394,6 +396,10 @@ export function createPlayer(engine: Engine, options: PlayerOptions = {}): Playe
       settle();
     },
     finish: begin,
+    stop() {
+      settle();
+      commit();
+    },
 
     setSlowness(next) {
       const [leg] = legs;

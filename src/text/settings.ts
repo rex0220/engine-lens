@@ -24,20 +24,21 @@ const UNITS: Readonly<Record<NumericKey, { readonly unit: string; readonly shift
 };
 
 /**
- * 数を、丸めず、指数の形にもせずに書く。小数点は、文字のまま動かす。2 進の数を 100 倍すると、端の桁が変わるため。
+ * 数を、丸めず、指数の形にもせずに書く。小数点は、文字のまま、右へ `shift` 桁動かす。2 進の数を 100 倍すると、端の桁が変わるため。
  * 桁は、読み戻すと同じ値になる、いちばん短いもの。
  */
-function plain(key: NumericKey, value: number): string {
+export function decimal(value: number, shift: 0 | 2): string {
   if (value === 0) return '0';
   const [mantissa = '', exponent] = Math.abs(value).toExponential().split('e');
   const digits = mantissa.replace('.', '');
-  const point = Number(exponent) + 1 + UNITS[key].shift; // 小数点の左の桁の数
+  const point = Number(exponent) + 1 + shift; // 小数点の左の桁の数
   const whole = point > 0 ? digits.slice(0, point).padEnd(point, '0') : '0';
   const rest = point > 0 ? digits.slice(point) : digits.padStart(digits.length - point, '0');
   return `${value < 0 ? '-' : ''}${whole}${rest === '' ? '' : `.${rest}`}`;
 }
+const plain = (key: NumericKey, value: number): string => decimal(value, UNITS[key].shift);
 /** 整数の部分に、3 桁ごとの区切りを付ける */
-const comma = (written: string): string => written.replace(/^-?\d+/, (whole) => whole.replace(/\B(?=(?:\d{3})+$)/g, ','));
+export const comma = (written: string): string => written.replace(/^-?\d+/, (whole) => whole.replace(/\B(?=(?:\d{3})+$)/g, ','));
 
 export const unitOf = (key: NumberKey): string => UNITS[key].unit.trim();
 /** 書き込む欄の、初めの文字 */
@@ -52,7 +53,7 @@ export const longestOf = (key: NumberKey, now: number): number => Math.max(12, w
 /** 3 桁ごとの区切りは、正しいところにあるときだけ読む。`0,5` の `,` は、小数点のつもりかもしれない（1C-05） */
 const NUMBER = /^(?:(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d*)?|\.\d+)$/;
 /** 全角の数字・小数点・区切りを、半角にする。`²` や `①` も数にする NFKC は使わない（1S-04） */
-const narrow = (written: string): string => written.replace(/[０-９．，]/g, (wide) => String.fromCharCode(wide.charCodeAt(0) - 0xfee0));
+export const narrow = (written: string): string => written.replace(/[０-９．，]/g, (wide) => String.fromCharCode(wide.charCodeAt(0) - 0xfee0));
 /** 欄に書いた数を、定義の値にする。数でないか、範囲の外なら null */
 export function readNumber(key: NumberKey, written: string, layout: Settings['layout'] = '1'): number | null {
   const text = narrow(written).trim();

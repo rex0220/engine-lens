@@ -15,13 +15,15 @@ interface ButtonProps {
   readonly tone?: keyof typeof TONES;
   /** 重ねると出す説明。名前だけでは働きが分かりにくいときに付ける */
   readonly note?: string;
+  /** 読み上げで添える、ほかの文の ID */
+  readonly describedBy?: string;
   readonly className?: string;
   readonly ref?: Ref<HTMLButtonElement>;
   readonly children: ReactNode;
 }
 
 /** 操作のボタン。形は Z80 Lens にそろえる（UI-10）。 */
-export function Button({ onClick, isSubmit = false, disabled = false, tone = 'usual', note, className = '', ref, children }: ButtonProps) {
+export function Button({ onClick, isSubmit = false, disabled = false, tone = 'usual', note, describedBy, className = '', ref, children }: ButtonProps) {
   return (
     <button
       ref={ref}
@@ -29,6 +31,7 @@ export function Button({ onClick, isSubmit = false, disabled = false, tone = 'us
       onClick={onClick}
       disabled={disabled}
       title={note}
+      aria-describedby={describedBy}
       className={`rounded border px-2.5 py-1 text-sm font-semibold whitespace-nowrap max-md:px-2 disabled:cursor-not-allowed disabled:border-line disabled:text-faint ${TONES[tone]} ${className}`}
     >
       {children}

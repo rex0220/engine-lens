@@ -186,4 +186,132 @@ export const buildJa = {
   },
   /** 部品の名前と、欄の名前をつなぐ */
   inside: (part: string, field: string) => `${part} › ${field}`,
+  /** 燃料を選ぶ欄での名前 */
+  fuels: FUELS,
+  /** 値が無い */
+  nothing: '無し',
+  /** ベルトのずれの単位 */
+  teeth: 'コマ',
+  /** 欄の横に書く、入れられる範囲（11.3） */
+  ranges: {
+    between: (min: string, max: string) => `${min}〜${max}`,
+    whole: (min: string, max: string) => `${min}〜${max} の整数`,
+    least: (min: string) => `${min} 以上`,
+    letters: (max: number) => `1〜${max} 文字`,
+    fixed: ja.rebuild.singleOnly,
+    /** もとになる値が誤っているとき */
+    relative: {
+      stroke: (min: string, max: string) => `行程の ${min}〜${max} 倍`,
+      eccentricity: (min: string, max: string) => `偏心量の ${min}〜${max} 倍`,
+      piston: (min: string, max: string) => `ピストンの面積の ${min}〜${max}%`,
+      face: (min: string, max: string) => `1 室の壁の、弦 × 幅の ${min}〜${max}%`,
+      opening: (min: string, max: string) => `開く角度の ${min}〜${max}° 後`,
+    },
+    uneven: { bore: '先に内径をそろえてください', stroke: '先に行程をそろえてください' },
+  },
+  /** 画面の切り替え。`names` は、読み上げの名前 */
+  modes: { title: '画面', run: '動かす', build: '作る', names: { run: '動かす', build: '作る' } },
+  /** 実験の欄での、自分のエンジンの組 */
+  own: '自分のエンジン',
+  /** 自分のエンジンのときの、組み替えの欄 */
+  ownRebuild: { note: '自分のエンジンの値は、「作る」で変えます。', open: '「作る」を開く' },
+  /** 操作の段（11.5） */
+  bench: {
+    run: 'このエンジンを動かす',
+    undo: '元に戻す',
+    redo: 'やり直す',
+    source: '写すもの',
+    running: (name: string) => `いま動かしているもの（${name}）`,
+    copy: '写す',
+    save: 'ファイルに書き出す',
+    load: 'ファイルから読む',
+    note: '「このエンジンを動かす」を押すまで、動いているエンジンは変わりません。',
+  },
+  /** 実験を写したときの、エンジンの名前 */
+  copyOf: (name: string) => `${name}の写し`,
+  figure: {
+    title: '図',
+    none: '検査を通ると、ここに図が出ます。',
+    stale: '図は、検査を通った最後の形です。',
+    /** 図の下の説明 */
+    captions: {
+      piston: '寸法と時期は、値のとおりです。気筒の太さをいつも同じにして描き、部品の厚みと弁の動きは模式です。',
+      belt: '寸法、時期、弁の揚程は、値のとおりです。気筒の太さをいつも同じにして描き、部品の厚みは模式です。',
+      rotary: '形と時期は、値のとおりです。頂点までの長さをいつも同じにして描き、壁の厚みと歯車の歯は模式です。',
+    },
+    hotSpot: '排気弁の赤い点が、熱い所です。',
+    single: (one: string, least: string) => `排気量 ${one}・燃焼室 ${least}`,
+    multi: (one: string, all: string, least: string, order: string) => `1 気筒 ${one}・合計 ${all}・燃焼室 ${least}・点火の順 ${order}`,
+    rotary: (one: string, two: string, least: string) => `1 室 ${one}・出力軸 2 回転ぶん ${two}・いちばん小さいとき ${least}`,
+  },
+  contents: { title: '中身', parts: '部品', json: 'JSON', choose: '部品を選ぶ' },
+  entry: {
+    choose: '選んでください',
+    uneven: '気筒で違う',
+    origin: (value: string) => `写した元 ${value}`,
+    /** いくつかの値を並べる */
+    list: (values: readonly string[]) => values.join('、'),
+    restore: '戻す',
+    /** 「戻す」の読み上げの名前 */
+    restoreOf: (name: string, value: string) => `戻す: ${name}を ${value} に`,
+    /** 並びを替えるときの、大きさの選び方（AD-62） */
+    sizing: { title: '次に並びを替えるとき', each: '1 気筒の大きさをそのまま', whole: '合計の排気量をそろえる' },
+    calculates: { octane: 'ノッキングを計算する', belt: '弁とピストンのすき間を計算する' },
+    /** 見せるだけのもの */
+    formats: (format: string, version: string) => `形式 ${format}、版 ${version}（変えられません）`,
+    broken: 'JSON を直すと、欄で変えられます。',
+    openJson: 'JSON を開く',
+  },
+  json: { label: '定義の JSON', note: '欄で変えたことは JSON に、JSON で変えたことは欄に、すぐに出ます。' },
+  check: {
+    title: '検査',
+    working: '調べています',
+    unfinished: '書きかけの文字があります',
+    ok: '動かせます',
+    /** 動かせないわけの数 */
+    counts: (errors: number, unsupported: number) => [...(errors === 0 ? [] : [`エラー ${errors} 件`]), ...(unsupported === 0 ? [] : [`未対応 ${unsupported} 件`])].join('、'),
+    list: '検査の結果',
+    clean: 'エラーも、未対応のところもありません。',
+    kinds: { error: 'エラー', unsupported: '未対応' } satisfies Record<Diagnostic['kind'], string>,
+    more: (count: number) => `ほか ${count} 件`,
+    at: (line: number, column: number) => `JSON の ${line} 行 ${column} 桁`,
+    /** 行と桁の無いとき */
+    whole: 'JSON',
+    large: (size: string, limit: string) => `大きすぎます（${size}）。${limit} までにしてください。`,
+    empty: '何も書かれていません。',
+    end: '途中で終わっています。閉じる括弧か、引用符が足りません。',
+    syntax: 'ここが、JSON の書き方と違います。',
+    deep: (most: number) => `入れ子が深すぎます。${most} 段までにしてください。`,
+    duplicate: (name: string) => `「${name}」という項目が 2 つあります。`,
+  },
+  notices: {
+    undone: (what: string) => `元に戻しました: ${what}`,
+    redone: (what: string) => `やり直しました: ${what}`,
+    /** 1 回の変更の名前 */
+    deeds: { json: 'JSON の書き換え', paste: '貼り付け', copy: '写す', file: 'ファイルの読み込み', adopt: 'ほかのタブのものの読み込み', restore: (name: string) => `${name}を戻す` },
+    copied: (name: string) => `「${name}」を写しました。「元に戻す」で、前のものに戻せます。`,
+    loaded: (name: string) => `「${name}」を読みました。「元に戻す」で、前のものに戻せます。`,
+    same: (name: string) => `「${name}」は、いまの作りかけと同じです。`,
+    large: (size: string, limit: string) => `大きすぎるので、読みませんでした（${size}）。上限は ${limit} です。`,
+    notText: '文字のファイルではないので、読みませんでした。',
+    unreadable: 'ファイルを読めませんでした。',
+    /** 書きかけの文字を捨てた。`value` は、戻した値で、もともと無ければ空 */
+    dropped: (name: string, value: string) => `「${name}」の書きかけを捨て${value === '' ? 'ました' : `、${value} に戻しました`}。`,
+    restored: (name: string, value: string) => `「${name}」を、写した元の ${value} に戻しました。`,
+    removed: (name: string) => `「${name}」を、写した元と同じく、無しに戻しました。`,
+    /** 並びや燃料を替えて、一緒に変わったもの */
+    changed: (names: readonly string[]) => `${names.join('、')}を変えました。元に戻せます。`,
+    running: (name: string) => `「${name}」を動かせます。初めの状態で止まっています。`,
+  },
+  /** ブラウザーの保存（11.4） */
+  stored: {
+    failed: 'ブラウザーに保存できませんでした。残したいときは、ファイルに書き出してください。',
+    unreadable: '前に保存した作りかけを読めません。上書きするまで、消さずに残し、新しいものは保存しません。',
+    elsewhere: 'ほかのタブで、作りかけが変わりました。どちらかを選ぶまで、保存しません。',
+    overwrite: 'いまのもので上書きする',
+    keep: 'こちらを残す',
+    adopt: 'あちらを読む',
+    kept: 'こちらの作りかけを残し、保存しました。',
+    adopted: 'ほかのタブの作りかけを読みました。「元に戻す」で、前のものに戻せます。',
+  },
 };
