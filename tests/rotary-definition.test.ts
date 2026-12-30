@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { type Diagnostic, parseEngine } from '../src/engine';
+import { type Diagnostic, parseEngine, writePath } from '../src/engine';
 import { rotarySizeOf } from '../src/engine/definition/compile';
 import { compressionLimits, flankFault, flankOf, mouthAreaOf, roomShape } from '../src/engine/rotary';
+import { BUILD_TEXTS } from '../src/text';
 import { engineOf, isDeepFrozen, type Json, neighbor, problems, rotary } from './helpers';
 
 // ロータリーの定義の検査（DEF-16、docs/architecture.md 10.3・10.9）。
@@ -25,9 +26,11 @@ const shaped = (rotor: Partial<Record<'eccentricity' | 'radius' | 'width' | 'com
     json.exhaust.area = face * 0.02;
     change(json);
   });
+/** 日本語の知らせの文 */
+const sayJa = (diagnostic: Diagnostic | undefined): string => (diagnostic === undefined ? '' : BUILD_TEXTS.ja.problem(diagnostic));
 /** 知らせの中の、小数点のある数か、整数。`before` は、その数のすぐ後の言葉 */
 const numberBefore = (diagnostic: Diagnostic | undefined, before: string): number => {
-  const number = new RegExp(`(\\d+(?:\\.\\d+)?)${before}`).exec(diagnostic?.message ?? '')?.[1];
+  const number = new RegExp(`(\\d+(?:\\.\\d+)?)${before}`).exec(sayJa(diagnostic))?.[1];
   if (number === undefined) throw new Error(`数がありません: ${JSON.stringify(diagnostic)}`);
   return Number(number);
 };
@@ -113,7 +116,7 @@ describe('排気口の時期と広さ（DEF-16、AD-55）', () => {
     // 開く角度が誤っていれば、それだけを知らせる。閉じる角度の範囲は、決まらない
     for (const open of [639.99, 800.01]) expect(timed(open, open + 20), `${open}`).toEqual(['error exhaust.open']);
     const [diagnostic] = diagnosticsOf(rotary((json) => (json.exhaust.close = 1090)));
-    expect(diagnostic?.message).toBe('排気口が開く角度（735°）の 365〜450° 後（1100 以上 1185 以下）にしてください。');
+    expect(sayJa(diagnostic)).toBe('排気口が開く角度（735°）の 365〜450° 後（1100 以上 1185 以下）にしてください。');
   });
 
   it('角度を細かく書いても、通ったものは、組み立てた後も範囲に入る。断ったものは、知らせの数を入れると通る（3aC-02）', () => {
@@ -166,7 +169,7 @@ describe('排気口の時期と広さ（DEF-16、AD-55）', () => {
     expect(problems(json(most - 0.1))).toEqual([]);
     expect(problems(json(most + 0.1))).toEqual(['error exhaust.area']);
     const [diagnostic] = diagnosticsOf(json(900));
-    expect(diagnostic?.message).toContain(reason);
+    expect(sayJa(diagnostic)).toContain(reason);
     const written = numberBefore(diagnostic, reason === '15%' ? ' mm² 以下' : ' mm² まで');
     expect(written).toBeCloseTo(most, 0);
     expect(problems(json(written))).toEqual([]);
@@ -206,11 +209,11 @@ describe('圧縮比の上限と下限（DEF-16、AD-54、3aR-02）', () => {
     expect(wallArea).toBeLessThan(0.1);
     // 知らせに書いた数を入れると、通る。0.01 先は断る
     const [high] = diagnosticsOf(json(24));
-    expect([high?.where, numberBefore(high, ' まで')]).toEqual(['rotor.compressionRatio', touching]);
+    expect([writePath(high!.where), numberBefore(high, ' まで')]).toEqual(['rotor.compressionRatio', touching]);
     expect([touching, touching + 0.01].map((value) => problems(json(value)))).toEqual([[], ['error rotor.compressionRatio']]);
     if (flat === null || flat < 4) return expect(problems(json(4))).toEqual([]);
     const [low] = diagnosticsOf(json(4));
-    expect([low?.where, numberBefore(low, ' から')]).toEqual(['rotor.compressionRatio', flat]);
+    expect([writePath(low!.where), numberBefore(low, ' から')]).toEqual(['rotor.compressionRatio', flat]);
     expect([flat, flat - 0.01].map((value) => problems(json(value)))).toEqual([[], ['error rotor.compressionRatio']]);
   });
 

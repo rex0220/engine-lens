@@ -1,4 +1,6 @@
-// エンジンの定義 JSON の形（設計書 3.2）。長さは mm、面積は mm²、角度は度、回転数は rpm。
+import type { Path } from './path';
+
+// エンジンの定義 JSON の形（設計書 3.2）と、検査の知らせの形（11.4）。長さは mm、面積は mm²、角度は度、回転数は rpm。
 
 export interface CrankshaftDefinition {
   /** はずみ車とクランクの慣性（kg·m²） */
@@ -148,10 +150,52 @@ export interface RotaryDefinition extends CommonDefinition {
 /** 動かせる定義。 */
 export type EngineDefinition = PistonDefinition | RotaryDefinition;
 
+/** まだ動かせないわけ。`multi` は 2 気筒以上、`start` は、初めの状態を作れないもの */
+export type UnsupportedReason =
+  | `${'rotary' | 'multi'}-${'octane' | 'belt' | 'kick' | 'shaft'}`
+  | 'layout'
+  | 'unequal'
+  | 'octane-belt'
+  | `${'rotary' | 'piston'}-start`;
+/** 知らせの種類と、文に書く値（AD-61、設計書 11.4）。文は `src/text/` で、言語ごとに作る。 */
+export type Problem =
+  /** 全体がオブジェクトでない。形式の名前か、版が違う */
+  | { readonly code: 'not-object' }
+  | { readonly code: 'format'; readonly format: string }
+  | { readonly code: 'version'; readonly version: number }
+  /** 項目が無い。知らない項目がある。ほかの燃料だけに書ける */
+  | { readonly code: 'missing' }
+  | { readonly code: 'unknown' }
+  | { readonly code: 'other-fuel'; readonly fuels: readonly FuelName[] }
+  /** 型が違う。選べる値でない。文字の数が違う。使えない文字がある（`letter` は、その文字の番号） */
+  | { readonly code: 'type'; readonly type: 'object' | 'array' | 'number' }
+  | { readonly code: 'choice'; readonly choices: readonly (string | boolean)[] }
+  | { readonly code: 'text'; readonly max: number }
+  | { readonly code: 'letters'; readonly letter: number }
+  /** 決まった範囲の外。無い端は null。`excluded` は、端の数そのものを含まないほう */
+  | { readonly code: 'range'; readonly min: number | null; readonly max: number | null; readonly excluded: 'min' | 'max' | null; readonly isWhole: boolean }
+  | { readonly code: 'count'; readonly max: number }
+  | { readonly code: 'same-id'; readonly id: string }
+  | { readonly code: 'first-delay' }
+  /** もとの項目の値（mm）の、min〜max 倍 */
+  | { readonly code: 'times'; readonly base: 'stroke' | 'eccentricity'; readonly value: number; readonly min: number; readonly max: number }
+  /** その気筒（0 から数える）の、ピストンの面積（mm²）に対する割合 */
+  | { readonly code: 'piston-share'; readonly cylinder: number; readonly piston: number; readonly min: number; readonly max: number }
+  /** 排気口が閉じる角度。開く角度の min〜max 度後で、least〜most */
+  | { readonly code: 'exhaust-close'; readonly open: number; readonly min: number; readonly max: number; readonly least: number; readonly most: number }
+  /** ローターの横腹がへこむ（圧縮比を `limit` 以上に）か、ハウジングに当たる（`limit` 以下に） */
+  | { readonly code: 'flank'; readonly fault: 'flat' | 'touching'; readonly limit: number }
+  /** 口と絞りの面積（mm²）。1 室の壁に対する割合の、下限か上限を外れたか、その時期の口より広い */
+  | { readonly code: 'port-area'; readonly fault: 'least' | 'most'; readonly limit: number; readonly share: number }
+  | { readonly code: 'port-area'; readonly fault: 'mouth'; readonly limit: number }
+  | { readonly code: 'both-shapes' }
+  | { readonly code: 'unsupported'; readonly reason: UnsupportedReason }
+  | { readonly code: 'unsupported'; readonly reason: 'rotary-fuel' | 'multi-fuel'; readonly fuel: Exclude<FuelName, 'gasoline'> }
+  /** 組み替えの値の範囲。ロータリーの圧縮比と、往復する部品の質量の合計（kg） */
+  | { readonly code: 'rebuild-ratio' | 'rebuild-mass'; readonly min: number; readonly max: number };
+
 /** 検査で見つかったこと。`error` は書き誤り、`unsupported` は、正しいがまだ動かせないもの（DEF-08）。 */
-export interface Diagnostic {
+export type Diagnostic = Problem & {
   readonly kind: 'error' | 'unsupported';
-  /** JSON の経路。全体のことなら空 */
-  readonly where: string;
-  readonly message: string;
-}
+  readonly where: Path;
+};

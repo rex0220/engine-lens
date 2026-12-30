@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { advance, initialState, parseEngine } from '../src/engine';
+import { advance, initialState, parseEngine, writePath } from '../src/engine';
 import { foldAngle } from '../src/engine/units';
 import { LAYOUTS, PISTON_LAYOUTS } from '../src/share/layout';
+import { BUILD_TEXTS } from '../src/text';
 import { arranged, belted, changed, coldDiesel, CYCLE, diesel, engineOf, hydrogen, isDeepFrozen, type Json, knocking, MULTI, problems, randomNumbers, repeated, sample, SAMPLE_IDS } from './helpers';
 
 const broken = (change: (json: Json) => void): string[] => problems(changed('idle-1', change));
@@ -261,7 +262,7 @@ describe('オクタン価と軽油（DEF-12・DEF-13、設計書 7.3）', () => 
   const onlyDiesel = { wallTemperature: 27, 'start.amount': 0.3, 'start.injection': true };
   const reasons = (json: Json): Record<string, string> => {
     const result = parseEngine(json);
-    return result.ok ? {} : Object.fromEntries(result.diagnostics.map(({ where, message }) => [where, message]));
+    return result.ok ? {} : Object.fromEntries(result.diagnostics.map((each) => [writePath(each.where), BUILD_TEXTS.ja.problem(each)]));
   };
 
   it('3 つの実験の値を読める。書いた項目だけが、定義に入る', () => {

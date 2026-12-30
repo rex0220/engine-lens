@@ -1,4 +1,4 @@
-import { type ChamberState, type Controls, createSession, type CylinderDefinition, type Engine, type Halt, initialState, mapCylinders, parseEngine, restoreState, type Session, type State } from '../src/engine';
+import { type ChamberState, type Controls, createSession, type CylinderDefinition, type Engine, type Halt, initialState, mapCylinders, parseEngine, restoreState, type Session, type State, writePath } from '../src/engine';
 import * as motion from '../src/engine/motion';
 import { advance, type Balance, type EngineEvent, type StepLimits } from '../src/engine/section';
 import { freezeState } from '../src/engine/state';
@@ -147,12 +147,11 @@ export function cylindersOf({ definition }: Engine): readonly CylinderDefinition
   return definition.cylinders;
 }
 
-/** 検査で見つかったことを「種類 場所」にして返す。通れば空。 */
+/** 検査で見つかったことを「種類 場所」にして返す。通れば空。文は build-text.test.ts で確かめる */
 export function problems(json: unknown): string[] {
   const result = parseEngine(json);
   if (result.ok) return [];
-  for (const { message } of result.diagnostics) if (message === '') throw new Error('理由がありません（DEF-03）');
-  return result.diagnostics.map(({ kind, where }) => `${kind} ${where}`);
+  return result.diagnostics.map((each) => `${each.kind} ${writePath(each.where)}`);
 }
 
 /** 進んだ結果だけを返す。進めなければ例外。 */

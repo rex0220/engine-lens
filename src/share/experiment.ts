@@ -1,4 +1,4 @@
-import { between, type ControlKey, controlOf, type Controls, type DieselControls, type Engine, type FuelName, type GasolineControls, MOST_SLIP, parseEngine, type ParseResult, RANGES, type Span, type StartDefinition, type SupplyName } from '../engine';
+import { between, type ControlKey, controlOf, type Controls, type DieselControls, type Engine, type FuelName, type GasolineControls, MOST_SLIP, parseEngine, type ParseResult, type Path, RANGES, type Span, type StartDefinition, type SupplyName } from '../engine';
 import { MODELS, type SampleId, SAMPLES } from '../samples';
 import { divide, type LayoutId, ROTARY } from './layout';
 
@@ -96,7 +96,7 @@ export function settingsOf(sample: SampleId): Settings {
 /** 見本に、値を当てはめたエンジン。値は `parseEngine()` が検査する。ピストンの質量の合計（6.3）と、ロータリーの圧縮比（10.4）の範囲だけは、エンジンのほうが広いので、ここで調べる。 */
 export function buildEngine(sample: SampleId, { layout, inertia, ratio, octane, wall, supply, spot, slip, mass, weight, shaft, ...start }: Settings): ParseResult {
   const own = SAMPLES[sample].definition;
-  const no = (where: string, message: string): ParseResult => ({ ok: false, diagnostics: [{ kind: 'error', where, message }] });
+  const no = (where: Path, code: 'rebuild-ratio' | 'rebuild-mass', { min, max }: Span): ParseResult => ({ ok: false, diagnostics: [{ kind: 'error', where, code, min, max }] });
   const common = {
     crankshaft: { ...own.crankshaft, inertia },
     balancer: { counterweight: weight, shaft },
@@ -110,11 +110,11 @@ export function buildEngine(sample: SampleId, { layout, inertia, ratio, octane, 
   };
   // ピストンとロータリーの間で替えたら、形とポートは、標準のアイドルか、ロータリーのアイドルのもの（10.4）
   if (layout === ROTARY) {
-    if (!ROTARY_RATIO.accepts(ratio)) return no('rotor.compressionRatio', `ロータリーの圧縮比は、${ROTARY_RATIO.expected}にしてください。`);
+    if (!ROTARY_RATIO.accepts(ratio)) return no(['rotor', 'compressionRatio'], 'rebuild-ratio', ROTARY_RATIO);
     const definition = 'rotor' in own ? own : SAMPLES['rotary-1'].definition;
     return parseEngine({ ...definition, ...common, rotor: { ...definition.rotor, compressionRatio: ratio, mass } });
   }
-  if (!BUILD_RANGES.mass.accepts(mass)) return no('cylinders', `往復する部品の質量の合計は、${BUILD_RANGES.mass.expected}にしてください。`);
+  if (!BUILD_RANGES.mass.accepts(mass)) return no(['cylinders'], 'rebuild-mass', BUILD_RANGES.mass);
   const definition = 'rotor' in own ? SAMPLES['idle-1'].definition : own;
   const cylinders = definition.cylinders.map((cylinder) => ({ ...cylinder, compressionRatio: ratio, reciprocatingMass: mass }));
   return parseEngine(divide({ ...definition, ...common, cylinders }, layout));

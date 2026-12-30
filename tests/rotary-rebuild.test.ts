@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { Controls, Engine } from '../src/engine';
+import { type Controls, type Engine, writePath } from '../src/engine';
 import { MODELS, type SampleId, SAMPLES } from '../src/samples';
 import { build, BUILD_RANGES, buildEngine, canDivide, changesFrom, differing, isSingleOnly, rangeFor, sampleEngine, SETTING_KEYS, type Settings, settingsOf, STANDARD, standardFor, WEIGHT_KEYS, weightsFor } from '../src/share/experiment';
 import { isSameShape, LAYOUT_IDS, PISTON_LAYOUTS, ROTARY as LAYOUT } from '../src/share/layout';
 import { figuresFor } from '../src/share/look';
-import { LANGUAGES, type Language, nameSetting, rangeOf, readNumber, TEXTS, textFor, writeSetting } from '../src/text';
+import { BUILD_TEXTS, LANGUAGES, type Language, nameSetting, rangeOf, readNumber, TEXTS, textFor, writeSetting } from '../src/text';
 import { createPlayer, type Player } from '../src/ui/model/player';
 import { cylindersOf, engineOf, MULTI, PISTONS, rotary, ROTARY, sample, SAMPLE_IDS, totalAngle } from './helpers';
 
@@ -20,7 +20,7 @@ function moved(id: SampleId, layout: Settings['layout'], changes: Partial<Settin
 }
 const wrong = (id: SampleId, changes: Partial<Settings>): readonly string[] => {
   const result = buildEngine(id, { ...settingsOf(id), ...changes });
-  return result.ok ? [] : result.diagnostics.map(({ where, message }) => `${where} ${message}`);
+  return result.ok ? [] : result.diagnostics.map((each) => `${writePath(each.where)} ${BUILD_TEXTS.ja.problem(each)}`);
 };
 /** 動く間だけの関数を除いた、エンジンの中身 */
 const contents = (engine: Engine): string => JSON.stringify(engine);

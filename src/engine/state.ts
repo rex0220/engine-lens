@@ -130,7 +130,7 @@ export function withControls(state: State, changes: ControlChanges): State {
     }
     const range = Object.hasOwn(ranges, key) ? ranges[key] : undefined;
     if (range === undefined) throw new RangeError(`${key} は、このエンジンの操作ではありません`);
-    if (typeof value !== 'number' || !range.accepts(value)) throw new RangeError(`${key} は、${range.expected}の数にしてください`);
+    if (typeof value !== 'number' || !range.accepts(value)) throw new RangeError(`${key} は、${range.min}〜${range.max} の数にしてください`);
     next[key] = value + 0; // -0 を 0 にそろえる
   }
   const controls = next as unknown as Controls;

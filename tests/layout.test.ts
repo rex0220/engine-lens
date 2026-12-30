@@ -100,8 +100,8 @@ describe('多気筒の実験と、組み替え（UI-14、AD-29）', () => {
   });
 
   it('値を通らないものを組み立てると、わけの付いた例外になる', () => {
-    expect(() => build('four-1', { ...settingsOf('four-1'), mass: 100 })).toThrow('質量');
-    expect(() => build('four-1', { ...settingsOf('four-1'), shaft: 0.5 })).toThrow('four-1');
+    expect(() => build('four-1', { ...settingsOf('four-1'), mass: 100 })).toThrow('rebuild-mass');
+    expect(() => build('four-1', { ...settingsOf('four-1'), shaft: 0.5 })).toThrow('multi-shaft');
   });
 
   it('2 気筒以上の質量は「（合計）」と書く。並びの名前は、2 つの言語にある', () => {

@@ -1,8 +1,10 @@
-// エンジンの公開 API（docs/architecture.md 3.7・5.3・6.3・7.3・8.3・9.3・10.3）。
+// エンジンの公開 API（docs/architecture.md 3.7・5.3・6.3・7.3・8.3・9.3・10.3・11.4）。
 //
 // 純粋な TypeScript だけを置く。React・DOM・ブラウザーの API・時計・乱数を使わない（要件 ENG-01・ENG-02）。
 export type * from './definition/types';
-export { FORMAT, MOST_SLIP, parseEngine, type ParseResult, RANGES, VERSION } from './definition/parse';
+export { checkDefinition, type Checked, FORMAT, parseEngine, type ParseResult, VERSION } from './definition/parse';
+export { FUELS, type Limit, type LimitBase, limitsOf, MAX_CYLINDERS, MAX_LETTERS, MOST_SLIP, RANGES, STARTS, SUPPLIES } from './definition/limits';
+export { type Fields, isFields, type Path, writePath } from './definition/path';
 export { between, type Span } from './definition/ranges';
 export { type Chamber, type Engine, isDiesel, isHydrogen, TOOTH } from './definition/compile';
 export { crankAngle, cylinderAngle, mapCylinders, type PerCylinder } from './cylinders';

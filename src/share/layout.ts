@@ -1,4 +1,4 @@
-import type { CylinderDefinition, ValveDefinition } from '../engine';
+import { type CylinderDefinition, type Fields, isFields, type ValveDefinition } from '../engine';
 
 // 気筒の並び（DEF-09・DEF-10・DEF-17、docs/architecture.md 6.4・10.4、AD-28）。
 // 共有 URL に名前が入るので、公開した後は、表も分け方も変えない（SHR-01）。別の比べ方を足すときは、別の名前にする。
@@ -25,6 +25,17 @@ export const LAYOUT_IDS = [...PISTON_LAYOUTS, ROTARY] as const satisfies readonl
 export const isLayoutId = (value: string): value is LayoutId => LAYOUT_IDS.some((each) => each === value);
 /** どちらもピストンか、どちらもロータリーか */
 export const isSameShape = (one: LayoutId, other: LayoutId): boolean => (one === ROTARY) === (other === ROTARY);
+
+/** 作りかけの定義の、いまの並び。形が分からないか、動かせる並びでなければ `undefined`（11.4） */
+export function layoutOf(json: Fields): LayoutId | undefined {
+  const { cylinders, rotor } = json;
+  const [hasCylinders, hasRotor] = [Object.hasOwn(json, 'cylinders'), Object.hasOwn(json, 'rotor')];
+  if (hasCylinders && hasRotor) return undefined;
+  if (hasRotor) return isFields(rotor) ? ROTARY : undefined;
+  if (!Array.isArray(cylinders)) return undefined;
+  const delays = cylinders.map((each: unknown) => (isFields(each) ? each.delay : undefined));
+  return PISTON_LAYOUTS.find((id) => LAYOUTS[id].delays.length === delays.length && LAYOUTS[id].delays.every((delay, i) => delay === delays[i]));
+}
 
 /** 気筒に分けると変わるところ */
 interface Divided {
