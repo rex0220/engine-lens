@@ -1,9 +1,15 @@
 import { type Chamber, cylinderAngle, type Engine, flankAt, housingAt, inspect, middleOf, mouthOf, type PlanePoint, type Rotor, rotorCenterAt, type State, type Stroke, valveAreaAt } from '../../engine';
 import type { Vector } from './cutaway';
 
-// ロータリーの断面図の形（docs/architecture.md 10.5、UI-20）。長さは mm。原点は出力軸の中心で、x は右、y は下が正。
+// ロータリーの断面図の形（docs/architecture.md 10.5・11.5、UI-20）。長さは mm。原点は出力軸の中心で、x は右、y は下が正。
 //
 // ハウジング・ローター・排気口は、エンジンの計算と同じ図形。吸気口は、定義の時期に合う形の 1 つ。壁の厚みは模式。
+// どのエンジンも、ローターの中心から頂点までが `rotary-1` と同じ長さになる割合で、拡大するか縮めて描く（AD-63）。
+
+/** 描くローターの、中心から頂点まで（m）。エンジンが mm から直すのと同じ式で書き、`rotary-1` の割合をちょうど 1 にする（付録 I.2） */
+const RADIUS = 60.2 * 0.001;
+/** 頂点までの長さが、偏心量のこの倍数より短いと、歯車が部屋の文字に重なる。見本の絵を見て決めた */
+const CROWDED = 6.5;
 
 /** ハウジングの壁の厚みと、排気口の管が壁の外へ出る長さ */
 const WALL = 9;
@@ -11,7 +17,13 @@ const PIPE = 7;
 /** 壁の外の余白。横と、上下 */
 const MARGIN = { side: 2.5, end: 3 } as const;
 
-const at = ({ x, y }: PlanePoint): Vector => [x * 1000, -y * 1000];
+/** エンジンの中の点（m）を、図の点（mm）にするもの */
+type Placer = (point: PlanePoint) => Vector;
+const enlargementOf = ({ radius }: Rotor): number => RADIUS / radius;
+function placerFor(rotor: Rotor): Placer {
+  const enlargement = enlargementOf(rotor);
+  return ({ x, y }) => [x * 1000 * enlargement, -y * 1000 * enlargement];
+}
 const write = ([x, y]: Vector): string => `${x.toFixed(2)} ${y.toFixed(2)}`;
 /** 点を結んだ線。閉じない */
 const lineOf = (points: readonly Vector[]): string => `M${points.map(write).join('L')}`;
@@ -19,7 +31,7 @@ const lineOf = (points: readonly Vector[]): string => `M${points.map(write).join
 const range = (from: number, to: number, count: number): readonly number[] => Array.from({ length: count + 1 }, (_, i) => from + ((to - from) * i) / count);
 
 /** ハウジングの壁の外の点。内側の点から、壁に垂直に `by`（mm）離す */
-function outside(rotor: Rotor, toward: number, by: number): Vector {
+function outside(at: Placer, rotor: Rotor, toward: number, by: number): Vector {
   const [[x, y], before, after] = [at(housingAt(rotor, toward)), at(housingAt(rotor, toward - 0.01)), at(housingAt(rotor, toward + 0.01))];
   const [dx, dy] = [after[0] - before[0], after[1] - before[1]];
   const length = Math.hypot(dx, dy);
@@ -70,7 +82,7 @@ function depthOf(rotor: Rotor, { x, y }: PlanePoint): number {
  * 横の壁の吸気口の縁（10.5）。開いている間だけ A 室に見える点を集め、その真ん中から見た 36 の向きごとに、いちばん遠い点を探す。
  * 1 サイクルを 6° おきに見て、開閉の角度ちょうどで見える点も入れない。離れた時期に 2〜4° の間だけ見える点があるので、求めた縁は 1° おきでも確かめ、だめなら内側へ寄せる。
  */
-function intakeOf(rotor: Rotor, { intake: { open, close } }: Chamber, period: number): readonly Vector[] | null {
+function intakeOf(rotor: Rotor, { intake: { open, close } }: Chamber, period: number): readonly PlanePoint[] | null {
   const placesFor = (step: number) => [open, close, ...range(open, open + period - step, period / step - 1)].map((theta) => ({ isOpen: theta > open && theta < close, placed: placeAt(rotor, theta) }));
   const [coarse, fine] = [placesFor(6), placesFor(1)];
   /** 形の大きさに合わせた刻み（m）。見本で 5 mm と 1 mm */
@@ -96,7 +108,7 @@ function intakeOf(rotor: Rotor, { intake: { open, close } }: Chamber, period: nu
       return low;
     };
     const found = farthest(16 * step, coarse);
-    return at(along(fits(along(found), fine) ? found : farthest(found, fine)));
+    return along(fits(along(found), fine) ? found : farthest(found, fine));
   });
 }
 
@@ -119,26 +131,31 @@ export interface RotaryBody {
   readonly eccentricity: number;
   /** ローターの中心から、部屋の名前まで */
   readonly letter: number;
+  /** 歯車が、部屋の名前に重なる形か */
+  readonly isCrowded: boolean;
 }
 function bodyFor({ period, chambers: [chamber] }: Engine, rotor: Rotor): RotaryBody {
+  const at = placerFor(rotor);
+  const enlargement = enlargementOf(rotor);
   const around = range(0, 358, 179);
-  const shell = around.map((toward) => outside(rotor, toward, WALL));
-  const intake = intakeOf(rotor, chamber, period);
+  const shell = around.map((toward) => outside(at, rotor, toward, WALL));
+  const intake = intakeOf(rotor, chamber, period)?.map(at) ?? null;
   const [first, last] = mouthOf(chamber.exhaust.open, chamber.exhaust.close);
   const mouth = range(first, last, 8);
-  const eccentricity = rotor.eccentricity * 1000;
+  const eccentricity = rotor.eccentricity * 1000 * enlargement;
   return {
     halfWidth: Math.max(...shell.map(([x]) => x)) + MARGIN.side,
     halfHeight: Math.max(...shell.map(([, y]) => y)) + MARGIN.end,
     housing: `${lineOf(around.map((toward) => at(housingAt(rotor, toward))))}z`,
     shell: `${lineOf(shell)}z`,
     intake: intake === null ? null : `${lineOf(intake)}z`,
-    exhaust: `${lineOf([...mouth.map((toward) => at(housingAt(rotor, toward))), ...[...mouth].reverse().map((toward) => outside(rotor, toward, WALL + PIPE))])}z`,
-    pointed: { intake: intake === null ? null : intake.reduce((best, point) => (point[0] + point[1] < best[0] + best[1] ? point : best)), exhaust: outside(rotor, (first + last) / 2, WALL + PIPE) },
+    exhaust: `${lineOf([...mouth.map((toward) => at(housingAt(rotor, toward))), ...[...mouth].reverse().map((toward) => outside(at, rotor, toward, WALL + PIPE))])}z`,
+    pointed: { intake: intake === null ? null : intake.reduce((best, point) => (point[0] + point[1] < best[0] + best[1] ? point : best)), exhaust: outside(at, rotor, (first + last) / 2, WALL + PIPE) },
     plug: at(housingAt(rotor, 90))[0],
     eccentricity,
     // 歯車と、横腹のいちばん高い所の、真ん中
-    letter: ((rotor.radius / 2 + rotor.flank.height) * 1000 + 3 * eccentricity) / 2 + 0.5,
+    letter: ((rotor.radius / 2 + rotor.flank.height) * 1000 * enlargement + 3 * eccentricity) / 2 + 0.5,
+    isCrowded: rotor.radius / rotor.eccentricity < CROWDED,
   };
 }
 const BODIES = new WeakMap<Engine, RotaryBody>();
@@ -177,7 +194,8 @@ export interface RotaryPose {
 export function rotaryPoseOf(engine: Engine, state: State): RotaryPose {
   const { rotor, chambers, period } = engine;
   if (rotor === null) throw new Error('ロータリーのエンジンではありません');
-  const bend = (rotor.flank.radius * 1000).toFixed(3);
+  const at = placerFor(rotor);
+  const bend = (rotor.flank.radius * 1000 * enlargementOf(rotor)).toFixed(3);
   const rooms = chambers.map(({ delay }, i): RoomView => {
     const angle = cylinderAngle(state.angle, delay, period);
     const middle = middleOf(angle);

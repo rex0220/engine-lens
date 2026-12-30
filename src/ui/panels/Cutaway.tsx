@@ -5,24 +5,20 @@ import { clearanceText, delayWords, type Text } from '../../text';
 import { degrees, force, ignitionDelay, mass } from '../../text/format';
 import type { Size } from '../hooks/use-size';
 import { type Body, bodyOf, type Pose, poseOf, polar, VALVE, type Vector } from '../model/cutaway';
+import { cutawayPlan, NAME, SHAFT, TURN } from '../model/cutaway-plan';
 import type { Shown } from '../model/reel';
 import { FONT, widthOf } from './chart';
-import { Closeup } from './Closeup';
+import { Closeup, longestLines } from './Closeup';
 import { Cross, EdgedFlame, Jolt, Spark } from './marks';
 
-/** 描く範囲の幅の下限（mm）。狭いところでは、縦のほうを余らせる */
-const LEAST_WIDTH = 280;
 /** シリンダーの壁の厚み */
 const WALL = 11;
 /** 釣り合いおもりの、広がりの半分（度） */
 const SPREAD = 65;
-/** 回る向きの矢印の、半径と、両端の角度 */
-const ARROW = { radius: 66, from: 100, to: 150 } as const;
-const SHAFT: Vector = [-92, 0];
+/** 回る向きの矢印の、両端の角度 */
+const ARROW = { from: 100, to: 150 } as const;
 /** 台を揺らす力の矢印の、いちばん長いときの長さと、先の大きさ（mm） */
 const SHAKE = { longest: 74, head: 15 } as const;
-/** 燃焼室の横に書く、ガスの名前の左の端（mm） */
-const NAME = 68;
 /** 吸気管の側に書く文字の、右の端（mm） */
 const PORT_NAME = -70;
 /** 太字の幅の、ふつうの字に対する割合の見積もり */
@@ -40,11 +36,13 @@ const point = ([x, y]: Vector): string => `${x} ${y}`;
 /** 中心から、`angle` の向きへ左右に `spread` ずつ広がる扇形 */
 const sector = (angle: number, spread: number, radius: number): string => `M0 0L${point(polar(angle - spread, radius))}A${radius} ${radius} 0 0 1 ${point(polar(angle + spread, radius))}z`;
 
+// `data-part` は、動かして確かめるときと、「作る」で押したときの部品の名前。それだけでは部品が決まらない形には、`data-pick` を足す（pick.ts、11.5）
+
 /** 動かないところ: シリンダーと、上のふた。 */
 const Block = memo(function Block({ head, skirt, halfBore }: Body) {
   const outer = halfBore + WALL;
   return (
-    <g className="fill-block">
+    <g data-pick="cylinder" className="fill-block">
       <path d={`M${-outer} ${head}h${WALL}V${skirt}h${-WALL}zM${halfBore} ${head}h${WALL}V${skirt}h${-WALL}z`} />
       <path d={`M${-outer} ${head}v-34h${2 * outer}v34h${-WALL - 3}v-4h${-2 * (halfBore - 3)}v4z`} />
     </g>
@@ -53,10 +51,11 @@ const Block = memo(function Block({ head, skirt, halfBore }: Body) {
 
 /** 弁と、その通り道。開いていれば、通り道に色を付ける。`side` は、左が -1、右が 1 */
 function Valve({ side, head, lift, color }: { readonly side: -1 | 1; readonly head: number; readonly lift: number; readonly color: string }) {
+  const name = side < 0 ? 'intake' : 'exhaust';
   return (
     <>
-      <path d={`M${32 * side} ${head - 4}q0 -18 ${34 * side} -18v10q${-12 * side} 0 ${-12 * side} 8z`} fill={lift > 0 ? color : 'var(--color-port)'} opacity={0.85} />
-      <path data-part={side < 0 ? 'intake' : 'exhaust'} transform={`translate(${18 * side} ${head + lift})`} d={VALVE} className="fill-valve" />
+      <path data-pick={name} d={`M${32 * side} ${head - 4}q0 -18 ${34 * side} -18v10q${-12 * side} 0 ${-12 * side} 8z`} fill={lift > 0 ? color : 'var(--color-port)'} opacity={0.85} />
+      <path data-part={name} transform={`translate(${18 * side} ${head + lift})`} d={VALVE} className="fill-valve" />
     </>
   );
 }
@@ -98,31 +97,31 @@ const Backflow = ({ head }: { readonly head: number }) => {
   );
 };
 
-/** 往復する部品と、回る部品。 */
-function Moving({ body, pose: { angle, pin, wrist, crown } }: { readonly body: Body; readonly pose: Pose }) {
+/** 往復する部品と、回る部品。厚みは模式で、コンロッドが短ければ、同じ割合で縮める（11.5） */
+function Moving({ body: { halfBore, counterweight, thin }, pose: { angle, pin, wrist, crown } }: { readonly body: Body; readonly pose: Pose }) {
   return (
     <>
-      <rect data-part="piston" x={-body.halfBore + 0.5} y={crown} width={2 * body.halfBore - 1} height={48} rx={3} className="fill-piston" />
-      <path d={`M${-body.halfBore + 1} ${crown + 7}h${2 * body.halfBore - 2}m0 6h${2 - 2 * body.halfBore}`} className="fill-none stroke-line" strokeWidth={2} />
-      <g transform={`rotate(${angle})`} className="fill-crank">
-        <circle r={20} />
-        {body.counterweight > 0 ? <path d={sector(180, SPREAD, body.counterweight)} /> : null}
+      <rect data-part="piston" x={-halfBore + 0.5} y={crown} width={2 * halfBore - 1} height={48 * thin} rx={3 * thin} className="fill-piston" />
+      <path data-pick="cylinder" d={`M${-halfBore + 1} ${crown + 7 * thin}h${2 * halfBore - 2}m0 ${6 * thin}h${2 - 2 * halfBore}`} className="fill-none stroke-line" strokeWidth={2 * thin} />
+      <g data-pick="crank" transform={`rotate(${angle})`} className="fill-crank">
+        <circle r={20 * thin} />
+        {counterweight > 0 ? <path d={sector(180, SPREAD, counterweight * thin)} /> : null}
       </g>
-      <path data-part="crank" d={`M0 0L${point(pin)}`} className="stroke-crank" strokeWidth={26} strokeLinecap="round" />
-      <path data-part="rod" d={`M${point(pin)}L0 ${wrist}`} className="stroke-rod" strokeWidth={11} strokeLinecap="round" />
-      <g className="fill-panel stroke-rod" strokeWidth={3}>
-        <circle cy={wrist} r={7} />
-        <circle cx={pin[0]} cy={pin[1]} r={9} />
+      <path data-part="crank" d={`M0 0L${point(pin)}`} className="stroke-crank" strokeWidth={26 * thin} strokeLinecap="round" />
+      <path data-part="rod" d={`M${point(pin)}L0 ${wrist}`} className="stroke-rod" strokeWidth={11 * thin} strokeLinecap="round" />
+      <g data-pick="cylinder" className="fill-panel stroke-rod" strokeWidth={3 * thin}>
+        <circle cy={wrist} r={7 * thin} />
+        <circle cx={pin[0]} cy={pin[1]} r={9 * thin} />
       </g>
-      <circle r={6} className="fill-panel" />
+      <circle data-pick="crank" r={6 * thin} className="fill-panel" />
     </>
   );
 }
 
-/** バランサー軸。クランクと逆の向きに、同じ速さで回る。 */
-function Shaft({ weight, angle }: { readonly weight: number; readonly angle: number }) {
+/** バランサー軸。クランクと逆の向きに、同じ速さで回る。`y` は、中心の高さ */
+function Shaft({ weight, angle, y }: { readonly weight: number; readonly angle: number; readonly y: number }) {
   return (
-    <g data-part="shaft" transform={`translate(${point(SHAFT)}) rotate(${-angle})`}>
+    <g data-part="shaft" transform={`translate(${point([SHAFT, y])}) rotate(${-angle})`}>
       <circle r={9} className="fill-crank" />
       <path d={sector(180, 90, weight)} className="fill-shaft" />
       <circle r={3.5} className="fill-panel" />
@@ -134,10 +133,10 @@ function Shaft({ weight, angle }: { readonly weight: number; readonly angle: num
 function TurnArrow({ omega }: { readonly omega: number }) {
   if (omega === 0) return null;
   const [from, to] = omega > 0 ? [ARROW.from, ARROW.to] : [ARROW.to, ARROW.from];
-  const tip = polar(to, ARROW.radius);
+  const tip = polar(to, TURN);
   return (
-    <g className="fill-none stroke-here" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round">
-      <path data-part="arrow" d={`M${point(polar(from, ARROW.radius))}A${ARROW.radius} ${ARROW.radius} 0 0 ${omega > 0 ? 1 : 0} ${point(tip)}`} />
+    <g data-pick="crank" className="fill-none stroke-here" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round">
+      <path data-part="arrow" d={`M${point(polar(from, TURN))}A${TURN} ${TURN} 0 0 ${omega > 0 ? 1 : 0} ${point(tip)}`} />
       <path transform={`translate(${point(tip)}) rotate(${omega > 0 ? to : to + 180})`} d="M-9 -7L0 0L-9 7" />
     </g>
   );
@@ -215,17 +214,9 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, ret
   const gas = gasName(engine, state, text, cylinder);
   const { head } = body;
 
-  const height = body.bottom - body.top;
-  const width = Math.max(LEAST_WIDTH, (height * size.width) / size.height);
-  /** 図の 1 mm が、画面の何ピクセルか */
-  const scale = Math.min(size.width / width, size.height / height);
-  // どの行程の名前も入る大きさにする。行程が替わっても、大きさは変わらない
   const written = [...Object.values(text.strokes), text.burning, ...(isDiesel(engine) ? [text.waiting, t.delay.title, t.delay.text(degrees(10.5), ignitionDelay(0.00999))] : canAutoignite(engine) ? [t.knock] : isHydrogen(engine) ? [t.backfire] : [])];
-  const longest = Math.max(...written.map(widthOf)) * BOLD;
-  /** 名前を書ける幅（ピクセル） */
-  const room = (width / 2 - NAME) * scale;
-  const fitting = (room * FONT) / longest;
-  const font = Math.max(Math.min(11 * scale, 16, fitting), 12) / scale;
+  const plan = cutawayPlan(body, size, { longest: Math.max(...written.map(widthOf)) * BOLD, shaftName: widthOf(t.shaft) * BOLD, closeup: isSmall ? null : longestLines(engine, text), hasShake: strongest !== null && !isSmall });
+  const { width, height, scale, font, room, shakeName } = plan;
   const fits = (line: string, space: number): boolean => (widthOf(line) * BOLD * font * scale) / FONT <= space;
   /** ガスの名前の下に書く、この区間で起きたこと。動きを追わなくても、着いた図で読める（2bB-04）。1 行に入らなければ、角度と時間を分ける */
   const news = newsWith(turned === null || fits(waited, room) ? [waited] : [turned, time]);
@@ -233,10 +224,6 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, ret
   const linesOf = ({ name, amount }: { readonly name: string; readonly amount: string }): readonly string[] => (fits(t.amount(name, amount), (width / 2 + PORT_NAME) * scale) ? [t.amount(name, amount)] : [name, amount]);
   const { vertical, horizontal } = shake(engine, state);
   const shaking = Math.hypot(vertical, horizontal);
-  /** 揺らす力の、名前と大きさの 2 行の、1 行目の高さ。文字が大きくなる低い図でも、2 行目が下に切れないところまで上げる */
-  const shakeName = Math.min(ARROW.radius + font / 2, body.bottom - font * 1.5);
-  /** バランサー軸の名前。拡大図の数値と重ならないように、軸の左か、入らなければ下に書く（9.5） */
-  const shaftName = fits(t.shaft, (width / 2 + SHAFT[0] - body.shaftWeight - 6) * scale) ? { x: SHAFT[0] - body.shaftWeight - 4, y: SHAFT[1] + font * 0.35 } : { x: SHAFT[0] + 20, y: SHAFT[1] + body.shaftWeight + font * 1.15 };
   // 当たったところから先へは回らないので、向きの代わりに書く（9.5）
   const turning = collision !== null ? text.valves.collision : stopped ? t.stopped : state.omega === 0 ? t.still : state.omega < 0 ? t.reversed : null;
 
@@ -252,7 +239,7 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, ret
       <Tip head={head} isNozzle={isDiesel(engine)} />
       {isHydrogen(engine) ? <HydrogenNozzle head={head} isDirect={isDirect} /> : null}
       <Moving body={body} pose={pose} />
-      {body.shaftWeight > 0 ? <Shaft weight={body.shaftWeight} angle={pose.angle} /> : null}
+      {body.shaftWeight > 0 ? <Shaft weight={body.shaftWeight} angle={pose.angle} y={plan.shaft} /> : null}
       <TurnArrow omega={collision === null ? state.omega : 0} />
       {/* まだ 1 区間も進めていなければ、いまの力が基準になる */}
       {strongest === null || shaking === 0 ? null : <ShakeArrow angle={(Math.atan2(horizontal, vertical) * 180) / Math.PI} share={shaking / Math.max(strongest, shaking)} />}
@@ -264,16 +251,16 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, ret
       {injected === null ? null : <Plume head={head} />}
       {isLitInIntake ? <EdgedFlame x={18} y={head + pose.exhaust + 8} part="intake-ignition" /> : null}
       {backfire === null ? null : <Backflow head={head} />}
-      {gap === null || isSmall ? null : <Closeup body={body} pose={pose} gap={gap} width={width} scale={scale} font={font} text={text} />}
+      {gap === null || isSmall ? null : <Closeup body={body} pose={pose} gap={gap} plan={plan} text={text} />}
       {collision?.valves.map((valve) => <Cross key={valve} x={valve === 'intake' ? -18 : 18} y={head + pose[valve]} scale={isSmall ? 1.6 : 1} part="collision" />)}
       {isSmall ? null : (
         <g fontSize={font} className="fill-ink">
-          <path d={`M30 ${head + Math.min((pose.crown - head) / 2, 20)}L58 ${head + 24}h6`} className="fill-none stroke-ink" strokeWidth={1} />
-          <text data-part="gas-name" x={NAME} y={head + 24 + font * 0.35} fontWeight={700}>
+          <path d={`M30 ${head + Math.min((pose.crown - head) / 2, 20)}L58 ${head + 24}h6`} data-pick="cylinder" className="fill-none stroke-ink" strokeWidth={1} />
+          <text data-part="gas-name" x={NAME} y={plan.gasLineAt(0)} fontWeight={700}>
             {gas}
           </text>
           {news.map((line, i) => (
-            <text key={line} data-part="news" x={NAME} y={head + 24 + font * (0.35 + 1.25 * (i + 1))} fontWeight={700}>
+            <text key={line} data-part="news" x={NAME} y={plan.gasLineAt(i + 1)} fontWeight={700}>
               {line}
             </text>
           ))}
@@ -284,14 +271,18 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, ret
             </text>
           ))}
           <g className="fill-muted">
-            <text x={PORT_NAME} y={head - 13} textAnchor="end">
-              {t.intake}
-            </text>
-            <text x={70} y={head - 13}>
-              {t.exhaust}
-            </text>
+            {plan.hasPortNames ? (
+              <>
+                <text data-pick="intake" x={PORT_NAME} y={head - 13} textAnchor="end">
+                  {t.intake}
+                </text>
+                <text data-pick="exhaust" x={70} y={head - 13}>
+                  {t.exhaust}
+                </text>
+              </>
+            ) : null}
             {body.shaftWeight > 0 ? (
-              <text {...(gap === null ? { x: SHAFT[0] + 20, y: SHAFT[1] - 36 } : shaftName)} textAnchor="end">
+              <text data-pick="crank" {...plan.shaftName} textAnchor="end">
                 {t.shaft}
               </text>
             ) : null}
@@ -307,7 +298,7 @@ export function Cutaway({ engine, shown, cylinder, size, isSmall, strongest, ret
             </g>
           )}
           {turning === null ? null : (
-            <text data-part="turning" x={62} y={ARROW.radius + font / 2} fontWeight={700} className="fill-changed">
+            <text data-part="turning" x={62} y={plan.turning} fontWeight={700} className="fill-changed">
               {turning}
             </text>
           )}

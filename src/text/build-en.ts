@@ -164,5 +164,14 @@ export const buildEn: BuildText = {
   timing,
   idOf: (n) => `ID of no. ${n}`,
   places: { all: 'The whole definition', format: 'Format (format)', version: 'Version (version)' },
+  timingChart: {
+    strokes: 'Strokes',
+    intake: 'Intake',
+    exhaust: 'Exhaust',
+    between: (open, close) => `${open} to ${close}`,
+    spark: (angle) => `spark at ${angle}`,
+    injection: (angle) => `injection at ${angle}`,
+    describe: (intake, exhaust, fired) => `Timing chart: ${[`intake ${intake}`, `exhaust ${exhaust}`, ...(fired === null ? [] : [fired])].join(', ')}`,
+  },
   inside: (part, field) => `${part} › ${field}`,
 };

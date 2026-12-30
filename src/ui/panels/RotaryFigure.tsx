@@ -19,6 +19,10 @@ const LEAST = 11;
 /** 図の四すみに書く文字と、部屋の名前の間（ピクセル） */
 const CORNER = 5;
 
+/** A・B・C の見せ方。歯車に重なる形でだけ、縁取りを付ける（11.5） */
+const LETTERED = { className: 'cursor-pointer fill-canvas' } as const;
+const OUTLINED = { className: 'cursor-pointer fill-canvas stroke-piston', strokeWidth: 3, style: { paintOrder: 'stroke' } } as const;
+
 const point = ([x, y]: Vector): string => `${x.toFixed(2)} ${y.toFixed(2)}`;
 function gear(radius: number, teeth: number): string {
   const edges = Array.from({ length: teeth * 4 }, (_, i) => polar(((i + 0.5) * 90) / teeth, radius + (i % 4 < 2 ? TEETH.depth : -TEETH.depth)));
@@ -30,8 +34,8 @@ const Housing = memo(function Housing({ housing, shell, exhaust }: RotaryBody) {
   return (
     <>
       <path data-part="housing" d={shell} className="fill-block" />
-      <path d={exhaust} className="fill-port" />
-      <path d={housing} className="fill-panel" />
+      <path data-pick="exhaust" d={exhaust} className="fill-port" />
+      <path data-pick="rotor" d={housing} className="fill-panel" />
     </>
   );
 });
@@ -54,10 +58,10 @@ function Moving({ body: { eccentricity }, pose: { center, turn, rotor }, isBackw
           </g>
         )}
       </g>
-      <path d={gear(2 * eccentricity, TEETH.fixed)} className="fill-none stroke-valve" strokeWidth={1.2} />
+      <path data-pick="crank" d={gear(2 * eccentricity, TEETH.fixed)} className="fill-none stroke-valve" strokeWidth={1.2} />
       <path data-part="arm" d={`M0 0L${point(center)}`} className="stroke-rod" strokeWidth={4} strokeLinecap="round" />
-      <circle r={4} className="fill-panel stroke-rod" strokeWidth={2} />
-      <circle cx={center[0]} cy={center[1]} r={2.2} className="fill-rod" />
+      <circle data-pick="crank" r={4} className="fill-panel stroke-rod" strokeWidth={2} />
+      <circle data-pick="crank" cx={center[0]} cy={center[1]} r={2.2} className="fill-rod" />
     </>
   );
 }
@@ -93,12 +97,12 @@ function RoomName({ room: { toward, wall, burning }, letter, stroke, isChosen, b
 }
 
 /** 口の名前と、そこから口へ引く線（ピクセル）。上か下の左のすみで、ハウジングにいちばん近い所に置く。 */
-function PortName({ name, to: [toX, toY], height, body: { halfWidth }, plan: { scale, x, y } }: { readonly name: string; readonly to: Vector; readonly height: number; readonly body: RotaryBody; readonly plan: RotaryPlan }) {
+function PortName({ name, port, to: [toX, toY], height, body: { halfWidth }, plan: { scale, x, y } }: { readonly name: string; readonly port: 'intake' | 'exhaust'; readonly to: Vector; readonly height: number; readonly body: RotaryBody; readonly plan: RotaryPlan }) {
   const start = Math.max(x - halfWidth * scale - 6 - widthOf(name), 3);
   return (
     <>
-      <path d={`M${point([start + widthOf(name) + 3, height - FONT * 0.35])}L${point([x + toX * scale, y + toY * scale])}`} className="stroke-muted" strokeWidth={1} pointerEvents="none" />
-      <text data-part="port-name" x={start} y={height}>
+      <path data-pick={port} d={`M${point([start + widthOf(name) + 3, height - FONT * 0.35])}L${point([x + toX * scale, y + toY * scale])}`} className="stroke-muted" strokeWidth={1} pointerEvents="none" />
+      <text data-part="port-name" data-pick={port} x={start} y={height}>
         {name}
       </text>
     </>
@@ -159,7 +163,7 @@ export function RotaryFigure({ engine, shown, cylinder: chosen, onChoose, size, 
         {rooms.map(({ toward }, i) => {
           const [dx, dy] = polar(toward, body.letter);
           return (
-            <text key={i} data-part="letter" x={center[0] + dx} y={center[1] + dy} dy="0.35em" textAnchor="middle" fontSize={letters} fontWeight={700} onClick={() => onChoose(i)} className="cursor-pointer fill-canvas">
+            <text key={i} data-part="letter" x={center[0] + dx} y={center[1] + dy} dy="0.35em" textAnchor="middle" fontSize={letters} fontWeight={700} onClick={() => onChoose(i)} {...(body.isCrowded ? OUTLINED : LETTERED)}>
               {names.short(i + 1)}
             </text>
           );
@@ -177,8 +181,8 @@ export function RotaryFigure({ engine, shown, cylinder: chosen, onChoose, size, 
             );
           })}
           <g className="fill-muted">
-            {body.pointed.intake === null ? null : <PortName name={t.intake} to={body.pointed.intake} height={FONT} body={body} plan={plan} />}
-            <PortName name={t.exhaust} to={body.pointed.exhaust} height={size.height - 4} body={body} plan={plan} />
+            {body.pointed.intake === null ? null : <PortName name={t.intake} port="intake" to={body.pointed.intake} height={FONT} body={body} plan={plan} />}
+            <PortName name={t.exhaust} port="exhaust" to={body.pointed.exhaust} height={size.height - 4} body={body} plan={plan} />
             {strongest === null ? null : (
               <>
                 <text x={size.width - 3} y={size.height - 4 - line} textAnchor="end">

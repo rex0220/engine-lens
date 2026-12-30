@@ -83,3 +83,32 @@ body {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
+
+/*
+ * 「作る」の図（11.5）。どの形も押せるようにし、選んだ部品を `pick-部品` で色分けする。押した所の部品は、panels/pick.ts が決める。
+ * 「動かす」の図では、部屋より上に描く形を、押しても反応しない（`pointer-events`）ようにしてある。
+ */
+.pick [pointer-events='none'] {
+  pointer-events: auto;
+}
+.pick :is([data-part], [data-pick], [data-room]) {
+  cursor: pointer;
+}
+/* 時期の図の、行程の帯。押しても、何も起きない */
+.pick [data-part='bar'] {
+  cursor: auto;
+}
+.pick-cylinder [data-part='rod'],
+.pick-crank :is([data-part='crank'], [data-part='arm']) {
+  stroke: var(--color-here);
+}
+.pick-cylinder :is([data-part='piston'], [data-part='gas']),
+.pick-rotor [data-part='rotor'],
+.pick-crank [data-part='flywheel'],
+.pick-intake :is([data-part='intake'], [data-part='intake-port'], [data-part='open-intake']),
+.pick-exhaust :is([data-part='exhaust'], [data-part='exhausting'], [data-part='open-exhaust']),
+.pick-extra :is([data-part='port-nozzle'], [data-part='direct-nozzle'], [data-part='hot-spot'], [data-part='closeup-frame']),
+.pick-start :is([data-part='plug'], [data-part='nozzle'], [data-part='spark-angle']) {
+  stroke: var(--color-here);
+  stroke-width: 2.5;
+}

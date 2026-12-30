@@ -3,14 +3,14 @@ import type { LayoutId } from '../../share/layout';
 import type { Text } from '../../text';
 import { degrees } from '../../text/format';
 import type { Size } from '../hooks/use-size';
-import { bodyOf, type Pose } from '../model/cutaway';
+import { type Body, bodyOf, type Pose } from '../model/cutaway';
 import type { Shown } from '../model/reel';
 import { type Bar, barsOf, type Chart, type Member, membersOf, type RowPlan, rowPlan, strokesPlan } from '../model/row';
 import { FONT, scale as scaleOf, ticksIn, widthOf } from './chart';
 import { GAS } from './Cutaway';
 import { Flame } from './marks';
 
-/** 部品の、断面図での大きさ（mm） */
+/** 部品の、断面図での大きさ（mm）。壁のほかは、断面図と同じ割合で縮める（11.5） */
 const PART = { piston: 44, rod: 12, web: 22, shaft: 10, wall: 5 } as const;
 /** 点火の印の、真ん中から端まで（ピクセル） */
 const MARK = 6;
@@ -20,16 +20,14 @@ interface CylinderProps {
   readonly pose: Pose;
   /** 番号 */
   readonly title: string;
-  readonly halfBore: number;
-  readonly head: number;
-  readonly skirt: number;
+  readonly body: Body;
   readonly center: number;
   readonly plan: RowPlan;
   readonly text: Text;
 }
 
 /** 横から見た気筒 1 つ。 */
-function Cylinder({ member: { stroke, burning }, pose: { pin: [, pin], wrist, crown }, title, halfBore, head, skirt, center, plan: { scale, pitch, top, lines, axis }, text }: CylinderProps) {
+function Cylinder({ member: { stroke, burning }, pose: { pin: [, pin], wrist, crown }, title, body: { halfBore, thin, head, skirt }, center, plan: { scale, pitch, top, lines, axis }, text }: CylinderProps) {
   const color = burning ? 'var(--color-burning)' : GAS[stroke];
   const name = widthOf(text.strokes[stroke]) < pitch - 4 ? text.strokes[stroke] : text.row.shortStrokes[stroke];
   const wall = Math.max(PART.wall * scale, 1.5);
@@ -48,16 +46,16 @@ function Cylinder({ member: { stroke, burning }, pose: { pin: [, pin], wrist, cr
       <g transform={`translate(${center} ${axis}) scale(${scale})`}>
         <rect data-part="gas" x={-halfBore} y={head} width={2 * halfBore} height={crown - head} fill={color} opacity={0.78} />
         <path d={`M${-halfBore} ${skirt}V${head}H${halfBore}V${skirt}`} className="fill-none stroke-block" strokeWidth={wall / scale} />
-        <rect data-part="piston" x={-halfBore + 3} y={crown} width={2 * halfBore - 6} height={PART.piston} rx={3} className="fill-piston" />
-        <path data-part="web" d={`M0 0V${pin}`} className="stroke-crank" strokeWidth={PART.web} strokeLinecap="round" />
-        <path data-part="rod" d={`M0 ${pin}V${wrist}`} className="stroke-rod" strokeWidth={PART.rod} strokeLinecap="round" />
+        <rect data-part="piston" x={-halfBore + 3} y={crown} width={2 * halfBore - 6} height={PART.piston * thin} rx={3 * thin} className="fill-piston" />
+        <path data-part="web" d={`M0 0V${pin}`} className="stroke-crank" strokeWidth={PART.web * thin} strokeLinecap="round" />
+        <path data-part="rod" d={`M0 ${pin}V${wrist}`} className="stroke-rod" strokeWidth={PART.rod * thin} strokeLinecap="round" />
       </g>
     </>
   );
 }
 
-/** 一覧の 1 行: 行程の帯と、点火の印。 */
-function PhaseRow({ bars, spark, title, isChosen, y, chart: { left, right, rowHeight }, x, text }: { readonly bars: readonly Bar[]; readonly spark: number | null; readonly title: string; readonly isChosen: boolean; readonly y: number; readonly chart: Chart; readonly x: (angle: number) => number; readonly text: Text }) {
+/** 一覧の 1 行: 行程の帯と、点火の印。時期の図でも使う。 */
+export function PhaseRow({ bars, spark, title, isChosen, y, chart: { left, right, rowHeight }, x, text }: { readonly bars: readonly Bar[]; readonly spark: number | null; readonly title: string; readonly isChosen: boolean; readonly y: number; readonly chart: Chart; readonly x: (angle: number) => number; readonly text: Text }) {
   const middle = y + rowHeight / 2;
   return (
     <>
@@ -160,11 +158,11 @@ export function RowFigure({ engine, layout, shown: { state }, cylinder: chosen, 
   return (
     <>
       <svg viewBox={`0 0 ${size.width} ${size.height}`} role="img" aria-label={named(names.row, layouts[layout])} fontSize={FONT} className="block size-full fill-muted">
-        <path d={`M${(centers[0] ?? 0) - pitch / 2} ${axis}H${(centers.at(-1) ?? 0) + pitch / 2}`} className="stroke-crank" strokeWidth={PART.shaft * scale} opacity={0.6} />
+        <path d={`M${(centers[0] ?? 0) - pitch / 2} ${axis}H${(centers.at(-1) ?? 0) + pitch / 2}`} className="stroke-crank" strokeWidth={PART.shaft * body.thin * scale} opacity={0.6} />
         {members.map((member, i) => (
           <g key={i} data-cylinder={i + 1} onClick={() => onChoose(i)} className="cursor-pointer">
             <rect x={(centers[i] ?? 0) - pitch / 2 + 1} y={top} width={pitch - 2} height={bottom - top} rx={4} className={i === chosen ? 'fill-here/12 stroke-here' : 'fill-transparent'} strokeWidth={1.5} />
-            {member.pose === null ? null : <Cylinder member={member} pose={member.pose} title={short(i + 1)} {...body} center={centers[i] ?? 0} plan={plan} text={text} />}
+            {member.pose === null ? null : <Cylinder member={member} pose={member.pose} title={short(i + 1)} body={body} center={centers[i] ?? 0} plan={plan} text={text} />}
           </g>
         ))}
         {chart === null ? null : <Phases engine={engine} members={members} angle={state.angle} cylinder={chosen} onChoose={onChoose} chart={chart} width={size.width} text={text} />}

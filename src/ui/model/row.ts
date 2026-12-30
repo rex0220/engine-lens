@@ -46,10 +46,14 @@ export function barsOf({ delay }: Pick<Chamber, 'delay'>, period: number): reado
 
 /** 目盛りの文字の大きさ（ピクセル）。chart.tsx の FONT と同じ */
 const FONT = 12;
-/** クランクの中心から、下の端まで（断面図の mm） */
-const BELOW = 46;
+/** クランクの中心から、下の端まで（断面図の mm）。行程が長ければ、クランクの腕の太さの半分と、すき間が入るところまで広げる（11.5） */
+const BELOW = { least: 46, web: 11, gap: 2 } as const;
 /** 気筒と気筒の間隔（mm）。広いところでは広げる */
 const PITCH = { least: 84, most: 120 } as const;
+/** 細長い気筒でも空ける、気筒と気筒の間隔（ピクセル）。番号と、燃えている印が入る幅 */
+const CLOSEST = 26;
+/** 公開した実験の形の、天井からクランクの下まで（mm）。248.2 mm を切り上げたもの。低い図では、この形のときの間隔より広げない（SHR-05） */
+const USUAL = 250;
 /** 一覧の 1 行の高さ（ピクセル） */
 const ROW = { least: 12, most: 26 } as const;
 /** 一覧だけのときの、1 行の高さの上限（ピクセル） */
@@ -86,7 +90,7 @@ export interface RowPlan {
 const labelHeight = (lines: number): number => lines * (FONT + 3) + 3;
 
 /** 図の大きさから、場所を決める。`isSmall` なら、一覧と行程の名前を省く。動いている間も、組み替えても、同じ大きさなら変わらない。 */
-export function rowPlan({ chambers }: Engine, { highest }: Body, { width, height }: { readonly width: number; readonly height: number }, isSmall: boolean): RowPlan {
+export function rowPlan({ chambers }: Engine, { highest, reach, thin }: Body, { width, height }: { readonly width: number; readonly height: number }, isSmall: boolean): RowPlan {
   const count = chambers.length;
   const isLow = height < LOW;
   const lines = isSmall || isLow ? 1 : 2;
@@ -96,9 +100,11 @@ export function rowPlan({ chambers }: Engine, { highest }: Body, { width, height
   const room = height - chartHeight - (isSmall ? 0 : 6);
 
   const label = labelHeight(lines);
-  const tall = BELOW - highest; // 天井からクランクの下まで（mm）
-  const scale = Math.max(Math.min((room - label) / tall, width / (count * PITCH.least)), 0.01);
-  const pitch = Math.min(width / count, PITCH.most * scale);
+  const below = Math.max(BELOW.least, reach + BELOW.web * thin + BELOW.gap);
+  const tall = below - highest; // 天井からクランクの下まで（mm）
+  const scale = Math.max(Math.min((room - label) / tall, width / (count * PITCH.least)), Math.min(0.01, (0.01 * USUAL) / tall));
+  const closest = Math.min(CLOSEST, (PITCH.most * (room - label)) / USUAL);
+  const pitch = Math.min(width / count, Math.max(PITCH.most * scale, closest));
   const top = Math.max((room - label - tall * scale) / 2, 0);
   const axis = top + label - highest * scale;
   return {
@@ -107,7 +113,7 @@ export function rowPlan({ chambers }: Engine, { highest }: Body, { width, height
     top,
     lines,
     axis,
-    bottom: axis + BELOW * scale,
+    bottom: axis + below * scale,
     centers: chambers.map((_, i) => width / 2 + (i - (count - 1) / 2) * pitch),
     chart: isSmall ? null : { left: 22, right: width - 10, top: height - chartHeight, rowHeight, hasTitle: !isLow },
   };

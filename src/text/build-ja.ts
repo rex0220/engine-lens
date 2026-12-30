@@ -173,6 +173,17 @@ export const buildJa = {
   idOf: (n: number) => `${n} 番の ID`,
   /** 欄に無い場所。JSON の項目の名前を添える */
   places: { all: '定義の全体', format: '形式（format）', version: '版（version）' },
+  /** 時期の図（11.5） */
+  timingChart: {
+    strokes: '行程',
+    intake: '吸気',
+    exhaust: '排気',
+    between: (open: string, close: string) => `${open}〜${close}`,
+    spark: (angle: string) => `点火 ${angle}`,
+    injection: (angle: string) => `噴射 ${angle}`,
+    /** 読み上げの名前。`fired` は、点火か噴射。切ってあれば null */
+    describe: (intake: string, exhaust: string, fired: string | null) => `時期の図: ${[`吸気 ${intake}`, `排気 ${exhaust}`, ...(fired === null ? [] : [fired])].join('、')}`,
+  },
   /** 部品の名前と、欄の名前をつなぐ */
   inside: (part: string, field: string) => `${part} › ${field}`,
 };
