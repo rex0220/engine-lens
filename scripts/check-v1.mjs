@@ -290,7 +290,12 @@ async function checkPart(name, place) {
         if (typeof texts[0] !== 'string') continue;
         const [before, after] = [old.decodeShare(texts[0]), now.decodeShare(texts[0])];
         compare('own を開けるか', [true, true], [before.ok, after.ok]);
-        if (before.ok && after.ok) compare('own の中身', plainShared(before.shared), plainShared(after.shared), false);
+        if (!before.ok || !after.ok) continue;
+        compare('own の中身', plainShared(before.shared), plainShared(after.shared), false);
+        // 上の比べは、エンジンを外している。読み直したエンジンの定義と、そこから進めた区間も比べる（3bC-04）
+        const reread = /** @type {[any, any]} */ ([before.shared.engine, after.shared.engine]);
+        compare('own の定義', reread[0].definition, reread[1].definition);
+        step(reread, [before.shared.opening.state, after.shared.opening.state]);
       }
     }
   }

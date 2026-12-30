@@ -135,6 +135,17 @@ describe('ほかのタブ（BLD-08、3bA-02）', () => {
     expect([json().name, stored()?.includes(t.stored.elsewhere)]).toEqual(['選び待ち', true]);
   });
 
+  it('自動で写しただけなら、選ばずに「動かす」へ行って戻ると、保存してあるものになる（3bC-03）', () => {
+    open();
+    const text = JSON.stringify({ v: 1, turn: 1, e: 'idle-1', set: {}, text: '{ "name": "となり" }' });
+    localStorage.setItem(KEY, text);
+    tell(text);
+    expect([json().name, stored()?.includes(t.stored.elsewhere)]).toEqual([t.copyOf('標準のアイドル'), true]);
+    leaveBuild();
+    enterBuild();
+    expect([json().name, stored(), localStorage.getItem(KEY)]).toEqual(['となり', null, text]);
+  });
+
   it('まだ「作る」に入っていなければ、知らせず、入ったときに読む', () => {
     show();
     const text = JSON.stringify({ v: 1, turn: 1, e: 'idle-1', set: {}, text: '{ "name": "となり" }' });
@@ -361,16 +372,66 @@ describe('ファイル（BLD-08、3bB-16）', () => {
     expect(notice()).toBe(t.notices.same('標準のアイドル'));
   });
 
-  it('続けて選んだら、読み終わる順にかかわらず、終わりに選んだものになる。「動かす」へ移っていても入る', async () => {
-    /** 読み終わる時を、こちらで決めるファイル */
-    const slow = (name: string): { readonly file: File; readonly done: () => Promise<void> } => {
-      const file = new File([`{ "name": "${name}" }`], name);
-      const whole = file.arrayBuffer();
-      let done = (): void => {};
-      const gate = new Promise<void>((go) => (done = go));
-      Object.defineProperty(file, 'arrayBuffer', { value: () => gate.then(() => whole) });
-      return { file, done: () => act(async () => (done(), void (await new Promise((next) => setImmediate(next))))) };
+  /** 読み終わる時を、こちらで決めるファイル */
+  const slow = (name: string, text = `{ "name": "${name}" }`): { readonly file: File; readonly done: () => Promise<void> } => {
+    const file = new File([text], name);
+    const whole = file.arrayBuffer();
+    let done = (): void => {};
+    const gate = new Promise<void>((go) => (done = go));
+    Object.defineProperty(file, 'arrayBuffer', { value: () => gate.then(() => whole) });
+    return { file, done: () => act(async () => (done(), void (await new Promise((next) => setImmediate(next))))) };
+  };
+
+  it('読み終わる前に、作りかけを変えたら、入れずに知らせる（3bD-01）', async () => {
+    const theirs = (): void => {
+      const { turn, ...now } = JSON.parse(localStorage.getItem(KEY)!);
+      const text = JSON.stringify({ ...now, turn: turn + 1, text: '{ "name": "となり" }' });
+      localStorage.setItem(KEY, text);
+      act(() => void dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: text })));
+      press(t.stored.adopt);
     };
+    for (const [name, act] of [
+      ['打つ', () => (openPart('気筒'), type('行程', '80'))],
+      ['写す', () => copySample('rotary-1')],
+      ['元に戻す', () => press(t.bench.undo)],
+      ['あちらを読む', theirs],
+      ['打って、離れる', () => (openPart('気筒'), type('行程', '81'), leaveBuild(), enterBuild())],
+    ] as const) {
+      open();
+      copySample('six-1');
+      const { file, done } = slow('c.json');
+      pickFile(file);
+      act();
+      const [text, kept] = [jsonText(), saved()];
+      await done();
+      // 知らせは、画面を移ると消える
+      expect([name, jsonText(), saved(), notice()]).toEqual([name, text, kept, name === '打って、離れる' ? '' : t.notices.passed('c.json')]);
+      // もう一度選べば、入る
+      pickFile(new File(['{ "name": "c.json" }'], 'c.json'));
+      await arrive();
+      expect([name, json().name]).toEqual([name, 'c.json']);
+      cleanup();
+      localStorage.clear();
+    }
+  });
+
+  it('読み終わる前に、部品を替えたり、書きかけの文字を捨てたりしただけなら、入る。読めないファイルは、変えた後でも、そのわけを書く', async () => {
+    open();
+    const one = slow('a.json');
+    pickFile(one.file);
+    openPart('気筒');
+    type('行程', '8.');
+    leave();
+    await one.done();
+    expect([json().name, notice()]).toEqual(['a.json', t.notices.loaded('a.json')]);
+    const large = slow('大.json', ' '.repeat(MAX_BYTES + 1));
+    pickFile(large.file);
+    copySample('idle-1');
+    await large.done();
+    expect(notice()).toContain(t.notices.large('', '').split('（')[0]!);
+  });
+
+  it('続けて選んだら、読み終わる順にかかわらず、終わりに選んだものになる。「動かす」へ移っていても入る', async () => {
     open();
     const [first, second] = [slow('a.json'), slow('b.json')];
     pickFile(first.file);

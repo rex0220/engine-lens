@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useMemo, useState } from 'react';
 import { type Fields, type Limit, limitsOf, isFields, MAX_LETTERS } from '../../engine';
 import { SINGLE_ONLY } from '../../share/experiment';
 import { type Difference, differencesOf, type Field, formOf, isFixed, type Part, type Place, valueOf } from '../../share/fields';
@@ -241,15 +241,6 @@ export function PartFields({ part, editing }: { readonly part: Part; readonly ed
   const { format, version } = json;
   const limits = useMemo(() => limitsOf(json), [json]);
   const differences = useMemo(() => differencesOf(origin, json), [origin, json]);
-  const list = useRef<HTMLDivElement>(null);
-  const isInside = useRef(false);
-  // 「元に戻す」などで、フォーカスのあった欄が消えたら、部品のまとまりへ移す
-  useEffect(() => {
-    if (!isInside.current || document.activeElement !== document.body) return;
-    isInside.current = false;
-    list.current?.focus();
-  }, [json]);
-
   const form = formOf(json);
   /** いまの定義にある欄の違い。いまは無い欄と、場所が同じでも別のもの（軽油にした後の、点火の進角）は、出さない */
   const differenceAt = (place: Place, cylinder: number | null): Difference | undefined =>
@@ -269,17 +260,10 @@ export function PartFields({ part, editing }: { readonly part: Part; readonly ed
   };
   return (
     <div
-      ref={list}
       id={PART_ID}
       role="group"
       aria-label={namePart(t, part.key, form)}
       tabIndex={-1}
-      onFocusCapture={() => {
-        isInside.current = true;
-      }}
-      onBlurCapture={() => {
-        isInside.current = false;
-      }}
       className="entry text-xs"
     >
       {part.fields.filter(({ optional }) => optional === undefined).map(rowsOf)}

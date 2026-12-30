@@ -65,12 +65,14 @@ interface CheckPanelProps {
   readonly last: Engine | null;
   readonly language: Language;
   readonly headingRef: Ref<HTMLHeadingElement>;
+  /** フォーカスのあった結果が消えた */
+  readonly onLost: () => void;
   readonly onTrouble: (trouble: JsonTrouble) => void;
   readonly onFound: (diagnostic: Diagnostic) => void;
   readonly words: Words;
 }
 
-export function CheckPanel({ findings, last, language, headingRef, onTrouble, onFound, words }: CheckPanelProps) {
+export function CheckPanel({ findings, last, language, headingRef, onLost, onTrouble, onFound, words }: CheckPanelProps) {
   const { text, trouble, value, found } = findings;
   const { t } = words;
   const placeOf = (each: JsonTrouble): string => {
@@ -80,7 +82,7 @@ export function CheckPanel({ findings, last, language, headingRef, onTrouble, on
   };
   const isClean = trouble === null && found.length === 0;
   return (
-    <Panel title={t.check.title} headingRef={headingRef} area="check" scrolls>
+    <Panel title={t.check.title} headingRef={headingRef} area="check" scrolls onLost={onLost}>
       <div className="text-xs">
         {isClean ? <p className="text-muted">{t.check.clean}</p> : null}
         {isClean && last !== null ? <Notes engine={last} language={language} words={words} /> : null}

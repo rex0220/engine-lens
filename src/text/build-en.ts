@@ -280,6 +280,7 @@ export const buildEn: BuildText = {
     copied: (name) => `Copied “${name}”. Undo brings back what you had.`,
     loaded: (name) => `Opened “${name}”. Undo brings back what you had.`,
     same: (name) => `“${name}” is the same as what you have now.`,
+    passed: (name) => `Your engine changed while “${name}” was being read, so the file was not opened. To open it, choose it again.`,
     large: (size, limit) => `This was too large to read (${size}). The limit is ${limit}.`,
     notText: 'This is not a text file, so it was not read.',
     unreadable: 'The file could not be read.',

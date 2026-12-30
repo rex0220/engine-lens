@@ -164,6 +164,54 @@ describe('フォーカスと読み上げ（BLD-10、3bB-14 の表）', () => {
     expect(focused()).toBe(document.getElementById('build-part'));
   });
 
+  it('元に戻すか、やり直して、部品ごと消えても、フォーカスは外へ出ない。⌘Z を続けて押せる（3bD-03）', () => {
+    const group = (): Element | null => document.getElementById('build-part');
+    /** 名前の前から後へ、続けて戻す。フォーカスは、いつも、いまの部品のまとまりか、「JSON を開く」 */
+    const back = (times: number, options: object = {}): void => {
+      for (let i = 0; i < times; i += 1) {
+        chord('z', options);
+        expect([i, focused()]).toEqual([i, group() ?? button(t.entry.openJson)]);
+      }
+    };
+    // 読めない JSON をはさんで
+    open();
+    openPart('気筒');
+    type('行程', '70');
+    leave();
+    write('{ とちゅう');
+    leave();
+    copySample('rotary-1');
+    openPart('ローター');
+    act(() => field('偏心量').focus());
+    back(1);
+    expect(group()).toBeNull();
+    back(2);
+    expect([group()?.getAttribute('aria-label'), button(t.bench.undo).disabled]).toEqual(['全体', true]);
+    back(3, { shiftKey: true });
+    expect([button(t.bench.redo).disabled, json().rotor !== undefined]).toEqual([true, true]);
+    // 部品を選ぶボタンが消えたとき
+    openPart('ローター');
+    act(() => button('ローター').focus());
+    chord('z');
+    chord('z');
+    expect(focused()).toBe(group());
+  });
+
+  it('元に戻して、フォーカスのあった検査の結果が消えたら、検査の題名へ移る（3bD-03）', () => {
+    open();
+    for (const heavy of ['idle-1', 'six-1'] as const) {
+      copySample(heavy);
+      openPart('気筒');
+      type('行程', '5');
+      leave();
+      const [first] = document.querySelectorAll<HTMLElement>(`ul[aria-label="${t.check.list}"] button`);
+      act(() => first!.focus());
+      chord('z');
+      wait(100);
+      expect([heavy, checks(), focused()]).toEqual([heavy, [], within(region(t.check.title)).getByRole('heading', { level: 2 })]);
+    }
+  });
+
   it('調べている間に、前の結果を押したが、もうその場所が無ければ、検査の題名へ移る。あれば、いまの場所へ', () => {
     open();
     copySample('six-1');

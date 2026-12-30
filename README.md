@@ -66,14 +66,14 @@ The interface is in English and Japanese.
 Choose `Build` next to the title to open the screen where you build engines. Choose `Run` to go back.
 
 - **Start from a copy.** Choose one of the fifteen experiments or the engine now running, and press `Copy`.
-- **Change the values.** The fields are grouped by part, each with its unit and the range you can enter. When you change a value, the original value and `Restore` appear next to it. You can also change the cylinder layout and the fuel. The cutaway and the valve timing chart are redrawn after every change.
+- **Change the values.** The fields are grouped by part, each with its unit and the range you can enter. When you change a number, the original value and `Restore` appear next to it. You choose the cylinder layout and the fuel from lists, and choose again to go back. The cutaway and the valve timing chart are redrawn after every change.
 - **Check it.** If a value or a combination cannot run, `Checks` tells you why. Click the message to go to the place to fix.
 - **Run it.** Press `Run this engine`, and the screen changes to your engine, ready to run. If you have run the original first, `Before/after` puts the results side by side.
 - **Keep it and share it.** The browser keeps one engine that you are building. To keep more, save them as JSON files. A link made with `Copy URL` holds your engine too.
 
 ![The Build screen: on the left a cutaway of the standard idle engine with a longer stroke, the valve timing chart and the displacement of 307.9 cc, on the right the cylinder fields, with the stroke set to 80 mm, the original value of 65 and a Restore button next to it, and below them the checks and notes](docs/images/build-en.png)
 
-The picture shows a copy of `Standard idle` with the stroke lengthened from 65 mm to 80 mm. The displacement goes up from 250.1 cc to 307.9 cc, but after 10 cycles, the speed is down from 955 rpm to 903 rpm. The guide (`?` in the top right) has the steps to try this yourself, and explains why the speed goes down.
+The picture shows a copy of `Standard idle` with the stroke lengthened from 65 mm to 80 mm. The displacement goes up from 250.1 cc to 307.9 cc, but if you run both for 10 cycles, `Before/after` shows that the average speed over the tenth cycle goes down from 955 rpm to 903 rpm. The guide (`?` in the top right) has the steps to try this yourself, and explains why the speed goes down.
 
 ## What is real and what is not
 

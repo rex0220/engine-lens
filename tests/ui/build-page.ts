@@ -1,9 +1,14 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 import type { SampleId } from '../../src/samples';
+import { type Origin, settingsOf } from '../../src/share/experiment';
+import { FIRST_LOOK } from '../../src/share/look';
 import { BUILD_TEXTS, type Language } from '../../src/text';
 import { laidOut } from '../../src/ui/model/json-text';
-import type { Json } from '../helpers';
+import { writtenOf } from '../../src/ui/model/opened';
+import { createPlayer } from '../../src/ui/model/player';
+import { full } from '../definitions';
+import { engineOf, type Json } from '../helpers';
 import { button, press, region } from './page';
 
 // 「作る」の画面を、利用者と同じように動かす（docs/architecture.md 11.5）。名前は、読み上げの名前で探す。
@@ -87,6 +92,15 @@ export function rewrite(change: (json: Json) => void): void {
   change(now);
   write(laidOut(now));
   leave();
+}
+/** 共有されたエンジンを開く */
+export function share(change: (json: Json) => void, origin: Origin = { sample: 'idle-1', settings: settingsOf('idle-1') }): void {
+  const definition = full('idle-1');
+  change(definition);
+  const written = writtenOf({ ...origin, origin, player: createPlayer(engineOf(definition)), look: FIRST_LOOK });
+  if (!written.ok) throw new Error(written.why);
+  history.replaceState(null, '', `/#${written.text}`);
+  fireEvent(window, new Event('hashchange'));
 }
 /** 実験を写す */
 export function copySample(sample: SampleId): void {

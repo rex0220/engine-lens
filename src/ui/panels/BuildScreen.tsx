@@ -98,7 +98,7 @@ export function BuildScreen({ box, checker, running, language, benchRef, arrival
   const json = useRef<JsonHandle>(null);
   const files = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const [undoButton, redoButton] = [useRef<HTMLButtonElement>(null), useRef<HTMLButtonElement>(null)];
+  const [undoButton, redoButton, openButton] = [useRef<HTMLButtonElement>(null), useRef<HTMLButtonElement>(null), useRef<HTMLButtonElement>(null)];
 
   const parts = readable === null ? [] : partsOf(readable.json);
   /** 選んだ部品が無くなっていれば、「全体」 */
@@ -198,10 +198,13 @@ export function BuildScreen({ box, checker, running, language, benchRef, arrival
     else bring(copySample(source, words), 'copy', (each) => each.text.samples[source]);
   };
   const load = async (file: File): Promise<void> => {
-    const isLast = box.pick();
+    const picked = box.pick();
     const result = await readFile(file);
-    if (!isLast()) return; // 読む間に、ほかのファイルを選んだ
-    if (result.ok) bring({ text: result.text, origin: box.read().drafts.now.origin }, 'file', () => file.name);
+    const state = picked();
+    if (state === 'replaced') return;
+    // 読む間に変えたものを、置き換えない（3bD-01）
+    if (result.ok && state === 'changed') tell((each) => each.t.notices.passed(file.name));
+    else if (result.ok) bring({ text: result.text, origin: box.read().drafts.now.origin }, 'file', () => file.name);
     else if (result.why === 'large') tell((each) => each.t.notices.large(kilobytes(result.bytes), LIMIT));
     else tell((each) => each.t.notices[result.why === 'not-text' ? 'notText' : 'unreadable']);
   };
@@ -368,6 +371,7 @@ export function BuildScreen({ box, checker, running, language, benchRef, arrival
           title={t.contents.title}
           area="contents"
           scrolls
+          onLost={() => (document.getElementById(PART_ID) ?? openButton.current)?.focus()}
           tools={
             <>
               <Segments label={t.contents.title} current={contents} choices={CONTENTS.map((key) => ({ key, label: t.contents[key] }))} onChoose={(key) => box.show({ contents: key })} isCompact />
@@ -382,7 +386,7 @@ export function BuildScreen({ box, checker, running, language, benchRef, arrival
           ) : editing === null || part === undefined ? (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <p className="text-changed">{t.entry.broken}</p>
-              <Button className="py-0.5" onClick={() => (findings.trouble === null ? openJson() : goTrouble(findings.trouble))}>
+              <Button ref={openButton} className="py-0.5" onClick={() => (findings.trouble === null ? openJson() : goTrouble(findings.trouble))}>
                 {t.entry.openJson}
               </Button>
             </div>
@@ -391,7 +395,7 @@ export function BuildScreen({ box, checker, running, language, benchRef, arrival
             <PartFields key={part.key} part={part} editing={editing} />
           )}
         </Panel>
-        <CheckPanel findings={findings} last={check.last} language={language} headingRef={heading} onTrouble={goTrouble} onFound={goFound} words={words} />
+        <CheckPanel findings={findings} last={check.last} language={language} headingRef={heading} onLost={goHeading} onTrouble={goTrouble} onFound={goFound} words={words} />
       </main>
     </div>
   );

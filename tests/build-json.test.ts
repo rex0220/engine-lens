@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Path } from '../src/engine';
 import { settingsOf } from '../src/share/experiment';
-import { beginDrafts, changeDraft, type Deed, type Draft, type Drafts, isWholeChange, KEPT, leaveField, readSaved, redoDraft, savedText, undoDraft } from '../src/ui/model/draft';
+import { beginDrafts, changeDraft, type Deed, type Draft, type Drafts, isWholeChange, KEPT, leaveField, readSaved, redoDraft, savedText, turnOf, undoDraft } from '../src/ui/model/draft';
 import { fileNameFor } from '../src/ui/model/files';
 import { bytesOf, changedAt, type JsonNode, laidOut, lineAt, MAX_BYTES, MAX_DEPTH, nearestNode, nodeAt, readJson, rewritten, valueAt } from '../src/ui/model/json-text';
 import { full, put, SOURCES } from './definitions';
@@ -294,7 +294,7 @@ describe('ブラウザーに覚える形（BLD-08）', () => {
 
   it('写した元が読めないか、組み立てられない値なら、標準のアイドルにする', () => {
     const text = (e: unknown, set: unknown): string => JSON.stringify({ v: 1, turn: 3, e, set, text: 'x' });
-    for (const [e, set] of [['none', {}], ['__proto__', {}], [3, {}], ['idle-1', null], ['idle-1', { ratio: '10' }], ['idle-1', { ratio: 99 }], ['idle-1', { ratio: null }], ['idle-1', { amount: 1 }], ['idle-1', { layout: '5' }], ['idle-1', { layout: 'toString' }], ['six-1', { layout: '__proto__' }], ['six-1', { from: 'kick' }], ['idle-1', { ['__proto__x']: 1 }]] as const) {
+    for (const [e, set] of [['none', {}], ['__proto__', {}], [3, {}], ['idle-1', null], ['idle-1', { ratio: '10' }], ['idle-1', { ratio: 99 }], ['idle-1', { ratio: null }], ['idle-1', { amount: 1 }], ['idle-1', { layout: '5' }], ['idle-1', { layout: 'toString' }], ['six-1', { layout: '__proto__' }], ['six-1', { from: 'kick' }], ['idle-1', { ['__proto__x']: 1 }], ['light-flywheel-1', { layout: '4' }], ['diesel-idle-1', { layout: '2-360' }]] as const) {
       expect([e, set, readSaved(text(e, set))]).toEqual([e, set, { draft: draft('x'), turn: 3 }]);
     }
     expect(readSaved(text('idle-1', { ratio: 11, layout: '4' }))?.draft.origin).toEqual({ sample: 'idle-1', settings: { ...settingsOf('idle-1'), ratio: 11, layout: '4' } });
@@ -303,6 +303,12 @@ describe('ブラウザーに覚える形（BLD-08）', () => {
   it('保存そのものが読めないか、知らない版なら null。番号が無ければ 0', () => {
     for (const written of ['', '{', 'null', '3', '[]', '{}', '{"v":2,"text":"x"}', '{"v":1}', '{"v":1,"text":3}']) expect([written, readSaved(written)]).toEqual([written, null]);
     for (const turn of [-1, 0.5, '3', null, 1e300]) expect(readSaved(JSON.stringify({ v: 1, turn, e: 'idle-1', set: {}, text: 'x' }))?.turn).toBe(0);
+  });
+
+  it('番号だけを読んでも、まるごと読んだときと同じ。保存が無ければ 0', () => {
+    expect(turnOf(null)).toBe(0);
+    for (const written of ['', '{', 'null', '[]', '{"v":2,"turn":7,"text":"x"}', '{"v":1,"turn":7}', '{"v":1,"turn":7,"text":"x"}', '{"v":1,"turn":-1,"text":"x"}', savedText({ draft: draft('x'), turn: 41 })]) expect([written, turnOf(written)]).toEqual([written, readSaved(written)?.turn ?? 0]);
+    expect(turnOf(savedText({ draft: draft('x'), turn: 41 }))).toBe(41);
   });
 
   it('でたらめに壊した保存で、例外が出ない（BLD-09）', () => {

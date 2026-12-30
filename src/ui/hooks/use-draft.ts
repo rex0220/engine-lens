@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { PartKey } from '../../share/fields';
-import { beginDrafts, changeDraft, type Deed, type Draft, type Drafts, leaveField, readSaved, redoDraft, savedText, undoDraft } from '../model/draft';
+import { beginDrafts, changeDraft, type Deed, type Draft, type Drafts, leaveField, readSaved, redoDraft, savedText, turnOf, undoDraft } from '../model/draft';
 import { onWritten, recall, remember } from './settings';
 
 // 作りかけのエンジン（model/draft.ts）を、画面と、ブラウザーの保存につなぐ（BLD-07・BLD-08、docs/architecture.md 11.4）。Watch Lens のものを写して直した。
@@ -22,6 +22,8 @@ export interface Bench {
   /** 次に並びを替えるとき、1 気筒の大きさをそのままにするか（AD-62） */
   readonly isEach: boolean;
 }
+/** 選んだファイルを読む間に起きたこと。current: 何も無い、changed: 作りかけを変えた、replaced: ほかのファイルを選んだ。読み終わる順は、選んだ順とは限らない */
+export type Picked = 'current' | 'changed' | 'replaced';
 export interface DraftBox {
   readonly read: () => Bench;
   /** いまの作りかけ。このページで、まだ「作る」に入っていなければ null */
@@ -34,8 +36,8 @@ export interface DraftBox {
   readonly leave: () => void;
   readonly undo: () => void;
   readonly redo: () => void;
-  /** ファイルを選んだ。戻り値は、その後に、ほかのファイルを選んでいないか。読み終わる順は、選んだ順とは限らない */
-  readonly pick: () => () => boolean;
+  /** ファイルを選んだ。戻り値は、読み終わったときに、それを入れてよいかを調べる関数 */
+  readonly pick: () => () => Picked;
   /** ほかのタブが保存した作りかけを読み込む。「元に戻す」で戻せる。読めたか */
   readonly adopt: () => boolean;
   /** このタブの作りかけで、保存したものを置き換える */
@@ -65,9 +67,8 @@ export function createDraftBox(check: (text: string) => void): DraftBox {
   let told: string | null = null;
   /** このタブが取り込んだか、承知で置き換えた、ほかのタブの書いたものの番号。これまでの番号の知らせは、遅れて届いただけのもの */
   let taken = 0;
-  /** 選んだファイルの数 */
-  let picks = 0;
-  const turnOf = (text: string | null): number => (text === null ? 0 : (readSaved(text)?.turn ?? 0));
+  /** 選んだファイルの数と、作りかけを変えた数 */
+  let [picks, edits] = [0, 0];
   const newest = (): number => Math.max(...[known, told, recall(KEY)].map(turnOf));
   /** 保存してある、ほかのタブの書いたもの。無ければ null */
   const others = (): string | null => {
@@ -96,6 +97,7 @@ export function createDraftBox(check: (text: string) => void): DraftBox {
     const { drafts: before } = now();
     if (drafts === before) return;
     if (drafts.now === before.now) return put({ drafts });
+    edits += 1;
     check(drafts.now.text);
     put({ drafts, stored: started(drafts.now) });
   };
@@ -135,8 +137,8 @@ export function createDraftBox(check: (text: string) => void): DraftBox {
     undo: () => move(undoDraft(now().drafts)),
     redo: () => move(redoDraft(now().drafts)),
     pick() {
-      const mine = (picks += 1);
-      return () => mine === picks;
+      const [mine, before] = [(picks += 1), edits];
+      return () => (mine !== picks ? 'replaced' : before !== edits ? 'changed' : 'current');
     },
     adopt() {
       // 保存してあるものが、いちばん新しい。このタブが上書きしてしまった後なら、知らせで届いたもの
@@ -148,6 +150,7 @@ export function createDraftBox(check: (text: string) => void): DraftBox {
         return false;
       }
       begun = true;
+      edits += 1;
       const drafts = changeDraft(now().drafts, saved.draft, { kind: 'adopt' });
       check(saved.draft.text);
       if (theirs === null) put({ drafts, stored: replace(saved.draft) });

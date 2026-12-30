@@ -1,5 +1,5 @@
 import type { Field, Form } from '../../share/fields';
-import { buildEngine, differing, type Origin, type Settings, settingsOf } from '../../share/experiment';
+import { checkBuild, differing, isLayoutFor, type Origin, type Settings, settingsOf } from '../../share/experiment';
 import { isSampleId } from '../../samples';
 import { checkDefinition, type Engine } from '../../engine';
 import { writeOwn } from '../../share/own';
@@ -103,17 +103,25 @@ function readOrigin(sample: unknown, set: unknown): Origin {
   const changes = Object.entries(set);
   if (changes.some(([key, value]) => !Object.hasOwn(own, key) || typeof value !== typeof own[key as keyof Settings])) return usual;
   const settings = { ...own, ...Object.fromEntries(changes) } as Settings;
-  return isBuildable(sample, settings) ? { sample, settings } : usual;
+  return isUsable(sample, settings) ? { sample, settings } : usual;
 }
-function isBuildable(sample: Origin['sample'], settings: Settings): boolean {
+/** 写した元にできる値か。初めの状態までは作らない。重いことがあり、組み替えの範囲には、ここを通って作れないものは無かった（3bC-01） */
+function isUsable(sample: Origin['sample'], settings: Settings): boolean {
   try {
-    return buildEngine(sample, settings).ok;
+    return isLayoutFor(sample, settings.layout) && checkBuild(sample, settings).ok;
   } catch {
     return false; // 並びの名前が違うなど、画面の作らない値
   }
 }
-/** 覚えた作りかけを読む。読めないか、知らない版なら null。中の定義は、読めないものも、そのまま返す */
-export function readSaved(written: string): Saved | null {
+/** 覚えた形の、中を調べる前のもの */
+interface Written {
+  readonly text: string;
+  readonly turn: number;
+  readonly e: unknown;
+  readonly set: unknown;
+}
+/** 読めないか、知らない版なら null */
+function unpack(written: string): Written | null {
   let saved: unknown;
   try {
     saved = JSON.parse(written);
@@ -123,5 +131,12 @@ export function readSaved(written: string): Saved | null {
   if (typeof saved !== 'object' || saved === null) return null;
   const { v, turn, e, set, text } = saved as Readonly<Record<string, unknown>>;
   if (v !== SAVED || typeof text !== 'string') return null;
-  return { draft: { text, origin: readOrigin(e, set) }, turn: typeof turn === 'number' && Number.isSafeInteger(turn) && turn > 0 ? turn : 0 };
+  return { text, turn: typeof turn === 'number' && Number.isSafeInteger(turn) && turn > 0 ? turn : 0, e, set };
 }
+/** 覚えた作りかけを読む。読めないか、知らない版なら null。中の定義は、読めないものも、そのまま返す */
+export function readSaved(written: string): Saved | null {
+  const saved = unpack(written);
+  return saved === null ? null : { draft: { text: saved.text, origin: readOrigin(saved.e, saved.set) }, turn: saved.turn };
+}
+/** 覚えた作りかけの、番号だけ。読めなければ 0。書くたびに読むので、写した元は調べない（3bC-01） */
+export const turnOf = (written: string | null): number => (written === null ? 0 : (unpack(written)?.turn ?? 0));

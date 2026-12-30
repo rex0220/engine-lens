@@ -1,10 +1,11 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { BUILD_TEXTS, LANGUAGES, type Language, TEXTS } from '../../src/text';
+import { BUILD_TEXTS, LANGUAGES, type Language, TEXTS, textFor } from '../../src/text';
 import { HELP_TEXTS, helpParts } from '../../src/text/help';
 import { full } from '../definitions';
-import { chord, enterBuild, field, jsonText, KEY, openPart, t, type, write } from './build-page';
-import { button, dialog, dialogOrNull, openHelp, press, pressEscape, settle, show } from './page';
+import { engineOf } from '../helpers';
+import { chord, enterBuild, field, jsonText, KEY, openPart, share, t, type, write } from './build-page';
+import { button, dialog, dialogOrNull, openHelp, press, pressEscape, region, settle, show } from './page';
 
 // 案内の「自分のエンジンを作る」手順（24・25）を、書いたとおりに、画面で行う（HLP-06・BLD-10、docs/architecture.md 11.8・11.9）。数の求め方は tests/help.test.ts。
 
@@ -55,7 +56,12 @@ function copyIdle(now: Guide): void {
   pick(text.sample, idle);
   ten(now);
   push(own.modes.build);
+  // 選ぶ欄の名前は、画面に見えないので、「写す」の左にある欄、と書く（3bD-06）
+  const list = button(own.bench.copy).previousElementSibling;
+  expect(list).toBe(screen.getByRole('combobox', { name: own.bench.source }));
+  now.used.push(own.bench.copy);
   pick(own.bench.source, own.bench.running(idle));
+  now.used.splice(now.used.lastIndexOf(own.bench.source), 1);
   push(own.bench.copy);
 }
 function longer(now: Guide): void {
@@ -113,6 +119,87 @@ describe('案内の手順 24・25（HLP-06、3bB-04、3bR-06）', () => {
     localStorage.setItem(KEY, localStorage.getItem(KEY)!.replace(/\\"stroke\\": 80/, '\\"stroke\\": 40'));
     show();
     check(...four);
+  });
+});
+
+describe('案内の「写した元と違う値」（HLP-06、UI-08、3bD-02）', () => {
+  it.each(BOTH)('%s: 数は「戻す」、並びと燃料は選び直し、作りかけが違うときは写してから、で戻る', (language) => {
+    show();
+    if (language === 'en') press('English');
+    const now = guide(language);
+    const { text, own, push, pick, fill, used } = now;
+    const title = textFor(language, engineOf(full('idle-1')), true).changes.title;
+    const changed = (): readonly (readonly [string | undefined, string | undefined])[] => [...region(title).querySelectorAll<HTMLElement>('[data-change]')].map((each) => [each.dataset.change, each.querySelector('button')?.textContent]);
+    const isWritten = (row: number, ...others: readonly string[]): void => {
+      const names = namesIn(HELP_TEXTS[language].moving[6]!.rows[row]!.join());
+      expect([...new Set(used)].filter((name) => !names.includes(name) && !others.includes(name))).toEqual([]);
+      used.length = 0;
+    };
+    const [stroke, layout, fuel] = [own.fields['cylinders.stroke'], own.fields.layout, own.fields.fuel];
+    const { source, copy, run } = own.bench;
+    const [cylinder, whole, parts] = [own.parts.cylinder, own.parts.whole, own.contents.parts];
+
+    // 作りかけと同じとき。数は、移った先の「戻す」で
+    push(own.modes.build);
+    pick(source, own.bench.running(text.samples['idle-1']));
+    push(copy);
+    push(parts);
+    push(cylinder);
+    fill(stroke, '80');
+    push(run);
+    expect(changed()).toEqual([['cylinders.stroke', own.ownChanges.restore]]);
+    used.length = 0;
+    push(own.ownChanges.restore);
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: stroke }));
+    push(own.entry.restore);
+    push(run);
+    expect(changed()).toEqual([]);
+    isWritten(1, run);
+
+    // 並びと燃料は、移った先に「戻す」が無いので、選び直す
+    for (const [name, place, other, usual] of [
+      [layout, 'layout', text.settings.layouts['4'], text.settings.layouts['1']],
+      [fuel, 'fuel', own.fuels.hydrogen, own.fuels.gasoline],
+    ] as const) {
+      push(own.modes.build);
+      push(whole);
+      pick(name, other);
+      push(run);
+      expect(changed()).toContainEqual([place, own.ownChanges.restore]);
+      used.length = 0;
+      fireEvent.click(region(title).querySelector(`[data-change="${place}"] button`)!);
+      settle();
+      const select = screen.getByRole<HTMLSelectElement>('combobox', { name });
+      expect([document.activeElement, select.parentElement!.querySelector('button')]).toEqual([select, null]);
+      pick(name, usual);
+      push(run);
+      expect(changed()).toEqual([]);
+      isWritten(1, run, usual);
+    }
+
+    // 作りかけを直した後と、共有されたエンジンでは、出ない。写すと、戻せる
+    for (const kind of ['直した後', '共有'] as const) {
+      push(own.modes.build);
+      push(cylinder);
+      fill(stroke, '80');
+      push(run);
+      push(own.modes.build);
+      fill(stroke, '90');
+      push(own.modes.run);
+      if (kind === '共有') {
+        share((json) => (json.cylinders[0].stroke = 70));
+        settle();
+      }
+      expect([kind, changed()]).toEqual([kind, [['cylinders.stroke', undefined]]]);
+      used.length = 0;
+      push(text.tabs.names.rebuild);
+      push(own.ownRebuild.copy);
+      push(cylinder);
+      push(own.entry.restore);
+      push(run);
+      expect([kind, changed()]).toEqual([kind, []]);
+      isWritten(2, cylinder, run, own.entry.restore);
+    }
   });
 });
 

@@ -1622,3 +1622,126 @@ p check-json.mjs                   # 3・4 バイトの文字の、いちばん�
 15. **文書**: 要件 0.25・設計 0.84・`CLAUDE.md` の食い違い、付録 I の数値と 11 章の食い違い、B.31 の件数・重要度・「直したところ」。
 
 最後に、3b の実装の 1（定義の検査と表）に進んでよいかを判定する。
+
+## Phase 3b の実装レビュー C（定義の検査・組み替え・共有 URL・保存・公開した後の約束。公開の前）
+
+指摘の ID は `3bC-01` からとする。C と D は見る範囲が違い、同時に動かしてよい。
+
+設計書 11.10 の 1〜5（定義の検査と表、図、「作る」の画面、自分のエンジンを動かす、案内・README・写真）を実装した。差分は `git diff v1.5.0 HEAD`（製品のコードは `git diff b25925a HEAD -- src scripts`。6,000 行ほど）。公開済みの v1.5.0 の計算と、差分が触れていない所の見直しは要らない。v1.6.0 はまだ公開していない。`package.json` の版が 1.5.0 のままなのと、`tests/urls/` に v1.6.0 の一覧が無いのは、公開のときに足すため。要件 付録 A.3 の Q29〜Q38、設計書 11.11 の P42〜P54、付録 B.31・B.32 の裁定（「直さないと決めたこと」も）に、別の案の提案は要らない。決めたとおりに作れているかと、理由の誤りだけを見る。ただし、設計のレビューの後に、書き手が決めた細部がある。これは中身も見てほしい。設計書の変更履歴 0.86〜0.90 と、付録 I.9〜I.13 にまとめてある。大きいものは次の 3 つ。
+
+- 重いエンジンの計算を、描画の合間に分ける（11.6、`retrace.ts`・`recent.ts`・`compare.ts`・`teller.ts`・`player.ts`・`use-player.ts`）。公開済みの実験にも効く。
+- 燃料の欄を「選んでください」にするのは、選べば直るときだけ（11.3・11.4）。
+- 「前」にする結果を、写した元ごとに覚える（11.6、`trials.ts`）。
+
+対象は、`src/engine/`、`src/share/`、`src/ui/model/` の `json-text.ts`・`draft.ts`・`edit.ts`・`copy.ts`・`files.ts`・`notes.ts`・`own-changes.ts`・`trials.ts`・`volumes.ts`・`opened.ts`・`player.ts`・`retrace.ts`・`recent.ts`・`compare.ts`・`teller.ts`、`src/ui/hooks/`、`scripts/`、`tests/` の `limits`・`fields`・`change`・`own*`・`share-own`・`check-steps`・`build-json`・`build-edit`・`fill`・`parse`・`definitions.ts` と、`tests/ui/` の `build-save`・`build-check`・`own-engine`・`own-share`・`fill`。設計は、設計書 11.1〜11.4・11.6・11.7・11.9、AD-59〜62・64〜66、付録 B.31・B.32、I.1・I.4・I.5・I.7・I.9・I.11・I.12。要件は 12.1・12.3（BLD-01〜09・SHR-07）と、DEF-02・DEF-03・DEF-08〜17・ENG-01・ENG-02・ENG-05・ENG-07・ENG-08・SHR-01・SHR-02・SHR-04〜06・STP-02・STP-11・UI-08・TST-04・TST-05。
+
+動かし方。読み出し専用でも動く。読み込みの決まりは、`prototypes/phase2d/hooks.mjs` を使う。`prototypes/phase3b/` の台本のうち、知らせの場所や文を読むもの（`check-broken.mjs`・`check-change.mjs` など）は、実装する前の `src/` のためのもので、いまの `src/` では正しく数えられない。
+
+```sh
+npm run typecheck && npm run lint
+npx vitest run --configLoader native --project node tests/share-own.test.ts   # 全部を 1 度に動かすと、数分かかる
+node --import ./prototypes/phase2d/hooks.mjs --input-type=module -e '
+const { parseEngine } = await import("./src/engine/index.ts");
+const { settingsOf } = await import("./src/share/experiment.ts");
+const { changeLayout } = await import("./src/share/change.ts");
+const { FIRST_LOOK } = await import("./src/share/look.ts");
+const { createPlayer } = await import("./src/ui/model/player.ts");
+const { definitionOf } = await import("./src/ui/model/edit.ts");
+const { openText, writtenOf } = await import("./src/ui/model/opened.ts");
+const origin = { sample: "idle-1", settings: settingsOf("idle-1") };       // 写した元
+const json = { format: "engine-lens-engine", version: 1, ...definitionOf(origin) };
+json.cylinders = [{ ...json.cylinders[0], stroke: 80 }];                   // 行程を 80 mm に
+const parsed = parseEngine(changeLayout(json, "4", true));                 // 1 気筒の大きさをそのままに、直列 4 気筒
+if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics));
+const player = createPlayer(parsed.engine);
+for (let i = 0; i < 37; i += 1) player.step();
+const written = writtenOf({ ...origin, origin, player, look: FIRST_LOOK });
+console.log(player.record, written, openText(written.text).origin);'
+```
+
+でたらめな定義は、`tests/definitions.ts` の `randomDefinition(種類, 乱数)` で作れる。`use-draft.ts` の `createDraftBox()` と、`use-check.ts` の `createChecker()` は、`globalThis.localStorage`・`requestAnimationFrame`・`addEventListener` の代わりを置けば、Node.js だけで動かせる。
+
+`tests/release.test.ts`・`scripts/check-v1.mjs`・`scripts/check-figures.mjs`・`scripts/write-urls.mjs` は、一時フォルダーに書くので動かない。手元では、`check-v1.mjs` は `v1.5.0` と 271,390 区間で違い 0、`check-figures.mjs` は 136,880 枚で違い 0、テスト 3,540 件はすべて合格（どれも arm64。手元で 1 つの CPU だけにすることは、6.9 と要件 TST-04 で決めた）。v1.5.0 の `src/` の写しの場所を、依頼のときに添える。このサンドボックスではブラウザーを動かせない。コードで分からないことは「未確認」と書く。
+
+確かめてほしいこと:
+
+1. **公開済みの 15 の実験がビットまで同じこと**（SHR-05、TST-05）: `check-v1.mjs` と `urls.test.ts` が比べていない経路と値を探し、v1.5.0 と並べて動かす。とくに、分けた計算（`recent.ts`・`compare.ts`・`teller.ts`・`player.ts`）を通った波形・平均・揺れ・熱の割合・「直前へ」・解説・「前と後」、検査の合否、共有 URL の文字と、開けないわけ。
+2. **項目の表と範囲**（11.2・11.3、AD-61、BLD-02、`limits.ts`・`fields.ts`・`parse.ts`・`path.ts`）: 定義の JSON の項目に漏れは無いか。欄に書いた端の数を入れると、いつも通るか。1 つ外は断られるか。ほかの値で決まる範囲（コンロッド、面積、排気の閉じ、圧縮比の上限と下限、口の広さ、偏心量と頂点まで）を、範囲の端・角度の格子・割合（%）の欄・通る範囲がとても狭い定義で。知らせの場所と種類が、どんな壊れた定義でも 1 通りに決まるか。
+3. **並びと燃料の替え**（11.3、AD-62、`change.ts`）: 6 つの並びと 3 つの燃料のすべての行き来で、11.3 の表のとおりになるか。表に無い順、壊れた部品、書きかけの値、知らない項目があるとき。直した値が範囲を外れる、値が黙って失われる、書けない項目が残ることは無いか。替えた値の名前（知らせに出すもの）に、漏れと余分は無いか。
+4. **初めの状態を分けて作ること**（AD-66、`start.ts`・`checkDefinition()`・`prepareFirstState()`・`pace.ts`・`use-check.ts`）: 続けて行ったものと、ビットまで同じか。控え（WeakMap）と合うか。すぐ済むとした側に、長くかかるものは無いか。古い検査の結果で「このエンジンを動かす」が押せる、通った結果が捨てられて押せないまま、という順番は無いか。1 つの `next()` が 0.1 秒よりずっと長い定義はあるか。
+5. **作りかけと JSON**（11.4、AD-59、BLD-03・07・09、`json-text.ts`・`edit.ts`・`draft.ts`）: `JSON.parse` と合否・値が違う文字は無いか（重なり・深さ・BOM・囲みのほか）。位置の読み取りと、その値の所だけの書き換えが、空の項目、同じ名前の入れ子、エスケープ、行末、`__proto__` のような名前で壊れないか。元に戻す 1 回の区切り、200 回、写した元（`origin`）が一緒に戻るか。
+6. **保存とほかのタブ**（11.4、BLD-08、`use-draft.ts`・`settings.ts`・`read-file.ts`）: 2 つと 3 つのタブで、書く・知らせが届く・もう一方が書く・「こちらを残す」・「あちらを読む」・元に戻す、の順を数え上げ、黙って消えるもの、選んだのと違うものが残ることが無いか。書けない保存（容量・禁止）、読めない保存、新しい版が書いた保存、保存を途中で消されたとき。ファイルを続けて選んだとき。11.4 の表のとおりか。
+7. **自分のエンジンを動かすとき**（11.6、AD-64、BLD-06、UI-08、`own-changes.ts`・`trials.ts`・`use-experiment.ts`）: 「写した元と違う値」が、定義の違いと操作の違いを、漏れなく、重なりなく出すか。形・燃料・気筒の数が違う組、ロータリーとピストンの間、写した元の値を途中で変えたとき。「戻す」「『作る』で戻す」で、本当に写した元の値になるか。「前」が、写した元を動かした最後の結果か（まとめて進めている途中で離れる、`Reset`、続けて作り直す、共有 URL、違う組み替えの値、上限を越えて忘れたとき）。
+8. **計算を分けること**（11.6、ENG-08、BLD-09、STP-11、`retrace.ts`・`recent.ts`・`compare.ts`・`teller.ts`・`player.ts`・`use-player.ts`）: 分けて求めた結果が、一度に求めたものと、いつも同じか。途中で、`Step Back`、履歴の移動、過去での操作の変更、組み替え、`Reset`、気筒の選び直し、履歴の上限で古い記録が消える、が起きたとき。控えの取り違え、終わらない予約、求め終わらないまま「まだ求められない」が残ること、増え続けるメモリは無いか。画面に出る途中の値が、事実と違うことは無いか。
+9. **`own` の URL**（11.7、AD-60、SHR-01・02・04・06・07、`own.ts`・`share/index.ts`・`opened.ts`）: 公開した後は変えられない。同じ記録から 2 通りの URL ができる、開けない URL を作ってしまう、通った URL から計算や画面が壊れる場合を探す。数の書き方（`-0`、指数、長い小数、`2^53` の近く）、名前と ID（3・4 バイトの文字、結合文字、`.`・`-`・`_`、正規化の違い）、並びの略し方（`layout`）と ID・遅れ、燃料と形ごとに無い項目、写した元（`e`・`set`）が 2 気筒以上・ロータリー・操作を変えたもの、`cyl` と `fig`、2,000 文字の境目と、直前の記録を省いた後。ブラウザーやメッセージのアプリが、`%` や末尾の記号を変えたとき。写した元の意味が、後の版で変わらないか。v1.0.0〜v1.5.0 で作った URL の意味が変わっていないか。公開の前に変えるべき書き方があれば、わけと一緒に書く。
+10. **外から来た状態の検査**（SHR-02、AD-22、3bA-03、`restore.ts`・`share/index.ts`）: 自分のエンジンの作る状態が、いつも検査を通るか（端の寸法・気筒の数・逆転・停止・バックファイア・衝突の後も）。逆に、`own` で通るのに、進めると `NaN`・例外・矛盾したできごとになる状態は無いか。別の CPU で作った `last` が、捨てられることはあるか。
+11. **公開した後の約束**（11.7、AD-65、P50、SHR-01）: v1.6.0 を公開すると、検査を通るすべての定義の計算を、後の版でも変えられなくなる。範囲を通る定義で、計算が壊れるもの、物理としておかしいもの（エネルギーの収支、負の質量、逆流、弁の重なり、端の回転数）、後で直したくなる誤りを探す。公開の前に直すべきものを挙げる。`check-v1.mjs` の自分のエンジンの組は、後の版の違いを見つけられるか。
+12. **壊れにくさ**（BLD-05・09、ENG-05・07）: でたらめな文字・JSON・ファイル・URL・保存から、例外・固まり・終わらない計算が起きないか。続けられないときの理由（`halt`）が出るか。15 の実験では起きない組（6 気筒の端の値、水素の端の熱い所、軽油の噴射の端、ベルト ±8 と揚程 15 mm）で、逆転・操作の変更・100 サイクルを試す。
+13. **境界**（ENG-01、1 章）: 足したファイルの置き場所と、依存の向き。時刻・乱数・ブラウザーの API を使ってよい所だけで使っているか。
+14. **テストの強さ**: 付録 I.9〜I.12 の「壊す調べ」に無い壊し方で、テストが通ってしまうものを探す。期待値を、確かめる相手と同じ関数で作っているテストは無いか。
+15. **文書**: 要件 12.1・12.3 の一文ごとに、実装のどこで満たすかを追う。設計書 11.2〜11.4・11.6・11.7・11.9 と、付録 I.9・I.11・I.12 の、コードとの食い違い、数値の誤り。
+
+最後に、v1.6.0 として公開してよいかを判定する。
+
+## Phase 3b の実装レビュー D（画面・図・文・案内・README。公開の前）
+
+指摘の ID は `3bD-01` からとする。差分、見直しの要らない範囲、書き手が決めた細部、動かし方、動かないものは、「Phase 3b の実装レビュー C」と同じ。
+
+対象は、`src/explain/`、`src/text/`、`src/ui/App.tsx`・`layout.css`・`theme.css`・`panels/`、`src/ui/model/` の `cutaway*.ts`・`rotary.ts`・`row.ts`・`scene.ts`・`timing.ts`・`notes.ts`・`volumes.ts`・`own-changes.ts`、`README.md`・`README.ja.md`・`docs/images/`、`tests/` の `help`・`build-text`・`own-figures`・`timing`・`text` と `tests/ui/`。設計は、設計書 11.3〜11.6・11.8・11.9、AD-63・64、付録 I.2・I.6・I.8・I.10〜I.13。要件は 12.1・12.3（BLD-01〜10）と、UI-01・UI-03・UI-05・UI-07・UI-08・UI-10〜14・UI-20〜22・HLP-01〜06・GEN-02〜05・PHY-20・REL-02。
+
+自分のエンジンの解説の文は、次のように書き出せる。
+
+```sh
+node --import ./prototypes/phase2d/hooks.mjs --input-type=module -e '
+const { parseEngine } = await import("./src/engine/index.ts");
+const { settingsOf } = await import("./src/share/experiment.ts");
+const { definitionOf } = await import("./src/ui/model/edit.ts");
+const { createPlayer } = await import("./src/ui/model/player.ts");
+const { createRecent } = await import("./src/ui/model/recent.ts");
+const { createTeller } = await import("./src/ui/model/teller.ts");
+const { LANGUAGES, textFor, tellStory } = await import("./src/text/index.ts");
+const json = { format: "engine-lens-engine", version: 1, ...definitionOf({ sample: "backfire-1", settings: settingsOf("backfire-1") }), hotSpot: 700 };
+const parsed = parseEngine(json);
+if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics));
+const player = createPlayer(parsed.engine);
+const teller = createTeller(player, createRecent(player));
+for (let i = 0; i < 3; i += 1) player.step();
+for (const language of Object.keys(LANGUAGES)) console.log(tellStory(teller.story, textFor(language, parsed.engine, true)));'
+```
+
+このサンドボックスではブラウザーを動かせない。Chrome で写した画像を 12 枚添えた。順に、
+
+1. README の写真（日本語、1400 × 880）。標準のアイドルを写し、行程を 80 mm にしたところ
+2. 「作る」のロータリー。幅を変えたところ（英語、1280 × 600）
+3. 検査を通らないとき。直列 4 気筒の行程を 5、コンロッドを 9000 にしたところ（英語、768 × 680）
+4. 読めない JSON（日本語、1280 × 600）
+5. 「作る」の狭い窓。ディーゼルの圧縮比を 16 に（日本語、390 × 844）
+6. 直列 6 気筒の気筒の欄（英語、320 × 700。ページを送ったところ）
+7. 手順 24 の後の「前と後」（英語、1024 × 680。平均の回転数の行は、欄の中を送ると出る）
+8. 自分のエンジンを動かしているところ（日本語、390 × 844）
+9. 内径 40・行程 200・コンロッド 800 mm の直列 4 気筒の、並びの図（日本語、1280 × 720）
+10. 共有 URL から開いた自分のエンジン（英語、768 × 680）
+11. 案内の「自分のエンジンを作る」（日本語、1280 × 900）
+12. 案内の手順 24・25（英語、390 × 844）
+
+低い窓で、欄の中を送って読むことは、承知のうえ（5.6、付録 I.11・I.12）。画像とコードで分からないことは「未確認」と書く。
+
+確かめてほしいこと:
+
+1. **画面の移り変わり**（11.5、BLD-01・06、`App.tsx`・`BuildScreen.tsx`・`Header.tsx`）: 「動かす」と「作る」を行き来したとき、再生・まとめて進めている途中・履歴・見え方・書きかけ・知らせ・アドレスが、11.5 の表のとおりか。表に無い順で、作りかけや動いているエンジンが、押していないのに変わることは無いか。
+2. **部品と欄**（11.3・11.5、BLD-02、`PartFields.tsx`）: 欄の名前・単位・範囲・「写した元」・「戻す」が、使う人に分かるか。書きかけの文字、範囲の外、空、全角の数字、長い数、% の欄。全気筒に同時に書く欄で、気筒ごとに値が違うとき。追加の計算の入り切り。並びと燃料を替えたときの知らせ。
+3. **検査の欄**（11.4、BLD-04、`CheckPanel.tsx`・`build-ja.ts`・`build-en.ts`）: 知らせの文を、種類のすべてで書き出して読む。場所の名前、直し方が分かるか。押したときの移り先。通らない間の図と断り。画像 3 のように、同じ場所の知らせが続くとき、直すべき値がほかにもあるときも。
+4. **図**（11.5、AD-63、BLD-02、`cutaway*.ts`・`Cutaway.tsx`・`RowFigure.tsx`・`RotaryFigure.tsx`・`Closeup.tsx`・`TimingChart.tsx`・`pick.ts`）: 端の寸法と時期で、重なる・切れる・計算と食い違う・誤解させる形は無いか。欄を変えると、11.5 の表の所が変わるか。押した所と部品の表が合うか。時期の図の棒・点火と噴射の印が、角度のとおりか。公開済みの実験の図が、v1.5.0 と同じか。
+5. **自分のエンジンのときの文**（11.6、BLD-05・06、GEN-04・05、`own-ja.ts`・`own-en.ts`・`src/text/`・`src/explain/`）: 解説・値・「前と後」・違う値・振動・知らせ・補足・読み上げに、標準のアイドルや実験の値・名前・「仮の値」を前提にした、誤った文が残っていないか。いろいろな定義（並び・燃料・形・端の値・追加の計算の有り無し）で、2 つの言語の文を書き出して読む。値と合わない文、因果の誤り、起きていないことを書く文を挙げる。
+6. **注意**（11.6、BLD-05、PHY-20、`notes.ts`）: 計算していないことの漏れと、出しすぎ。書いた足し方のとおりにすると、動かせるか。
+7. **違う値・「前と後」・容積**（11.6、BLD-06、UI-08、`OwnChanges.tsx`・`OwnCompare.tsx`・`volumes.ts`）: 行の抜けと重なり、数の書き方、単位、押すボタンの名前。大きさの違うエンジンで、誤って読まれないか。ロータリーの容積の言い方。
+8. **共有と保存の知らせ**（11.4・11.7、SHR-07、BLD-08、`NoticeBar.tsx`・`BuildScreen.tsx`）: 長すぎる、直前の記録を省いた、検査を通らない `own`、調べている間、保存できない、読めない保存、ほかのタブの文が、何が起きて何をすればよいかを正しく言うか。「共有されたエンジン」を開いた人が、自分の作りかけを失うと誤解しないか。他人の書いた名前を出すときの害は無いか。
+9. **キーボードと読み上げ**（11.5、BLD-10、UI-10）: 11.5 のフォーカスの表のすべてを、コードで追う。フォーカスの行き先が無くなる場面、読み上げの名前が無い・重なる欄、打つたびの読み上げ、⌘Z・⌘⇧Z とブラウザーの元に戻すの取り合い。
+10. **狭い窓・低い窓・文字 200%**（5.6、11.5、UI-01）: 画像と CSS から、読めない・押せない・はみ出すところ。
+11. **公開済みの 15 の実験の見え方**（SHR-05、11 章の初め）: 画面で変わるのは、題名の行の「動かす・作る」、案内の文、まとめて進めた後の短い「計算しています」と、その間の「前と後」だけのはず（付録 I.12）。v1.5.0 と比べ、ほかに変わった文・並び・動きは無いか。
+12. **案内と README の事実**（11.8、HLP-01〜06、GEN-03〜05）: `git diff b25925a HEAD -- src/text/help-ja.ts src/text/help-en.ts README.md README.ja.md` の文を 1 文ずつ、2 つの言語で読み、画面・コード・計算と突き合わせる。言い切りすぎ、初めての人が誤解するもの、書くと決めた（11.8）のに無いものを挙げる。手順 24・25 を、開いたばかりから、手順 23 の後から、作りかけが残っているところから、書いた名前だけを使ってたどる。書いた数と、回転数が変わるわけを、製品で動かして確かめる。
+13. **2 つの言語と名前**（UI-07、HLP-05、11.8 の表）: 不自然な英語、日本語と英語で意味の違う文、用語の揺れ（写す・写した元・元の値、Copy・Copied from・original、Note・Notes、`Run` と `▶ Run`）、画面と案内と README の名前の違い、単数と複数。
+14. **テストの強さ**: 付録 I.10〜I.13 の「壊す調べ」に無い壊し方で、テストが通ってしまうものを探す。文に書いた数を、同じ文から取って比べているテスト、happy-dom では分からないのに確かめたことにしている所は無いか。
+15. **文書**: 要件 12.3 と、設計書 11.3〜11.6・11.8・付録 I.10〜I.13 の一文ごとに、実装のどこで満たすかを追う。満たしていないもの、食い違い、先回りして作ったもの。
+
+最後に、v1.6.0 として公開してよいかを判定する。

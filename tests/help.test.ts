@@ -392,8 +392,11 @@ describe('案内の中身（HLP-02）', () => {
       expect([b.figure.title, b.contents.parts, b.contents.json, b.check.title, b.check.notes.title].filter((name) => !told(HELP_TEXTS[language].screen).has(name))).toEqual([]);
       const { modes, bench, parts } = b;
       const own = textFor(language, { rotor: null }, true);
-      const building = [modes.run, modes.build, bench.source, bench.copy, bench.save, bench.load, bench.undo, bench.redo, bench.run, b.contents.json, parts.extra, own.changes.title, t.tabs.names.compare, t.tabs.names.rebuild];
+      const building = [modes.run, modes.build, bench.copy, bench.save, bench.load, bench.undo, bench.redo, bench.run, b.contents.json, parts.extra, own.changes.title, t.tabs.names.compare, t.tabs.names.rebuild];
       expect(building.filter((name) => !told(HELP_TEXTS[language].moving.slice(5, 7)).has(name))).toEqual([]);
+      // 選ぶ欄の名前は、画面に見えないので、見出しでなく、「写す」の行の中に書く（3bD-06）
+      const copying = HELP_TEXTS[language].moving[5]!.rows.find(([name]) => namesIn(name).includes(bench.copy))!;
+      expect(namesIn(copying[1])).toContain(bench.source);
       const marks = stringsOf(HELP_TEXTS[language].screen[6]).flatMap(([, text]) => namesIn(text));
       expect(Object.values(b.check.kinds).filter((name) => !marks.includes(name))).toEqual([]);
       const jumps = HELP_TEXTS[language].moving.flatMap(({ rows }) => rows).find(([name]) => namesIn(name).includes(c.before))!;
@@ -1255,7 +1258,7 @@ describe('案内の中身（HLP-02）', () => {
 
     '「作る」の説明（BLD-02・05・07、11.8）': () => {
       expectWords(moving(5, 5), [`${KEPT} 回前まで戻せます`], [`the last ${KEPT} changes`]);
-      expectWords(moving(5, 1), [`${ALL.length} の実験から選びます`], [`one of the ${NUMBERS[ALL.length]} experiments`]);
+      expectWords(moving(5, 1), [`${ALL.length} の実験のどれかを選んでから、押します`, '読み上げの名前は [写すもの]'], [`one of the ${NUMBERS[ALL.length]} experiments, and press the button`, 'read aloud as [Engine to copy]']);
       // オクタン価かベルトを足せるのは、1 気筒のガソリンのピストンだけ。両方は足せない
       const more = { octane: 90, belt: { slip: 0, lift: 9 } };
       const isFine = (json: object, ...keys: readonly (keyof typeof more)[]): boolean => parseEngine({ ...json, ...Object.fromEntries(keys.map((key) => [key, more[key]])) }).ok;
@@ -1264,6 +1267,9 @@ describe('案内の中身（HLP-02）', () => {
       for (const id of ['twin-1', 'diesel-idle-1', 'hydrogen-idle-1', ROTARY] as const) expect([id, isFine(full(id)), isFine(full(id), 'octane'), isFine(full(id), 'belt')]).toEqual([id, true, false, false]);
       expectWords(moving(5, 3), ['1 気筒のガソリンのピストンでは', 'どちらかを足せます'], ['For a gasoline piston engine with one cylinder, you can add either']);
       expectWords(moving(5, 6), [`[${SKIPS[0]} サイクル] で動かします`], [`[${SKIPS[0]} cycles]`]);
+      // 「戻す」が無いのは、並びと燃料と、作りかけが違うとき（3bD-02）。画面では、ui/help-own.test.tsx で確かめる
+      expectWords(moving(6, 1), ['そこで [戻す] を押すか、[気筒の並び] と [燃料] なら選び直して'], ['Press [Restore] there, or for the [Cylinder layout] and the [Fuel], choose the original one again']);
+      expectWords(moving(6, 2), ['作りかけが、動いているエンジンと違うときは、出ません', '前の作りかけと入れ替わるので、残したいものは、先に'], ['when the engine you are building is different from the one running', 'The copy replaces the engine you were building']);
       // 自分のエンジンの断り（GEN-04・05、BLD-05）
       expectWords((texts) => texts.moving[5]!.note!, ['変えた値での結末は、確かめていません', '部品の強さと、回転数の限界も、計算していません'], ['has not been checked', 'The strength of the parts and the limits of the speed are not calculated either']);
       // 排気量は、下死点と上死点の容積の差
@@ -1574,6 +1580,7 @@ describe('README と LICENSE（REL-02、UI-07）', () => {
     const base = full('idle-1');
     const [cylinder] = base.cylinders as readonly Json[];
     const stroke = 80;
+    expect(cycles).toBe(10); // 英語では tenth と書く
     const [was, longer] = [base, { ...base, cylinders: [{ ...cylinder, stroke }] }].map((json) => ownAfter(json, cycles)) as [ReturnType<typeof ownAfter>, ReturnType<typeof ownAfter>];
     // 案内の手順 24 と、同じエンジン、同じ数
     for (const word of [`${was.total} から ${longer.total} に増えた`, `${was.rpm} から ${longer.rpm} に下がっています`]) expect(HELP_TEXTS.ja.start.steps[23]!.join()).toContain(word);
@@ -1582,12 +1589,12 @@ describe('README と LICENSE（REL-02、UI-07）', () => {
       ja: [
         `題名の横の「${ja.modes.build}」を選ぶと`, `「${ja.modes.run}」を選べば、元の画面に戻ります`, `${ALL.length} の実験のどれかか、いま動かしているエンジンを選んで、「${ja.bench.copy}」を押します`, '写した元の値と「戻す」が付きます',
         `「${ja.bench.run}」を押すと`, '写した元を先に動かしておけば、「前と後」で結果を比べられます', '作りかけは、1 つだけ、このブラウザーに残ります',
-        `行程を ${stroke} mm にして、写した元の値 ${cylinder!.stroke} と「戻す」が付いた`, `排気量 ${longer.total}、`, '写真は、「標準のアイドル」を写して', `行程を ${cylinder!.stroke} mm から ${stroke} mm に伸ばした`, `排気量は ${was.total} から ${longer.total} に増えますが、${cycles} サイクル動かした後の回転数は、${was.rpm} から ${longer.rpm} に下がります`,
+        `行程を ${stroke} mm にして、写した元の値 ${cylinder!.stroke} と「戻す」が付いた`, `排気量 ${longer.total}、`, '写真は、「標準のアイドル」を写して', `行程を ${cylinder!.stroke} mm から ${stroke} mm に伸ばした`, `排気量は ${was.total} から ${longer.total} に増えますが、${cycles} サイクル動かして「前と後」で比べると、${cycles} サイクル目の平均の回転数は、${was.rpm} から ${longer.rpm} に下がります`, '数を変えると、その横に', '気筒の並びと燃料は、一覧から選んで替えます。戻すときも、選び直します',
       ],
       en: [
         `Choose \`${en.modes.build}\` next to the title`, `Choose \`${en.modes.run}\` to go back`, `one of the ${NUMBERS[ALL.length]} experiments or the engine now running, and press \`${en.bench.copy}\``, 'the original value and `Restore` appear next to it',
         `Press \`${en.bench.run}\`, and`, 'If you have run the original first, `Before/after` puts the results side by side', 'The browser keeps one engine that you are building',
-        `the stroke set to ${stroke} mm, the original value of ${cylinder!.stroke} and a Restore button next to it`, `the displacement of ${longer.total},`, 'a copy of `Standard idle`', `the stroke lengthened from ${cylinder!.stroke} mm to ${stroke} mm`, `The displacement goes up from ${was.total} to ${longer.total}, but after ${cycles} cycles, the speed is down from ${was.rpm} to ${longer.rpm}`,
+        `the stroke set to ${stroke} mm, the original value of ${cylinder!.stroke} and a Restore button next to it`, `the displacement of ${longer.total},`, 'a copy of `Standard idle`', `the stroke lengthened from ${cylinder!.stroke} mm to ${stroke} mm`, `The displacement goes up from ${was.total} to ${longer.total}, but if you run both for ${cycles} cycles, \`Before/after\` shows that the average speed over the tenth cycle goes down from ${was.rpm} to ${longer.rpm}`, 'When you change a number', 'You choose the cylinder layout and the fuel from lists, and choose again to go back',
       ],
     };
     for (const [language, title] of [['ja', '自分のエンジンを作る'], ['en', 'Build your own engine']] as const) {

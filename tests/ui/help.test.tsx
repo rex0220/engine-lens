@@ -210,6 +210,8 @@ describe('`?` のボタンと中身（HLP-01・02・05）', () => {
     history.replaceState(null, '', `/#${written.text}`);
     fireEvent(window, new Event('hashchange'));
     look();
+    press(t.tabs.names.rebuild); // 作りかけと違うエンジンなので、写すボタンになる（3bD-02）
+    look();
     const names = new Set(JSON.stringify(HELP_TEXTS[language]).match(NAME)!.map((name) => name.slice(1, -1)));
     expect(names.size).toBeGreaterThan(50);
     expect([...names].filter((name) => !seen.has(name))).toEqual([]);

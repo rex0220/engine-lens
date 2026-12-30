@@ -324,6 +324,7 @@ export const buildJa = {
     copied: (name: string) => `「${name}」を写しました。「元に戻す」で、前のものに戻せます。`,
     loaded: (name: string) => `「${name}」を読みました。「元に戻す」で、前のものに戻せます。`,
     same: (name: string) => `「${name}」は、いまの作りかけと同じです。`,
+    passed: (name: string) => `「${name}」を読む間に、作りかけが変わったので、入れませんでした。入れるなら、もう一度選んでください。`,
     large: (size: string, limit: string) => `大きすぎるので、読みませんでした（${size}）。上限は ${limit} です。`,
     notText: '文字のファイルではないので、読みませんでした。',
     unreadable: 'ファイルを読めませんでした。',

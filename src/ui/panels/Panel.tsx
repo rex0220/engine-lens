@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react';
+import { useLostFocus } from '../hooks/use-lost-focus';
 
 interface PanelProps {
   readonly title: string;
@@ -14,13 +15,16 @@ interface PanelProps {
   readonly area?: string;
   /** 入り切らないときに、中だけを送るか */
   readonly scrolls?: boolean;
+  /** 中にあったフォーカスが、描き直しで消えたときに、移す */
+  readonly onLost?: () => void;
   readonly children: ReactNode;
 }
 
 /** パネルの枠。見出しと中身を持つ、画面の 1 区画。 */
-export function Panel({ title, heading = title, isStrong = false, headingRef, tools, area = '', scrolls = false, children }: PanelProps) {
+export function Panel({ title, heading = title, isStrong = false, headingRef, tools, area = '', scrolls = false, onLost, children }: PanelProps) {
+  const watching = useLostFocus(onLost);
   return (
-    <section aria-label={title} className={`flex min-h-0 min-w-0 flex-col rounded-md border border-line bg-panel px-2.5 py-1.5 ${area}`}>
+    <section {...watching} aria-label={title} className={`flex min-h-0 min-w-0 flex-col rounded-md border border-line bg-panel px-2.5 py-1.5 ${area}`}>
       <h2 ref={headingRef} tabIndex={headingRef === undefined ? undefined : -1} className={tools === undefined ? `text-[0.8125rem] leading-5 font-semibold ${isStrong ? 'text-ink' : 'truncate text-muted'}` : 'sr-only'}>{heading}</h2>
       {tools === undefined ? null : <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">{tools}</div>}
       <div className={`min-h-0 flex-1 ${scrolls ? 'scroll-pane' : ''}`}>{children}</div>

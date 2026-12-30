@@ -150,6 +150,8 @@ export const sampleEngine = (sample: SampleId): Engine => build(sample).engine;
 
 /** 気筒の並びを組み替えられる実験か（UI-14・UI-22）。標準のアイドルと、それを気筒に分けたものと、ロータリー */
 export const canDivide = (sample: SampleId): boolean => sample === 'idle-1' || MODELS.multi.includes(sample) || MODELS.rotary.includes(sample);
+/** その実験の `set` に書ける並びか。共有 URL と、ブラウザーの保存で、同じ決まりにする（3bC-02） */
+export const isLayoutFor = (sample: SampleId, layout: LayoutId): boolean => layout === SAMPLES[sample].layout || canDivide(sample);
 /** 2 気筒以上とロータリーでは使えない値（DEF-11、PHY-10）。無しと、「回っているところから」に決まる */
 export const SINGLE_ONLY = Object.freeze({ shaft: 0, from: 'running' }) satisfies Partial<BuildSettings>;
 export const isSingleOnly = (key: SettingKey): key is keyof typeof SINGLE_ONLY => Object.hasOwn(SINGLE_ONLY, key);

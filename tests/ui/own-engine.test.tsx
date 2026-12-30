@@ -8,7 +8,7 @@ import { writtenOf } from '../../src/ui/model/opened';
 import { createPlayer } from '../../src/ui/model/player';
 import { full } from '../definitions';
 import { engineOf, type Json, overlapped, SAMPLE_IDS } from '../helpers';
-import { checks, choosing, copySample, enterBuild, field, json, leaveBuild, notice, openPart, partName, rewrite, run, t } from './build-page';
+import { checks, choosing, copySample, enterBuild, field, json, leaveBuild, notice, openPart, partName, rewrite, run, share, t } from './build-page';
 import { button, choose, figure, history as records, pass, press, reason, region, settle, show, slide, slider } from './page';
 import { isBooked } from './setup';
 
@@ -47,16 +47,6 @@ function make(change: (json: Json) => void): void {
 }
 const isOn = (name: string): boolean => button(name).getAttribute('aria-pressed') === 'true';
 const sampleName = (): string => screen.getByRole<HTMLSelectElement>('combobox', { name: /^実験/ }).selectedOptions[0]!.textContent;
-/** 共有されたエンジンを開く */
-function share(change: (json: Json) => void, origin: Origin = { sample: 'idle-1', settings: settingsOf('idle-1') }): void {
-  const definition = full('idle-1');
-  change(definition);
-  const written = writtenOf({ ...origin, origin, player: createPlayer(engineOf(definition)), look: FIRST_LOOK });
-  if (!written.ok) throw new Error(written.why);
-  history.replaceState(null, '', `/#${written.text}`);
-  fireEvent(window, new Event('hashchange'));
-}
-
 describe('写した元と違う値（UI-08、11.6）', () => {
   it('写しただけなら「なし」。定義・いまの操作・初めの値だけの 3 つで、書き方とボタンが違う', () => {
     show();

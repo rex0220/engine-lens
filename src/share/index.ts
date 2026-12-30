@@ -1,7 +1,7 @@
 import { type ChamberState, checkDefinition, type Controls, controlOf, cylinderAngle, type Engine, finish, initialState, type Lit, mapCylinders, type Opening, type PerCylinder, restoreState, type State } from '../engine';
 import { isSampleId, type SampleId } from '../samples';
-import { type Build, buildEngine, canDivide, checkBuild, controlKeysOf, differing, type SettingKey, type Settings, settingsOf } from './experiment';
-import { isLayoutId } from './layout';
+import { type Build, buildEngine, checkBuild, controlKeysOf, differing, isLayoutFor, type SettingKey, type Settings, settingsOf } from './experiment';
+import { isLayoutId, type LayoutId } from './layout';
 import { FIGURES, figuresFor, FIRST_LOOK, type Look, TABS, WAVES } from './look';
 import { readOwn, writeOwn } from './own';
 
@@ -126,9 +126,9 @@ function readSettings(text: string, sample: SampleId): Settings | null {
   const changes = new Map<SettingKey, Settings[SettingKey]>();
   for (const item of text.split(',')) {
     const [name = '', written = '', ...rest] = item.split(':');
-    if (!isSettingKey(name) || changes.has(name) || rest.length > 0 || (name === 'layout' && !canDivide(sample))) return null;
+    if (!isSettingKey(name) || changes.has(name) || rest.length > 0) return null;
     const value = readSetting(name, written);
-    if (value === null || value === usual[name]) return null;
+    if (value === null || value === usual[name] || (name === 'layout' && !isLayoutFor(sample, value as LayoutId))) return null;
     changes.set(name, value);
   }
   return { ...usual, ...Object.fromEntries(changes) };
