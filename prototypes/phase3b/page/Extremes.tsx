@@ -1,8 +1,12 @@
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { type Engine, initialState, parseEngine } from '../../../src/engine';
 import { SAMPLES } from '../../../src/samples';
 import { textFor } from '../../../src/text';
 import { Cutaway } from '../../../src/ui/panels/Cutaway';
 import { RotaryFigure } from '../../../src/ui/panels/RotaryFigure';
+import { RowFigure } from '../../../src/ui/panels/RowFigure';
+import { LAYOUTS } from '../../../src/share/layout';
 
 type Json = Record<string, any>;
 const of = (id: keyof typeof SAMPLES, change: (json: Json) => void): Json => { const json = structuredClone(SAMPLES[id].definition) as Json; change(json); return json; };
@@ -32,6 +36,8 @@ const CASES: readonly (readonly [string, Json, number])[] = [
   ['内径 100・行程 100・ロッド 160（1L 級）', piston(100, 100, 160), 60],
   ['ベルト 内径 20・揚程 15', belt(20, 20, 15), 105],
   ['ベルト 内径 200・揚程 1', belt(200, 100, 1), 105],
+  ['ベルト 内径 40・揚程 15', belt(40, 60, 15), 105],
+  ['ベルト 内径 200・揚程 15', belt(200, 100, 15), 105],
   ['ロータリー標準', rotary(8.6, 60.2, 46.5, 10), 60],
   ['ロータリー R=20 e=3', rotary(3, 20, 46.5, 10), 60],
   ['ロータリー R=250 e=25', rotary(25, 250, 80, 10), 60],
@@ -40,6 +46,49 @@ const CASES: readonly (readonly [string, Json, number])[] = [
   ['ロータリー 吸気 -60〜250 圧縮比 14', rotary(8.6, 60.2, 46.5, 14, { io: -60, ic: 250 }), 60],
 ];
 const SIZE = { width: 300, height: 330 };
+/** 並びの図。1 気筒の形を、そのまま並べる */
+const row = (layout: '2-180' | '4' | '6', bore: number, stroke: number, rod: number): Json => { const json = piston(bore, stroke, rod); return { ...json, cylinders: LAYOUTS[layout].delays.map((delay, i) => ({ ...json.cylinders[0], id: String(i + 1), delay })) }; };
+const ROWS: readonly (readonly [string, '2-180' | '4' | '6', Json])[] = [
+  ['4 気筒 標準', '4', row('4', 70, 65, 120)],
+  ['4 気筒 20×200×1000', '4', row('4', 20, 200, 1000)],
+  ['4 気筒 200×20×20', '4', row('4', 200, 20, 20)],
+  ['6 気筒 20×200×1000', '6', row('6', 20, 200, 1000)],
+  ['6 気筒 20×200×200', '6', row('6', 20, 200, 200)],
+  ['2 気筒 70×200×200', '2-180', row('2-180', 70, 200, 200)],
+  ['6 気筒 200×20×100', '6', row('6', 200, 20, 100)],
+];
+const BELTS: readonly (readonly [string, Json])[] = [['ベルト 標準', belt(70, 65, 9)], ['ベルト 20・揚程 15', belt(20, 20, 15)], ['ベルト 20×100・揚程 15', belt(20, 100, 15)], ['ベルト 40・揚程 15', belt(40, 60, 15)], ['ベルト 200・揚程 1', belt(200, 100, 1)], ['ベルト 200・揚程 15', belt(200, 100, 15)]];
+
+/** 1 サイクルを 15° ずつ、2 つの大きさで描き、枠や図からはみ出すものを数える（3bB-02、付録 I.2） */
+export function sweepOf(): string {
+  const lines: string[] = []; const holder = document.createElement('div'); holder.style.cssText = 'position:absolute;left:0;top:0'; document.body.append(holder); const root = createRoot(holder);
+  const box = (selector: string) => holder.querySelector(selector)?.getBoundingClientRect();
+  const draw = (json: Json, angle: number, size: { readonly width: number; readonly height: number }, layout?: '2-180' | '4' | '6') => {
+    const result = parseEngine(json); if (!result.ok) return false; const { engine } = result;
+    const shown = { position: 0, state: { ...initialState(engine), angle }, elapsed: null, events: [] } as never; const common = { engine, shown, cylinder: 0, size, onChoose: () => {}, text: textFor('ja', engine) };
+    flushSync(() => root.render(<div style={size}>{layout === undefined ? <Cutaway {...common} isSmall={false} strongest={null} returned={null} /> : <RowFigure {...common} layout={layout} isSmall={false} />}</div>)); return true;
+  };
+  for (const [name, json] of BELTS) {
+    let [seen, hidden] = [0, 0]; const refused = new Set<string>();
+    for (const size of [SIZE, { width: 420, height: 480 }]) for (let angle = 0; angle < 720; angle += 15) {
+      if (!draw(json, angle, size)) { refused.add('検査を通らない'); continue; }
+      const [frame, valve] = [box('[data-part=closeup-frame]'), box('[data-part=closeup-valve]')]; if (frame === undefined || valve === undefined) continue;
+      seen += 1; if (valve.bottom > frame.bottom || valve.bottom < frame.top) hidden += 1;
+    }
+    lines.push(`${name}: 拡大図 ${seen} 枚、弁の下の面が枠の外 ${hidden}${[...refused].join()}`);
+  }
+  for (const [name, layout, json] of ROWS) {
+    let [seen, over, near] = [0, 0, 0];
+    for (const size of [SIZE, { width: 420, height: 480 }]) for (let angle = 0; angle < 720; angle += 15) {
+      if (!draw(json, angle, size, layout)) { lines.push(`${name}: 検査を通らない`); return lines.join('\n'); }
+      seen += 1; const cells = [...holder.querySelectorAll('[data-cylinder]')]; const chart = holder.querySelector('[data-row]')?.getBoundingClientRect();
+      if (cells.some((cell) => [...cell.querySelectorAll('[data-part=web],[data-part=rod],[data-part=piston]')].some((part) => part.getBoundingClientRect().bottom > (chart?.top ?? Infinity)))) over += 1;
+      const titles = cells.map((cell) => cell.querySelector('text')!.getBoundingClientRect()); if (titles.some((title, i) => i > 0 && title.left < titles[i - 1]!.right + 2)) near += 1;
+    }
+    lines.push(`${name}: 並びの図 ${seen} 枚、部品が一覧に重なる ${over}、番号が重なる ${near}`);
+  }
+  root.unmount(); holder.remove(); return lines.join('\n');
+}
 
 export function Extremes() {
   const params = new URLSearchParams(location.search);
@@ -59,6 +108,11 @@ export function Extremes() {
             <div style={SIZE}><Figure engine={engine} shown={shown as never} cylinder={0} size={SIZE} isSmall={false} strongest={null} returned={null} onChoose={() => {}} text={text(engine)} /></div>
           </div>
         );
+      })}
+      {ROWS.map(([name, layout, json]) => {
+        const result = parseEngine(json); if (!result.ok) return <pre key={name}>{name}{JSON.stringify(result.diagnostics)}</pre>;
+        const shown = { position: 0, state: { ...initialState(result.engine), angle: 60 }, elapsed: null, events: [] } as never;
+        return <div key={name} className="border border-line bg-panel"><p>{name}</p><div style={SIZE}><RowFigure engine={result.engine} layout={layout} shown={shown} cylinder={0} onChoose={() => {}} size={SIZE} isSmall={false} text={text(result.engine)} /></div></div>;
       })}
     </div>
   );

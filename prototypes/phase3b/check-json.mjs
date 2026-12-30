@@ -1,29 +1,24 @@
 // JSON の大きさと読む速さ、名前がいちばん長いときの URL（設計書 11.4・11.7、付録 I.5）。
 // 使い方: node --import ./hooks.mjs check-json.mjs ［位置を求める読み取りのファイル。Watch Lens の src/ui/model/json-text.ts など］
-import { readdirSync, readFileSync } from 'node:fs';
-import { decodeShare } from '../../src/share/index.ts';
 import { parseEngine } from '../../src/engine/index.ts';
-import { named } from './share.mjs';
+import { writeOwn } from './own.mjs';
+import { rows } from './rows.mjs';
 import { definitionOf, KINDS, randomOf } from './random.mjs';
 
 const bytes = (text) => new TextEncoder().encode(text).length;
-/** 名前 100 文字と、ID 20 文字を、どれも 3 バイトの文字にする */
-const widest = (json) => ({ ...json, name: 'あ'.repeat(100), ...(json.cylinders === undefined ? {} : { cylinders: json.cylinders.map((each, i) => ({ ...each, id: 'い'.repeat(19) + i })) }) });
-const texts = KINDS.flatMap((kind, k) => Array.from({ length: 100 }, (_, i) => widest(definitionOf(kind, randomOf(7000 + 100 * k + i)).json)));
+/** 名前 100 文字と、互いに違う ID 20 文字を、どれも `letter` にする */
+const widest = (json, letter = 'あ', last = 'かきくけこさ') => ({ ...json, name: letter.repeat(100), ...(json.cylinders === undefined ? {} : { cylinders: json.cylinders.map((each, i) => ({ ...each, id: letter.repeat(19) + [...last][i] })) }) });
+const texts = KINDS.flatMap((kind, k) => Array.from({ length: 100 }, (_, i) => widest(definitionOf(kind, randomOf(7000 + 100 * k + i)).json, ...(i % 2 === 0 ? [] : ['😀', '😁😂😃😄😅😆']))));
 console.log('通るか', texts.every((json) => parseEngine({ format: 'engine-lens-engine', version: 1, ...json }).ok));
 const pretty = texts.map((json) => JSON.stringify({ format: 'engine-lens-engine', version: 1, ...json }, null, 2));
 console.log(`字下げした JSON の最大 ${Math.max(...pretty.map(bytes))} バイト、1 行にした JSON の最大 ${Math.max(...texts.map((json) => bytes(JSON.stringify(json))))} バイト`);
 
-const folder = new URL('../../tests/urls/', import.meta.url);
-const rows = new Set(readdirSync(folder).flatMap((file) => readFileSync(new URL(file, folder), 'utf8').split('\n').filter((line) => line.startsWith('v=1&')).map((line) => line.split('\t')[0])));
-let [most, over, bare, count] = [0, 0, 0, 0];
-for (const row of rows) {
-  const result = decodeShare(row); if (!result.ok) throw new Error(row);
-  const own = named(widest(result.shared.engine.definition)); const length = row.length + 5 + own.length;
-  const without = row.split('&').filter((part) => !part.startsWith('last=')).join('&').length + 5 + own.length;
-  count++; most = Math.max(most, length); if (length > 2000) over++; bare = Math.max(bare, without);
+// 公開した URL の一覧の 1 行ずつで、名前と ID をいちばん長くしたとき、2,000 文字に収まるか（SHR-06・SHR-07）
+for (const [name, letter, last] of [['3 バイトの文字', 'あ', 'かきくけこさ'], ['4 バイトの文字（絵文字）', '😀', '😁😂😃😄😅😆']]) {
+  const sizes = rows.map(({ row, bare, definition }) => { const own = 5 + writeOwn(widest(definition, letter, last)).length; return [row.length + own, bare.length + own]; });
+  const [fits, cut, never] = [sizes.filter(([all]) => all <= 2000), sizes.filter(([all, bare]) => all > 2000 && bare <= 2000), sizes.filter(([, bare]) => bare > 2000)].map((each) => each.length);
+  console.log(`${name}: そのまま収まる ${fits}、直前の記録を省けば収まる ${cut}、省いても超える ${never} / ${rows.length} 行。最大 ${Math.max(...sizes.map(([all]) => all))} 文字、省いて最大 ${Math.max(...sizes.map(([, bare]) => bare))} 文字`);
 }
-console.log(`名前と ID がいちばん長いときの URL: 最大 ${most} 文字、2,000 を超える ${over} / ${count} 行、直前の区間を省けば最大 ${bare} 文字`);
 
 if (process.argv[2]) {
   const { readJson } = await import(process.argv[2]);

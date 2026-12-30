@@ -11,9 +11,11 @@
   .page { min-height: 37.5rem; }
   .build { grid-template-columns: minmax(0, 1fr) min(54%, 46rem); }
 }
-/* 図の部品。押せることと、選んであることを示す */
+/* 図の部品。押せることと、選んであることを示す。「動かす」では押せない形（部屋より上に描くもの）も、「作る」では押せるようにする */
+.pick [pointer-events='none'] { pointer-events: auto; }
 .pick [data-part], .pick [data-room] { cursor: pointer; }
-.pick-cylinder :is([data-part='piston'], [data-part='rod'], [data-part='gas']),
+.pick-cylinder [data-part='rod'] { stroke: var(--color-here); }
+.pick-cylinder :is([data-part='piston'], [data-part='gas']),
 .pick-crank :is([data-part='flywheel'], [data-part='crank'], [data-part='arm']),
 .pick-intake [data-part='intake'], .pick-exhaust [data-part='exhaust'], .pick-start [data-part='plug'],
 .pick-rotor [data-part='rotor'], .pick-intake [data-part='intake-port'] { stroke: var(--color-here); stroke-width: 2.5; }

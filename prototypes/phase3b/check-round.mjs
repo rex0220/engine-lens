@@ -3,6 +3,7 @@
 import { parseEngine } from '../../src/engine/index.ts';
 import { divide, LAYOUTS } from '../../src/share/layout.ts';
 import { SAMPLES } from '../../src/samples/index.ts';
+import { buildEngine, settingsOf } from '../../src/share/experiment.ts';
 import { randomOf } from './random.mjs';
 
 // 丸め方の案。`short`: 10 万分の 1 以内で、いちばん桁の少ない数。`near`: ふだんは LONG 桁。割合で WITHIN 以内に SHORT 桁までの数があれば、その数
@@ -27,8 +28,8 @@ const numbers = (d) => [d.cylinders[0].bore, d.cylinders[0].stroke, d.cylinders[
 const total = (d, layout) => d.cylinders[0].bore ** 2 * d.cylinders[0].stroke * LAYOUTS[layout].delays.length;
 let [ways, back, chains, chainBack, worst, longest] = [0, 0, 0, 0, 0, 0]; const failed = [];
 const { random } = randomOf(31);
-const look = (definition, name, digits) => {
-  for (const from of NAMES) for (const to of NAMES) if (from !== to) {
+const look = (definition, name, digits, starts = NAMES) => {
+  for (const from of starts) for (const to of NAMES) if (from !== to) {
     const there = change(definition, from, to); const again = change(there, to, from);
     ways++; const same = numbers(again).every((value, i) => value === numbers(definition)[i]); if (same) back++; else if (failed.length < 6) failed.push([name, digits, from, to, numbers(definition).join(' '), numbers(again).join(' ')].join(' | '));
     worst = Math.max(worst, Math.abs(total(there, to) / total(definition, from) - 1));
@@ -37,6 +38,13 @@ const look = (definition, name, digits) => {
 };
 for (const [id, sample] of Object.entries(SAMPLES)) { const json = sample.definition ?? sample; if (!('cylinders' in json)) continue; const layout = { 1: '1', 2: '2-360', 4: '4', 6: '6' }[json.cylinders.length]; const one = layout === '1' ? json : change(json, layout, '1'); look({ ...one, cylinders: [one.cylinders[0]] }, id, ''); }
 console.log(`見本: ${ways} 通りのうち、行って戻ると元の数になる ${back}`);
+// 「組み替え」で分けた定義（丸めていない数）を写したもの。近い数へ寄せるので、もとの長い数には戻らない（3bA-05）
+{ const [before, was] = [ways, back]; let apart = 0;
+  for (const id of ['idle-1', 'twin-1', 'four-1', 'six-1']) for (const layout of NAMES.filter((each) => each !== '1')) {
+    const from = buildEngine(id, { ...settingsOf(id), layout, from: 'running', shaft: 0 }).engine.definition; look(from, id, '', [layout]);
+    for (const to of NAMES) if (to !== layout) { const again = numbers(change(change(from, layout, to), to, layout)); apart = Math.max(apart, ...numbers(from).map((value, i) => (value === 0 ? 0 : Math.abs(again[i] / value - 1)))); }
+  }
+  console.log(`組み替えで分けた定義: ${ways - before} 通りのうち、元の数になる ${back - was}。違いの最大 ${(apart * 1e6).toFixed(2)} ppm`); }
 for (const digits of [3, 4, 5, 6]) {
   const [before, was] = [ways, back];
   for (let i = 0; i < 2000; i++) { const pick = (low, high) => Number((low + (high - low) * random()).toPrecision(digits)); const bore = pick(30, 150);

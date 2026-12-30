@@ -27,14 +27,17 @@ export function lagOf(engine) {
 }
 const [first, count] = [Number(process.argv[2] ?? 1), Number(process.argv[3] ?? 200)];
 const tools = randomOf(first * 104729 + 3);
-const [lates, earlies] = [[], []]; let none = 0; let wide = 0; const took = [];
+const [lates, earlies] = [[], []]; let none = 0; let wide = 0; let tipped = 0; const took = [];
 for (let i = 0; i < count; i += 1) {
   const { engine } = definitionOf('rotary', tools);
   const { rotor } = engine;
-  if (3 * rotor.eccentricity > rotor.radius / 2 + rotor.flank.height) wide += 1;
+  // 図は、頂点までを 60.2 mm に拡大し、歯先を、基準の円より 0.9 mm 外に描く（3bA-11）
+  const [near, flank] = [3 * rotor.eccentricity, rotor.radius / 2 + rotor.flank.height];
+  if (near > flank) wide += 1;
+  if (near + 0.0009 * (rotor.radius / 0.0602) > flank) tipped += 1;
   const from = performance.now(); const lag = lagOf(engine); took.push(performance.now() - from);
   if (lag === null) none += 1; else { lates.push(lag.late); earlies.push(lag.early); }
 }
 const over = (list, limit) => list.filter((each) => each > limit).length;
-console.log(`種 ${first}: ${count} 個。口を置けない ${none}。見え始めの遅れ > 1° ${over(lates, 1)}、> 5° ${over(lates, 5)}、> 15° ${over(lates, 15)}、最大 ${Math.max(...lates)}°。見え終わりの早まり > 1° ${over(earlies, 1)}、最大 ${Math.max(...earlies)}°。歯車がはみ出す ${wide}。1 個 ${(took.reduce((a, b) => a + b) / count).toFixed(1)} ミリ秒`);
+console.log(`種 ${first}: ${count} 個。口を置けない ${none}。見え始めの遅れ > 1° ${over(lates, 1)}、> 5° ${over(lates, 5)}、> 15° ${over(lates, 15)}、最大 ${Math.max(...lates)}°。見え終わりの早まり > 1° ${over(earlies, 1)}、最大 ${Math.max(...earlies)}°。歯車の基準の円がはみ出す ${wide}、歯先がはみ出す ${tipped}。1 個 ${(took.reduce((a, b) => a + b) / count).toFixed(1)} ミリ秒`);
 if (first === 1) { const { engine } = parseEngine(sampleJson('rotary-1')); console.log('見本', JSON.stringify(lagOf(engine))); }
