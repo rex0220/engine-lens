@@ -33,11 +33,23 @@ vi.mock(import('../src/share/experiment'), async (load) => {
 });
 
 const store = new Map<string, string>();
+/** ほかのタブの保存の知らせを受け取るもの */
+const listeners = new Set<(event: object) => void>();
 beforeEach(() => {
   store.clear();
+  listeners.clear();
+  vi.stubGlobal('addEventListener', (kind: string, listen: (event: object) => void) => void (kind === 'storage' && listeners.add(listen)));
+  vi.stubGlobal('removeEventListener', (_: string, listen: (event: object) => void) => void listeners.delete(listen));
   Object.assign(work, { checks: 0, sections: 0 });
   vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value) });
 });
+const KEY = 'engine-lens-draft';
+/** ほかのタブが保存して、その知らせが届く */
+const arrives = (draft: Draft, turn: number, isLate = false): void => {
+  const newValue = savedText({ draft, turn });
+  if (!isLate) store.set(KEY, newValue); // 遅れて届いた知らせなら、もうこのタブが上書きしている
+  for (const listen of listeners) listen({ key: KEY, newValue });
+};
 const originOf = (sample: Origin['sample'], changes: Partial<Settings> = {}): Origin => ({ sample, settings: { ...settingsOf(sample), ...changes } });
 
 describe('写した元が重いときの保存（3bC-01）', () => {
@@ -52,6 +64,16 @@ describe('写した元が重いときの保存（3bC-01）', () => {
       box.leave();
       box.undo();
       box.redo();
+      // ほかのタブの知らせが、続けて届く（3bS-04）
+      const stop = box.listen();
+      expect(listeners.size).toBe(1);
+      arrives(draft('となり'), 0, true);
+      expect(box.read().stored).toBe('ok');
+      for (const turn of [90, 91]) {
+        arrives(draft('となり'), turn);
+        expect(box.read().stored).toBe('elsewhere');
+      }
+      stop();
       box.keep();
       expect([box.read().stored, readSaved([...store.values()][0]!)?.draft.text]).toEqual(['ok', 'abcd']);
       expect({ ...work, checks: work.checks - 1 }).toEqual({ checks: 0, sections: 0 }); // 1 回は、上の行の readSaved()
@@ -61,12 +83,62 @@ describe('写した元が重いときの保存（3bC-01）', () => {
 
   it('保存から始めるときと、あちらを読むときは、すぐ済むところだけを、1 回調べる', () => {
     const saved = (text: string, turn: number): string => savedText({ draft: { text, origin: originOf('six-1', { rpm: 100, throttle: 1 }) }, turn });
-    store.set('engine-lens-draft', saved('一', 1));
+    store.set(KEY, saved('一', 1));
     const box = createDraftBox(() => {});
     box.enter(() => ({ text: '', origin: originOf('idle-1') }));
     expect([box.read().drafts.now.text, work]).toEqual(['一', { checks: 1, sections: 0 }]);
-    store.set('engine-lens-draft', saved('二', 2));
+    store.set(KEY, saved('二', 2));
     expect([box.adopt(), box.read().drafts.now.text, work]).toEqual([true, '二', { checks: 2, sections: 0 }]);
+  });
+});
+
+describe('選んだファイルを、読み終わったときに入れてよいか（BLD-07・08、3bD-01、3bS-01・3bS-02）', () => {
+  const draft = (text: string, sample: Origin['sample'] = 'idle-1'): Draft => ({ text, origin: originOf(sample) });
+  /** 保存が無ければ、自動で写した「写」から始まる */
+  const opened = (saved?: string): ReturnType<typeof createDraftBox> => {
+    if (saved !== undefined) store.set(KEY, savedText({ draft: draft(saved), turn: 1 }));
+    const box = createDraftBox(() => {});
+    box.enter(() => draft('写'));
+    return box;
+  };
+
+  it('中身が、選んだときと違えば、入れない。文字が同じで、写した元だけが違うときも', () => {
+    for (const next of [draft('二'), draft('一', 'twin-1')]) {
+      const box = opened('一');
+      const picked = box.pick();
+      box.change(next, { kind: 'copy' });
+      expect(picked()).toBe('changed');
+      box.undo();
+      expect(picked()).toBe('current');
+    }
+  });
+
+  it('打って元に戻したときと、あちらの同じ中身を読んだときは、入れる', () => {
+    const box = opened('一');
+    const picked = box.pick();
+    box.change(draft('一二'), { kind: 'json' }, 'json');
+    box.change(draft('一'), { kind: 'json' }, 'json');
+    expect(picked()).toBe('current');
+    store.set(KEY, savedText({ draft: draft('一'), turn: 9 }));
+    expect([box.adopt(), picked()]).toEqual([true, 'current']);
+    store.set(KEY, savedText({ draft: draft('二'), turn: 10 }));
+    expect([box.adopt(), picked()]).toEqual([true, 'changed']);
+  });
+
+  it('入り直して、ほかのタブの保存が出たら、入れない。自動で写し直しただけなら、入れる', () => {
+    const box = opened();
+    const picked = box.pick();
+    box.enter(() => draft('別の写し', 'twin-1'));
+    expect([box.read().drafts.now.text, picked()]).toEqual(['別の写し', 'current']);
+    store.set(KEY, savedText({ draft: draft('となり'), turn: 5 }));
+    box.enter(() => draft('写'));
+    expect([box.read().drafts.now.text, picked()]).toEqual(['となり', 'changed']);
+  });
+
+  it('後から、ほかのファイルを選んだら、中身が同じでも、入れない', () => {
+    const box = opened('一');
+    const [first, second] = [box.pick(), box.pick()];
+    expect([first(), second()]).toEqual(['replaced', 'current']);
   });
 });
 

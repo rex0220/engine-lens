@@ -1269,7 +1269,9 @@ describe('案内の中身（HLP-02）', () => {
       expectWords(moving(5, 6), [`[${SKIPS[0]} サイクル] で動かします`], [`[${SKIPS[0]} cycles]`]);
       // 「戻す」が無いのは、並びと燃料と、作りかけが違うとき（3bD-02）。画面では、ui/help-own.test.tsx で確かめる
       expectWords(moving(6, 1), ['そこで [戻す] を押すか、[気筒の並び] と [燃料] なら選び直して'], ['Press [Restore] there, or for the [Cylinder layout] and the [Fuel], choose the original one again']);
-      expectWords(moving(6, 2), ['作りかけが、動いているエンジンと違うときは、出ません', '前の作りかけと入れ替わるので、残したいものは、先に'], ['when the engine you are building is different from the one running', 'The copy replaces the engine you were building']);
+      expectWords(moving(6, 2), ['写した元に無い値が増えたり、元の値が無くなったりします', 'どちらにも、[戻す] と [「作る」で戻す] は付きません', '選び直すと、増えた値は無くなります', '元に戻るか、[戻す] が付きます'], ['Some values may be new, and some of the original ones may be gone', 'Neither kind has [Restore] or [Restore on the Build screen]', 'the new values disappear', 'either come back as they were or have [Restore] next to them']); // 値は own-changes.test.ts で確かめる（3bS-03）
+      expectWords(screenOf(6, 1), ['写した元にもある値を変えると、元の値と [戻す] が付きます'], ['When you change a value that the original also has, the original value and [Restore] appear too']);
+      expectWords(moving(6, 3), ['作りかけが、動いているエンジンと違うときは、出ません', '前の作りかけと入れ替わるので、残したいものは、先に'], ['when the engine you are building is different from the one running', 'The copy replaces the engine you were building']);
       // 自分のエンジンの断り（GEN-04・05、BLD-05）
       expectWords((texts) => texts.moving[5]!.note!, ['変えた値での結末は、確かめていません', '部品の強さと、回転数の限界も、計算していません'], ['has not been checked', 'The strength of the parts and the limits of the speed are not calculated either']);
       // 排気量は、下死点と上死点の容積の差
@@ -1587,14 +1589,14 @@ describe('README と LICENSE（REL-02、UI-07）', () => {
     const [ja, en] = [BUILD_TEXTS.ja, BUILD_TEXTS.en];
     const words: Readonly<Record<Language, readonly string[]>> = {
       ja: [
-        `題名の横の「${ja.modes.build}」を選ぶと`, `「${ja.modes.run}」を選べば、元の画面に戻ります`, `${ALL.length} の実験のどれかか、いま動かしているエンジンを選んで、「${ja.bench.copy}」を押します`, '写した元の値と「戻す」が付きます',
+        `題名の横の「${ja.modes.build}」を選ぶと`, `「${ja.modes.run}」を選べば、元の画面に戻ります`, `${ALL.length} の実験のどれかか、いま動かしているエンジンを選んで、「${ja.bench.copy}」を押します`, '元の値と「戻す」が付きます',
         `「${ja.bench.run}」を押すと`, '写した元を先に動かしておけば、「前と後」で結果を比べられます', '作りかけは、1 つだけ、このブラウザーに残ります',
-        `行程を ${stroke} mm にして、写した元の値 ${cylinder!.stroke} と「戻す」が付いた`, `排気量 ${longer.total}、`, '写真は、「標準のアイドル」を写して', `行程を ${cylinder!.stroke} mm から ${stroke} mm に伸ばした`, `排気量は ${was.total} から ${longer.total} に増えますが、${cycles} サイクル動かして「前と後」で比べると、${cycles} サイクル目の平均の回転数は、${was.rpm} から ${longer.rpm} に下がります`, '数を変えると、その横に', '気筒の並びと燃料は、一覧から選んで替えます。戻すときも、選び直します',
+        `行程を ${stroke} mm にして、写した元の値 ${cylinder!.stroke} と「戻す」が付いた`, `排気量 ${longer.total}、`, '写真は、「標準のアイドル」を写して', `行程を ${cylinder!.stroke} mm から ${stroke} mm に伸ばした`, `排気量は ${was.total} から ${longer.total} に増えますが、${cycles} サイクル動かして「前と後」で比べると、${cycles} サイクル目の平均の回転数は、${was.rpm} から ${longer.rpm} に下がります`, '写した元にもある数を変えると、その横に', '気筒の並びと燃料は、一覧から選んで替えます。戻すときも、選び直します。並びか燃料を替えて増えた値は、そのとき無くなります',
       ],
       en: [
         `Choose \`${en.modes.build}\` next to the title`, `Choose \`${en.modes.run}\` to go back`, `one of the ${NUMBERS[ALL.length]} experiments or the engine now running, and press \`${en.bench.copy}\``, 'the original value and `Restore` appear next to it',
         `Press \`${en.bench.run}\`, and`, 'If you have run the original first, `Before/after` puts the results side by side', 'The browser keeps one engine that you are building',
-        `the stroke set to ${stroke} mm, the original value of ${cylinder!.stroke} and a Restore button next to it`, `the displacement of ${longer.total},`, 'a copy of `Standard idle`', `the stroke lengthened from ${cylinder!.stroke} mm to ${stroke} mm`, `The displacement goes up from ${was.total} to ${longer.total}, but if you run both for ${cycles} cycles, \`Before/after\` shows that the average speed over the tenth cycle goes down from ${was.rpm} to ${longer.rpm}`, 'When you change a number', 'You choose the cylinder layout and the fuel from lists, and choose again to go back',
+        `the stroke set to ${stroke} mm, the original value of ${cylinder!.stroke} and a Restore button next to it`, `the displacement of ${longer.total},`, 'a copy of `Standard idle`', `the stroke lengthened from ${cylinder!.stroke} mm to ${stroke} mm`, `The displacement goes up from ${was.total} to ${longer.total}, but if you run both for ${cycles} cycles, \`Before/after\` shows that the average speed over the tenth cycle goes down from ${was.rpm} to ${longer.rpm}`, 'When you change a number that the original also has', 'You choose the cylinder layout and the fuel from lists, and choose again to go back. Any values that came with the new layout or fuel then disappear',
       ],
     };
     for (const [language, title] of [['ja', '自分のエンジンを作る'], ['en', 'Build your own engine']] as const) {

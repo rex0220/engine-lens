@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { full } from '../definitions';
 import { area, canRun, checks, chord, choosing, copySample, enter, enterBuild, field, goto, json, jsonText, leave, notice, openPart, partName, pick, rewrite, run, t, type, withDrawing, withTimers, wait, write } from './build-page';
@@ -195,6 +195,24 @@ describe('フォーカスと読み上げ（BLD-10、3bB-14 の表）', () => {
     chord('z');
     chord('z');
     expect(focused()).toBe(group());
+  });
+
+  it('並びが変わり、フォーカスのあった欄が押せなくなっても、部品のまとまりへ移る。⌘Z を続けて押せる（3bS の追加 1）', () => {
+    for (const [name, place] of [['始め方と操作', 'start.from'], ['クランク', 'balancer.shaft']] as const) {
+      cleanup();
+      localStorage.clear();
+      open();
+      copySample('four-1');
+      copySample('idle-1');
+      openPart(name);
+      const now = (): HTMLSelectElement => document.getElementById(`build-${place}`) as HTMLSelectElement;
+      expect([place, now().disabled]).toEqual([place, false]);
+      act(() => now().focus());
+      chord('z');
+      expect([place, now().disabled, focused()]).toEqual([place, true, document.getElementById('build-part')]);
+      chord('z', { shiftKey: true });
+      expect([place, now().disabled, focused()]).toEqual([place, false, document.getElementById('build-part')]);
+    }
   });
 
   it('元に戻して、フォーカスのあった検査の結果が消えたら、検査の題名へ移る（3bD-03）', () => {

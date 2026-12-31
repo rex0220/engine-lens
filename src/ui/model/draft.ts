@@ -48,7 +48,8 @@ export const isWholeChange = (inputType: string): boolean => WHOLE_CHANGES.inclu
 export const beginDrafts = (now: Draft): Drafts => ({ past: [], now, future: [], typing: null });
 const kept = (past: readonly Step[]): readonly Step[] => past.slice(-KEPT);
 export const isSameOrigin = (one: Origin, other: Origin): boolean => one.sample === other.sample && differing(one.settings, other.settings).length === 0;
-const isSame = (one: Draft | undefined, other: Draft): boolean => one?.text === other.text && isSameOrigin(one.origin, other.origin);
+/** 文字も、写した元も同じか */
+export const isSame = (one: Draft | undefined, other: Draft): boolean => one?.text === other.text && isSameOrigin(one.origin, other.origin);
 
 /** 変える。`typing` は、打っている欄の名前。貼り付け・写す・ファイル・ボタンなど、それだけで 1 回のものは省く */
 export function changeDraft(drafts: Drafts, next: Draft, deed: Deed, typing: string | null = null): Drafts {

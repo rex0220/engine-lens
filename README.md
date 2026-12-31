@@ -66,7 +66,7 @@ The interface is in English and Japanese.
 Choose `Build` next to the title to open the screen where you build engines. Choose `Run` to go back.
 
 - **Start from a copy.** Choose one of the fifteen experiments or the engine now running, and press `Copy`.
-- **Change the values.** The fields are grouped by part, each with its unit and the range you can enter. When you change a number, the original value and `Restore` appear next to it. You choose the cylinder layout and the fuel from lists, and choose again to go back. The cutaway and the valve timing chart are redrawn after every change.
+- **Change the values.** The fields are grouped by part, each with its unit and the range you can enter. When you change a number that the original also has, the original value and `Restore` appear next to it. You choose the cylinder layout and the fuel from lists, and choose again to go back. Any values that came with the new layout or fuel then disappear. The cutaway and the valve timing chart are redrawn after every change.
 - **Check it.** If a value or a combination cannot run, `Checks` tells you why. Click the message to go to the place to fix.
 - **Run it.** Press `Run this engine`, and the screen changes to your engine, ready to run. If you have run the original first, `Before/after` puts the results side by side.
 - **Keep it and share it.** The browser keeps one engine that you are building. To keep more, save them as JSON files. A link made with `Copy URL` holds your engine too.

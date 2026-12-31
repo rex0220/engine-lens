@@ -177,6 +177,23 @@ describe('案内の「写した元と違う値」（HLP-06、UI-08、3bD-02）',
       isWritten(1, run, usual);
     }
 
+    // 燃料を替えて増えた値は、変えても、どちらの画面にも「戻す」が無い。燃料を選び直すと、無くなる（3bS-03）
+    push(own.modes.build);
+    push(whole);
+    pick(fuel, own.fuels.hydrogen);
+    push(own.parts.extra);
+    fill(own.fields.hotSpot, '450');
+    expect(screen.getByRole('textbox', { name: own.fields.hotSpot }).parentElement!.querySelector('button')).toBeNull();
+    push(run);
+    expect(changed()).toContainEqual(['hotSpot', undefined]);
+    used.length = 0;
+    push(own.modes.build);
+    push(whole);
+    pick(fuel, own.fuels.gasoline);
+    push(run);
+    expect(changed()).toEqual([]);
+    isWritten(2, whole, run, own.fuels.gasoline);
+
     // 作りかけを直した後と、共有されたエンジンでは、出ない。写すと、戻せる
     for (const kind of ['直した後', '共有'] as const) {
       push(own.modes.build);
@@ -198,7 +215,7 @@ describe('案内の「写した元と違う値」（HLP-06、UI-08、3bD-02）',
       push(own.entry.restore);
       push(run);
       expect([kind, changed()]).toEqual([kind, []]);
-      isWritten(2, cylinder, run, own.entry.restore);
+      isWritten(3, cylinder, run, own.entry.restore);
     }
   });
 });

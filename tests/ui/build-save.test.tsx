@@ -415,13 +415,28 @@ describe('ファイル（BLD-08、3bB-16）', () => {
     }
   });
 
-  it('読み終わる前に、部品を替えたり、書きかけの文字を捨てたりしただけなら、入る。読めないファイルは、変えた後でも、そのわけを書く', async () => {
+  it('読み終わる前に、「動かす」へ行って戻り、ほかのタブの保存が出たら、入れない（3bS-01）', async () => {
+    open();
+    const { file, done } = slow('c.json');
+    pickFile(file);
+    localStorage.setItem(KEY, JSON.stringify({ v: 1, turn: 3, e: 'idle-1', set: {}, text: '{ "name": "となり" }' }));
+    leaveBuild();
+    enterBuild();
+    const kept = localStorage.getItem(KEY);
+    await done();
+    expect([json().name, localStorage.getItem(KEY), button(t.bench.undo).disabled]).toEqual(['となり', kept, true]);
+  });
+
+  it('読み終わる前に、部品を替えたり、書きかけの文字を捨てたり、打って元に戻したりしただけなら、入る。読めないファイルは、変えた後でも、そのわけを書く', async () => {
     open();
     const one = slow('a.json');
     pickFile(one.file);
     openPart('気筒');
     type('行程', '8.');
     leave();
+    type('行程', '80');
+    leave();
+    press(t.bench.undo);
     await one.done();
     expect([json().name, notice()]).toEqual(['a.json', t.notices.loaded('a.json')]);
     const large = slow('大.json', ' '.repeat(MAX_BYTES + 1));

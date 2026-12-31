@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { type ControlKey, type Controls, createSession, type Fields, initialState, parseEngine } from '../src/engine';
+import { FUELS } from '../src/engine/definition/limits';
 import { changeFuel, changeLayout } from '../src/share/change';
 import { type Origin, settingsOf } from '../src/share/experiment';
 import { FIELDS } from '../src/share/fields';
+import { LAYOUT_IDS, layoutOf } from '../src/share/layout';
 import { TEXTS, textFor } from '../src/text';
 import { definitionOf } from '../src/ui/model/edit';
 import { isRunning } from '../src/ui/model/draft';
@@ -26,6 +28,14 @@ const brief = (changes: readonly OwnChange[]): readonly unknown[] =>
     const { difference: { field, before, now }, isStart, canRestore } = change;
     return [isStart ? 'start' : 'definition', field.place, before, now, canRestore];
   });
+/** その定義から、並びか燃料を 1 つ替える、すべての替え方と、選び直す仕方 */
+const routesFrom = (json: Json): readonly { readonly name: string; readonly go: (json: Fields) => Fields; readonly back: (json: Fields) => Fields }[] => {
+  const [home, usual] = [layoutOf(json)!, json.fuel as (typeof FUELS)[number]];
+  return [
+    ...FUELS.filter((fuel) => fuel !== usual).map((fuel) => ({ name: fuel, go: (now: Fields) => changeFuel(now, fuel), back: (now: Fields) => changeFuel(now, usual) })),
+    ...LAYOUT_IDS.filter((layout) => layout !== home).flatMap((layout) => [true, false].map((isEach) => ({ name: `${layout} ${isEach}`, go: (now: Fields) => changeLayout(now, layout, isEach), back: (now: Fields) => changeLayout(now, home, isEach) }))),
+  ];
+};
 const seen = (origin: Json, json: Json, controls: Partial<Controls> = {}): readonly unknown[] => brief(ownChangesFrom(origin, json, { ...startOf(json), ...controls } as Controls));
 
 describe('写した元と違う値（UI-08、11.6 の 4 つの違い）', () => {
@@ -75,6 +85,27 @@ describe('写した元と違う値（UI-08、11.6 の 4 つの違い）', () => 
     expect(changes.filter(([, place]) => place === 'balancer.counterweight').map(([, , before, now, can]) => [before === undefined, now === undefined, can])).toEqual([[true, false, false], [false, true, false]]);
     // 書かなくてもよい項目は、写した元に無くても、消して戻せる
     expect(seen(idle, { ...idle, octane: 90 })).toEqual([['definition', 'octane', undefined, 90, true]]);
+  });
+
+  it('並びか燃料を替えて、増えた値と無くなった値には、戻す所が無い。選び直すと、増えた値は無くなり、残る違いは、どれも戻せる（3bS-03、HLP-06）', () => {
+    const counts = { 替え方: 0, 増えた: 0, 無くなった: 0, 残った: 0 };
+    for (const sample of SAMPLE_IDS) {
+      const origin = full(sample);
+      for (const { name, go, back } of routesFrom(origin)) {
+        counts.替え方 += 1;
+        const there = go(origin);
+        const isChosen = (place: string): boolean => place === 'layout' || place === 'fuel';
+        for (const each of valueDifferences(origin, there).filter(({ field }) => !isChosen(field.place))) {
+          if (each.before !== undefined && each.now !== undefined) continue;
+          counts[each.before === undefined ? '増えた' : '無くなった'] += 1;
+          expect([sample, name, each.field.place, each.canRestore]).toEqual([sample, name, each.field.place, false]);
+        }
+        const left = valueDifferences(origin, back(there));
+        counts.残った += left.length;
+        expect([sample, name, left.filter(({ before, canRestore }) => before === undefined || !canRestore)]).toEqual([sample, name, []]);
+      }
+    }
+    expect([counts.替え方, Object.values(counts).every((count) => count > 0)]).toEqual([SAMPLE_IDS.length * (FUELS.length - 1 + 2 * (LAYOUT_IDS.length - 1)), true]);
   });
 
   it('でたらめな定義の、どの組でも、動いているエンジンの違いがすべて出て、操作の「戻す」は、書ける値', () => {
