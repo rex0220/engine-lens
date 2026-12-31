@@ -1,6 +1,6 @@
 {
   "name": "engine-lens",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "See inside every stroke. An internal combustion engine simulator you can step forward and back, 15 degrees at a time, written in TypeScript.",
   "private": true,
   "license": "MIT",

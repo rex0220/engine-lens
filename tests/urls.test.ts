@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { type State } from '../src/engine';
+import { initialState, type State } from '../src/engine';
 import { isOpenAt } from '../src/engine/ignition';
 import { collisionOf } from '../src/explain';
+import { SAMPLE_IDS } from '../src/samples';
 import { decodeShare } from '../src/share';
-import { rangeFor, STANDARD } from '../src/share/experiment';
+import { build, rangeFor, settingsFrom, settingsOf, STANDARD } from '../src/share/experiment';
 import { LAYOUT_IDS, PISTON_LAYOUTS } from '../src/share/layout';
 import { TEXTS, tellStory } from '../src/text';
 import { openText, textOf } from '../src/ui/model/opened';
@@ -13,7 +14,7 @@ import { createRecent } from '../src/ui/model/recent';
 import { createTeller } from '../src/ui/model/teller';
 import { BELT, CYCLE, HYDROGEN, IGNITED, isBalanced, move, ROTARY } from './helpers';
 
-// 別の CPU で作った共有 URL を開く（TST-04、SHR-01・SHR-04、docs/architecture.md 5.15・6.9・7.9・8.9・9.9・10.9）。
+// 別の CPU で作った共有 URL を開く（TST-04、SHR-01・SHR-04、docs/architecture.md 5.15・6.9・7.9・8.9・9.9・10.9・11.9）。
 // 一覧は scripts/write-urls.mjs が作る。公開した後は書き直さない。ここが通らなくなったら、公開した URL も開けなくなっている。
 
 /** 1 行: `#` の後ろの文字、直前の記録からの進み方、その区間のできごと。気筒の番号（1 から数える）は、v1.1.0 から書いてある */
@@ -43,14 +44,16 @@ function listOf(cpu: string, version = ''): List {
 const USUAL_KINDS = ['bottom-dead-center', 'burn-end', 'exhaust-close', 'exhaust-open', 'intake-close', 'intake-open', 'reversed', 'spark', 'stopped', 'top-dead-center'];
 /** 1 気筒の状態の値は 15 個。気筒が 1 つ増えるごとに 6 個増える。自然着火を計算する実験では、ガソリンが 17 個、軽油が 18 個。水素は 18 個。ベルトのずれは 15 個のまま。ロータリーは、2 気筒以上と同じ数え方で 27 個。
  * `apart` は、2 つの CPU の値の差（割合）の上限。水素は、火が何度も付くうちに、最後の桁の丸めの差が、残った燃料のような小さい量で 1.5e-8 まで広がる。
- * 開くときに許す差（1e-6）よりは小さい（docs/architecture.md 付録 F.11） */
+ * 開くときに許す差（1e-6）よりは小さい（docs/architecture.md 付録 F.11）。
+ * `bare` は、直前の記録（`last`）の無い行の数。公開済みの実験だけの一覧には無い */
 const LISTS = [
-  { version: 'v1.0.0', arm64: listOf('arm64'), x64: listOf('x64'), least: 300, values: 9000, compared: 2500, controls: 50, apart: 1e-9, kinds: USUAL_KINDS },
-  { version: 'v1.1.0', arm64: listOf('arm64', 'v1.1.0-'), x64: listOf('x64', 'v1.1.0-'), least: 200, values: 9000, compared: 2500, controls: 50, apart: 1e-9, kinds: USUAL_KINDS },
-  { version: 'v1.2.0', arm64: listOf('arm64', 'v1.2.0-'), x64: listOf('x64', 'v1.2.0-'), least: 200, values: 8000, compared: 2500, controls: 40, apart: 1e-9, kinds: [...USUAL_KINDS, 'ignition', 'injection', 'knock'].sort() },
-  { version: 'v1.3.0', arm64: listOf('arm64', 'v1.3.0-'), x64: listOf('x64', 'v1.3.0-'), least: 200, values: 8000, compared: 2500, controls: 25, apart: 1e-7, kinds: [...USUAL_KINDS, 'injection', 'intake-ignition'].sort() },
-  { version: 'v1.4.0', arm64: listOf('arm64', 'v1.4.0-'), x64: listOf('x64', 'v1.4.0-'), least: 250, values: 8000, compared: 2300, controls: 60, apart: 1e-9, kinds: [...USUAL_KINDS, 'collision'].sort() },
-  { version: 'v1.5.0', arm64: listOf('arm64', 'v1.5.0-'), x64: listOf('x64', 'v1.5.0-'), least: 350, values: 20_000, compared: 7000, controls: 90, apart: 1e-9, kinds: USUAL_KINDS },
+  { version: 'v1.0.0', arm64: listOf('arm64'), x64: listOf('x64'), least: 300, values: 9000, compared: 2500, controls: 50, apart: 1e-9, bare: 0, kinds: USUAL_KINDS },
+  { version: 'v1.1.0', arm64: listOf('arm64', 'v1.1.0-'), x64: listOf('x64', 'v1.1.0-'), least: 200, values: 9000, compared: 2500, controls: 50, apart: 1e-9, bare: 0, kinds: USUAL_KINDS },
+  { version: 'v1.2.0', arm64: listOf('arm64', 'v1.2.0-'), x64: listOf('x64', 'v1.2.0-'), least: 200, values: 8000, compared: 2500, controls: 40, apart: 1e-9, bare: 0, kinds: [...USUAL_KINDS, 'ignition', 'injection', 'knock'].sort() },
+  { version: 'v1.3.0', arm64: listOf('arm64', 'v1.3.0-'), x64: listOf('x64', 'v1.3.0-'), least: 200, values: 8000, compared: 2500, controls: 25, apart: 1e-7, bare: 0, kinds: [...USUAL_KINDS, 'injection', 'intake-ignition'].sort() },
+  { version: 'v1.4.0', arm64: listOf('arm64', 'v1.4.0-'), x64: listOf('x64', 'v1.4.0-'), least: 250, values: 8000, compared: 2300, controls: 60, apart: 1e-9, bare: 0, kinds: [...USUAL_KINDS, 'collision'].sort() },
+  { version: 'v1.5.0', arm64: listOf('arm64', 'v1.5.0-'), x64: listOf('x64', 'v1.5.0-'), least: 350, values: 20_000, compared: 7000, controls: 90, apart: 1e-9, bare: 0, kinds: USUAL_KINDS },
+  { version: 'v1.6.0', arm64: listOf('arm64', 'v1.6.0-'), x64: listOf('x64', 'v1.6.0-'), least: 450, values: 10_000, compared: 7000, controls: 40, apart: 1e-9, bare: 74, kinds: [...USUAL_KINDS, 'ignition', 'injection', 'knock', 'intake-ignition', 'collision'].sort() },
 ] as const;
 /** URL に書く順の値。そのときに無いものは -1 */
 const numbersOf = ({ cycle, angle, omega, time, cycleEnergy, chambers, controls }: State): readonly number[] => [
@@ -62,20 +65,31 @@ const numbersOf = ({ cycle, angle, omega, time, cycleEnergy, chambers, controls 
     ...(hydrogen === null ? [] : [hydrogen.burned, ['none', 'returning', 'settled'].indexOf(hydrogen.lit)]),
   ]),
 ];
+/** URL に書いてある状態の値。燃えていないときの 2 つのように、無い値は空。後ろの 4 つは、操作 */
+const valuesIn = (text: string, name: 'now' | 'last'): readonly number[] => new RegExp(`&${name}=([^&]*)`).exec(text)![1]!.split(',').slice(0, -4).map((value) => (value === '' ? -1 : Number(value)));
 const apartOf = (one: number, other: number): number => (one === other ? 0 : Math.abs(one - other) / Math.max(Math.abs(one), Math.abs(other)));
 
 describe.each(LISTS)('$version の、別の CPU で作った共有 URL（TST-04）', ({ version, arm64, x64, least, values, ...others }) => {
   it.each([arm64, x64])('$cpu で作ったものを、すべて開ける。直前の記録・できごと・収支も使える', ({ cpu, head, lines }) => {
     expect(head).toMatch(new RegExp(`^# ${cpu}（`));
     expect(lines.length).toBeGreaterThan(least);
+    let bare = 0;
     for (const { text, cause, events } of lines) {
       const opened = openText(text);
       if (typeof opened === 'string') throw new Error(`${opened}: ${text}`);
       const { player, notice, look } = opened;
       const { record } = player;
+      expect(textOf(opened)).toBe(text);
+      // 直前の記録が無いもの。始めの状態と、名前が長くて省いたもの（v1.6.0 から。11.7）
+      if (!text.includes('&last=')) {
+        const isInitial = cause === 'initial';
+        expect([text, notice, player.latest, record.position, record.cause.type, record.events]).toEqual([text, null, 0, 0, isInitial ? 'initial' : 'opened', []]);
+        expect(numbersOf(record.state), text).toEqual(isInitial ? numbersOf(initialState(player.engine)) : valuesIn(text, 'now'));
+        bare += 1;
+        continue;
+      }
       expect([text, notice, player.latest, record.position, record.cause.type, record.events.map(({ kind, cylinder }) => [kind, cylinder])]).toEqual([text, null, 1, 1, cause, events.map(({ kind, cylinder }) => [kind, cylinder])]);
       for (const [i, { angle }] of record.events.entries()) expect(Math.abs(angle - events[i]!.angle), text).toBeLessThan(1e-6);
-      expect(textOf(opened)).toBe(text);
 
       // 解説が出て、区間なら収支が合う
       const recent = createRecent(player);
@@ -86,17 +100,17 @@ describe.each(LISTS)('$version の、別の CPU で作った共有 URL（TST-04�
 
       player.stepBack();
       expect([text, player.record.position, player.latest]).toEqual([text, 0, 1]);
-      // 書いてある値を、ビットまで同じに読んでいる。燃えていないときの 2 つのように、無い値は空
-      const written = /&last=([^&]*)/.exec(text)![1]!.split(',').slice(0, -4);
-      expect(numbersOf(player.record.state), text).toEqual(written.map((value) => (value === '' ? -1 : Number(value))));
+      // 書いてある値を、ビットまで同じに読んでいる
+      expect(numbersOf(player.record.state), text).toEqual(valuesIn(text, 'last'));
     }
+    expect(bare).toBe(others.bare);
   });
 
   it.each([arm64, x64])('$cpu で作った直前の記録から計算し直すと、できごとが同じで、値の差は割合で 1e-12 以下（TST-05、SHR-05）', ({ lines }) => {
     // 公開したときの計算のまま変わっていないことの見張り。1 気筒がビットまで同じかは、同じ CPU で比べる scripts/check-v1.mjs で調べる
     let compared = 0;
     for (const { text, cause, events } of lines) {
-      if (cause !== 'section') continue;
+      if (cause !== 'section' || !text.includes('&last=')) continue;
       const decoded = decodeShare(text);
       if (!decoded.ok) throw new Error(`${decoded.problem}: ${text}`);
       const { engine, opening: { before, state } } = decoded.shared;
@@ -236,4 +250,29 @@ it('v1.5.0 の一覧に、ロータリーと、行き来した並び、3 つの�
   for (const ratio of [min, max]) expect(rotors.some(({ settings }) => settings.ratio === ratio)).toBe(true);
   // 質量とおもりを書かずに替えたものは、もとの実験の値のまま（10.7）
   expect(rotors.some(({ sample, settings: { mass, weight }, engine }) => sample === 'idle-1' && mass === STANDARD.mass && weight === STANDARD.weight && engine.rotor?.mass === mass)).toBe(true);
+});
+
+it('v1.6.0 の一覧は、すべて自分のエンジン。15 の実験のどれから写したものも、2 つの並べ方も、3 つの燃料も、範囲から選んだものも、名前が長くて直前の記録を省いたものもある（TST-04、SHR-07、11.9）', () => {
+  const { arm64: { lines } } = LISTS[6];
+  const shared = lines.map(({ text }) => {
+    const result = decodeShare(text);
+    if (!result.ok) throw new Error(`${result.problem}: ${text}`);
+    return result.shared;
+  });
+  expect(shared.every(({ isOwn }) => isOwn === true)).toBe(true);
+  expect(new Set(shared.map(({ sample }) => sample))).toEqual(new Set(SAMPLE_IDS));
+  const engines = new Map(shared.map(({ engine }) => [JSON.stringify(engine.definition), engine]));
+  expect(engines.size).toBe(39);
+  // 並びと燃料。`settings` は写した元のものなので、定義から取る。どの気筒も選んである
+  expect(new Set([...engines.values()].map(({ definition }) => `${settingsFrom(definition).layout}・${definition.fuel}`))).toEqual(new Set([...LAYOUT_IDS.map((id) => `${id}・gasoline`), '1・diesel', '1・hydrogen']));
+  expect(new Set(shared.map(({ look: { cylinder } }) => cylinder))).toEqual(new Set([0, 1, 2, 3, 4, 5]));
+  expect(new Set(shared.map(({ look: { figure } }) => figure))).toEqual(new Set(['section', 'wave', 'row', 'pv']));
+  // 実験を写したままのもの
+  expect(engines.has(JSON.stringify(build('idle-1', settingsOf('idle-1')).engine.definition))).toBe(true);
+  const states = shared.map(({ opening: { state } }) => state);
+  expect([states.some(({ omega }) => omega < 0), states.some(({ omega }) => omega === 0), states.some(({ chambers }) => chambers.some(({ burn }) => burn !== null))]).toEqual([true, true, true]);
+  // 直前の記録を省いたのは、名前が長いエンジンだけ
+  const short = shared.filter(({ opening: { before } }, i) => before === undefined && lines[i]!.cause !== 'initial');
+  expect(short).toHaveLength(35);
+  expect(new Set(short.map(({ engine: { definition: { name } } }) => name))).toEqual(new Set(['長い名前のエンジン、'.repeat(10)]));
 });

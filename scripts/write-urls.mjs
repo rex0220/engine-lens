@@ -36,7 +36,7 @@ const ENGINES = /** @type {readonly (readonly [string, object, (json: Json) => v
   ['four-1', { ratio: 8.7 }, (json) => (Object.assign(json.exhaust, { open: 505.5, area: 333.25 }), json.cylinders.forEach((/** @type {Json} */ one, /** @type {number} */ i) => void (one.id = 'ABCD'[i])))],
   ['six-1', {}, (json) => (json.cylinders.forEach((/** @type {Json} */ one, /** @type {number} */ i) => void (one.id = LONG.ids[i])), void (json.name = LONG.name))],
   // 燃料ごとの値
-  ['knock-1', {}, (json) => (each(json, { bore: 82 }), void (json.octane = 91.5))],
+  ['knock-1', {}, (json) => (each(json, { bore: 82 }), void (json.octane = 83.5))],
   ['diesel-idle-1', {}, (json) => (each(json, { stroke: 91, rod: 150 }), void (json.wallTemperature = 120))],
   ['diesel-cold-1', { amount: 0.6 }, (json) => void (json.crankshaft.friction = 2.4)],
   ['hydrogen-idle-1', {}, (json) => (Object.assign(json, { hotSpot: 610 }), void (json.intake.close = 235))],
