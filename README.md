@@ -23,7 +23,7 @@ Engine Lens is a set of gasoline, diesel and hydrogen engines that run in your b
 - **Build your own engine.** On the `Build` screen, copy the engine of an experiment and change its bore, stroke, valve timing, friction and more. Then run it just like an experiment, and compare it with the original.
 - **Return to the moment that matters.** `Just before` takes you back to the record right before the engine stopped, reversed, fired its spark, knocked, ignited during the intake, hit a valve with the piston and so on.
 - **Share a moment.** `Copy URL` makes a link that opens the same engine at the same angle, in the same view. If there is an earlier record when you copy it, the link includes the one just before, so you can press `Step Back` once. When the link would be too long, it holds only the current state.
-- **Read the guide.** `?` in the top right opens a guide with first steps, an explanation of the screen, what the parts do and engine terms. The engine keeps running while you read.
+- **Read the guide.** `?` in the top right opens a guide with first steps, the features of each fuel and kind of engine, what to look for in each experiment and why it happens, an explanation of the screen, what the parts do and engine terms. The engine keeps running while you read.
 
 The interface is in English and Japanese.
 

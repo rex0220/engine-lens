@@ -1,4 +1,5 @@
 import type { HelpTexts } from './help';
+import { helpEnginesEn } from './help-engines-en';
 
 // 使い方の案内の文の英語。鍵の意味と、文の中の印は help.ts と help-ja.ts にある。
 
@@ -7,11 +8,11 @@ export const helpEn: HelpTexts = {
   title: 'Help',
   close: 'Close',
   tabList: 'Help topics',
-  tabs: { start: 'Getting started', screen: 'The screen', moving: 'Controls', parts: 'Parts', words: 'Terms' },
+  tabs: { start: 'Getting started', engines: 'Engines', screen: 'The screen', moving: 'Controls', parts: 'Parts', words: 'Terms' },
   readme: 'More details (README)',
   newTab: '(opens in a new tab)',
   start: {
-    intro: 'See how the push of the gas on the piston becomes rotation, 15° of crank angle at a time. Try these steps in order.',
+    intro: 'See how the push of the gas on the piston becomes rotation, 15° of crank angle at a time. Try these steps in order. What to look for in each experiment, and why it happens, is under [Engines] above.',
     before: 'If you have just opened the page, you are ready to start. If [Build] is open, choose [Run] next to the title first. If the engine has already moved, or if you opened a shared URL, choose any other experiment under [Experiment] next to the title, and then choose [Standard idle] again. The [Speed] and your choice of figure stay as they are.',
     steps: [
       ['Press [Step]', 'The crank turns by 15° and the piston starts to move down. [What is happening] tells you what went on in between.'],
@@ -40,33 +41,13 @@ export const helpEn: HelpTexts = {
       ['Choose [Standard idle] under [Experiment] and press [10 cycles]. Choose [Build] next to the title. In the list to the left of [Copy], choose [The engine now running (Standard idle)], and press [Copy]. (To keep an engine you were building, press [Save to a file] first.) In [Parts], choose [Cylinder] and set [Stroke] to 80. Press [Run this engine], then press [10 cycles] again', 'This is an engine of your own. Its piston travels 80 mm instead of 65 mm. Choose [Before/after]: the [Total displacement] has gone up from 250.1 cc to 307.9 cc, but the [Average speed] has gone down from 955 rpm to 903 rpm. The throttle is still almost closed, so the mixture that burns grows less than the displacement does, and the work of replacing the gas grows more.'],
       ['Choose [Standard idle] under [Experiment] again and press [10 cycles]. Choose [Build], choose [The engine now running (Standard idle)] in the list to the left of [Copy], and press [Copy]. In [Parts], choose [Engine], set [Next time you change the layout] to [Keep the size of each cylinder], and then set [Cylinder layout] to [Inline four]. Press [Run this engine], then press [10 cycles] again', '[Copy] has put the stroke back to 65 mm. You now have four cylinders, each as large as the original one. In [Before/after], the [Total displacement] goes up from 250.1 cc to 1,000.6 cc, and the [Average speed] from 955 rpm to 1,377 rpm, because more cylinders burn gas while the friction values are still those of one cylinder. The [Inline four] you made in [Rebuild] was different: it divided 250.1 cc among four cylinders, and its speed went down to 877 rpm.'],
     ],
-    experiments: {
-      heading: 'What to look for in the fifteen experiments',
-      rows: [
-        ['[Standard idle]', 'A single-cylinder engine turning slowly with the throttle almost closed. The other gasoline experiments change some of its values.', 'Look for: from the start to the end of a stroke, the energy rises only in the expansion stroke and falls in the other three. The table in [Values] shows it for each stroke.'],
-        ['[Light flywheel]', 'The flywheel has one tenth of the standard inertia.', 'Look for: in the first compression, the crank gets only as far as 327.8° before it is pushed back, and the spark has not fired yet.'],
-        ['[Kick start]', 'A kick sets a stopped engine moving. It passes the start of compression at 700 rpm, with the throttle fully open.', 'Look for: whether it gets over the first compression. Set [Starting speed] to 500 in [Rebuild], and it does not: it reverses.'],
-        ['[Spark too early]', 'The same as [Kick start], but with a spark advance of 40° instead of 10°.', 'Look for: the gas burns while the piston is still moving up, so the crank is pushed back hard and turns backward.'],
-        ['[Balancer shaft]', 'An engine turning at 3,000 rpm, with a balancer shaft to reduce the shaking.', 'Look for: choose [Vibration], and you see that the first-order shaking is gone while the second order remains. Restore the balancer shaft in [Changed from the standard] and run again to see the shaking without it.'],
-        ['[Knocking]', 'An engine with the compression ratio raised to 13, the throttle fully open and a load on the crank. The octane number of the gasoline is 90.', 'Look for: at 379.8° in cycle 1, the 8.5% of the mixture that the flame has not reached ignites by itself. The pressure jumps from 5.80 MPa to 6.01 MPa. Set [Octane number] to 100 in [Rebuild], and this does not happen.'],
-        ['[Belt slip]', 'An engine whose timing belt, which drives the valves, has slipped by 5 teeth, so the valves run late. It passes the start of the exhaust stroke at 1,500 rpm, with the throttle fully open and a load on the crank.', 'Look for: right after the start, at 704.98° in cycle 1, the exhaust valve hits the piston. How many teeth it takes depends on the compression ratio. Set [Compression ratio] to 16 in [Rebuild], and 3 teeth are enough. Set it to 8, and not even the largest slip of 8 teeth makes them hit.'],
-        ['[Inline twin]', 'The displacement of [Standard idle] divided equally between two small cylinders. The two pistons move up and down together, and the cylinders fire in turn, 360° apart.', 'Look for: the pistons move together, so some first-order shaking remains in [Vibration]. Set [Cylinder layout] in [Rebuild] to [Inline twin (180°)], and the first-order shaking is gone, but a [First-order couple] appears instead.'],
-        ['[Inline four]', 'The same displacement divided among four cylinders. Every 180°, one of them starts its expansion stroke.', 'Look for: while the selected cylinder compresses its gas, another cylinder is expanding and adds energy. The table in [Values] shows them separately, as [This cyl.] and [Other cyl.].'],
-        ['[Inline six]', 'The same displacement divided among six cylinders. They fire every 120°, so the next cylinder starts to expand before the one before it has finished.', 'Look for: choose [Vibration], and you see that the cylinders cancel each other’s shaking, both first and second order.'],
-        ['[Diesel idle]', 'An engine that draws in only air, compresses it hard and injects diesel fuel into the hot air. The compression ratio is 18, and there is no spark.', 'Look for: in cycle 1, the fuel injected at 350° ignites 4.8° later, at 354.8°. It takes 0.86 ms. This delay appears in the [Cutaway] and in the [Pressure] of the [Waveform].'],
-        ['[Cold start, low compression]', 'A kick sets a cold diesel engine moving. The compression ratio is only 10.', 'Look for: at the injection in cycle 1, the air is at 318 ℃. The injected fuel never ignites, and in time the engine stops. Set [Compression ratio] to 18 in [Rebuild], and the fuel ignites from the very first time.'],
-        ['[Hydrogen idle]', 'An engine that burns hydrogen and turns slowly. The hydrogen mixes with the air in the intake pipe before it is drawn in. The spark fires 5° before top dead center.', 'Look for: in cycle 1, the [Air at intake closing] in [Values] is 42.3 mg. Set [Fuel delivery] to [Direct injection] in [Rebuild], and it goes up to 51.2 mg, because the hydrogen no longer takes up space that the air could fill.'],
-        ['[Backfire]', 'A hydrogen engine with the throttle fully open and a load on the crank. The hot spot is at 600 ℃, hotter than the 400 ℃ of [Hydrogen idle].', 'Look for: at 31.2° in cycle 1, the mixture ignites although the intake valve is open, and 7.8 mg of gas goes back into the intake by 45°. This keeps happening, the engine gives no power, and it stops in cycle 13. Set [Fuel delivery] to [Direct injection], and it does not happen as long as the spark is on.'],
-        ['[Rotary idle]', 'An engine with a three-sided rotor turning inside a wall. It has no pistons and no valves. Its volume per two turns is almost the same as that of [Standard idle]. The amount of gas it actually draws in depends on the throttle and the speed.', 'Look for: choose [Strokes], and you see the three chambers going through different strokes at the same time. Every 360° of the output shaft, one of them fires. Change the [Cylinder layout] in [Rebuild] to compare it with a piston engine.'],
-      ],
-      note: 'The dimensions, the friction and other values, and the spacing of the cylinders, are placeholders of a realistic order of magnitude. How easily the engine knocks is set with a placeholder too. So are the burning speed of hydrogen and the temperature of the hot spot. The angle of a belt tooth, the valve lift and the shapes of the valves and the piston are assumed as well. For the rotary, so are the mass of the rotor, the shape of its sides, the port timing and the way the intake port opens. They do not reproduce a real engine.',
-    },
     notes: [
       'The engine does not stop while this help is open. Close it to try a step, then open it again to go on from where you were.',
       'On a narrow screen, all controls except [▶ Run], [Step Back], [Step] and [Next stroke] appear when you press [More controls].',
       'If your device is set to reduce motion, you see only the results, not the motion in between.',
     ],
   },
+  engines: helpEnginesEn,
   screen: [
     {
       heading: 'Explanation and figures',

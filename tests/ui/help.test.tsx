@@ -66,11 +66,13 @@ describe('`?` のボタンと中身（HLP-01・02・05）', () => {
     const steps = content().querySelector('ol')!;
     expect([steps.getAttribute('role'), [...steps.querySelectorAll('li > span')].map((mark) => mark.getAttribute('aria-hidden'))]).toEqual(['list', texts.start.steps.map(() => 'true')]);
 
-    const told = (sections: readonly HelpSection[]): readonly string[] => sections.flatMap(({ heading, rows, note = '' }) => [heading, ...rows.flatMap(([name, text, look = '']) => [name, text, look]), note]);
+    const told = (sections: readonly HelpSection[]): readonly string[] => sections.flatMap(({ heading, rows, note = '' }) => [heading, ...rows.flat(), note]);
     const { start } = texts;
+    // 「エンジンと実験」は help-engines.test.tsx
     for (const id of HELP_TABS) {
+      if (id === 'engines') continue;
       fireEvent.click(tab(id, language));
-      const written = id === 'start' ? [start.intro, start.before, ...start.steps.flatMap(([action, result], i) => [`${i + 1}`, action, result]), ...start.notes, ...told([start.experiments])] : told(texts[id]);
+      const written = id === 'start' ? [start.intro, start.before, ...start.steps.flatMap(([action, result], i) => [`${i + 1}`, action, result]), ...start.notes] : told(texts[id]);
       expect(content().textContent).toBe(written.map(plain).join(''));
       expect(content().textContent).not.toMatch(/[[\]]/);
     }
@@ -212,6 +214,9 @@ describe('`?` のボタンと中身（HLP-01・02・05）', () => {
     look();
     press(t.tabs.names.rebuild); // 作りかけと違うエンジンなので、写すボタンになる（3bD-02）
     look();
+    // 案内のタブ。中身は案内の文なので、タブの名前だけを見る
+    openHelp(HELP_TEXTS[language].open);
+    for (const { textContent } of within(dialog()).getAllByRole('tab')) seen.add(textContent);
     const names = new Set(JSON.stringify(HELP_TEXTS[language]).match(NAME)!.map((name) => name.slice(1, -1)));
     expect(names.size).toBeGreaterThan(50);
     expect([...names].filter((name) => !seen.has(name))).toEqual([]);
@@ -325,7 +330,7 @@ describe('タブと、読んでいた位置（HLP-04）', () => {
     show();
     openHelp();
     const names = HELP_TABS.map((id) => J[id]);
-    for (const [key, index] of [['ArrowLeft', 4], ['ArrowRight', 0], ['ArrowRight', 1], ['End', 4], ['ArrowLeft', 3], ['Home', 0]] as const) {
+    for (const [key, index] of [['ArrowLeft', 5], ['ArrowRight', 0], ['ArrowRight', 1], ['End', 5], ['ArrowLeft', 4], ['Home', 0]] as const) {
       expect([key, fireEvent.keyDown(document.activeElement!, { key })]).toEqual([key, false]);
       expect([key, chosen(), document.activeElement?.textContent]).toEqual([key, names[index], names[index]]);
       expect(within(dialog()).getAllByRole('tab').map(({ tabIndex }) => tabIndex)).toEqual(names.map((_, i) => (i === index ? 0 : -1)));

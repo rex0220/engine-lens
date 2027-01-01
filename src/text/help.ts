@@ -1,21 +1,22 @@
 import type { Language } from '.';
+import type { HelpEngines } from './help-engines';
 import { helpEn } from './help-en';
 import { helpJa } from './help-ja';
 
 // 使い方の案内の、文によらない決まり（docs/architecture.md 5.13）。文は help-ja.ts・help-en.ts。
 
 /** タブの順 */
-export const HELP_TABS = ['start', 'screen', 'moving', 'parts', 'words'] as const;
+export const HELP_TABS = ['start', 'engines', 'screen', 'moving', 'parts', 'words'] as const;
 export type HelpTab = (typeof HELP_TABS)[number];
 
-/** 名前と説明。3 つ目は、見どころ */
-export type HelpRow = readonly [name: string, text: string, look?: string];
+/** 名前と説明 */
+export type HelpRow = readonly [name: string, text: string];
 export interface HelpSection {
   readonly heading: string;
   readonly rows: readonly HelpRow[];
   readonly note?: string;
 }
-export interface HelpTexts extends Readonly<Record<Exclude<HelpTab, 'start'>, readonly HelpSection[]>> {
+export interface HelpTexts extends Readonly<Record<Exclude<HelpTab, 'start' | 'engines'>, readonly HelpSection[]>> {
   /** `?` のボタンの名前 */
   readonly open: string;
   readonly title: string;
@@ -30,9 +31,9 @@ export interface HelpTexts extends Readonly<Record<Exclude<HelpTab, 'start'>, re
     /** 手順を始める前に、そろえておくこと */
     readonly before: string;
     readonly steps: readonly (readonly [action: string, result: string])[];
-    readonly experiments: HelpSection;
     readonly notes: readonly string[];
   };
+  readonly engines: HelpEngines;
 }
 export const HELP_TEXTS: Readonly<Record<Language, HelpTexts>> = { ja: helpJa, en: helpEn };
 

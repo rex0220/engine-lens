@@ -1,39 +1,24 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from 'react';
 import type { Language } from '../../text';
-import { HELP_TABS, HELP_TEXTS, helpParts, type HelpSection, type HelpTab, type HelpTexts, README_URLS } from '../../text/help';
+import { HELP_TABS, HELP_TEXTS, type HelpSection, type HelpTab, type HelpTexts, README_URLS } from '../../text/help';
+import { HelpEngines } from './HelpEngines';
+import { Marked } from './Marked';
 
 // 使い方の案内のダイアログ（HLP-01〜05、docs/architecture.md 5.13）。
 // ブラウザーの `<dialog>` を `showModal()` で開く。後ろの操作を止めることと、Esc で閉じることは、ブラウザーに任せる。
-
-/** 印の付いた文 */
-function Marked({ text }: { readonly text: string }) {
-  return helpParts(text).map(({ kind, text: part }, i) => {
-    if (kind === 'text') return part;
-    return (
-      <strong key={i} className="font-semibold text-accent">
-        {part}
-      </strong>
-    );
-  });
-}
 
 /** 見出しと、名前と説明の並び。狭い窓では、名前の下に説明を置く */
 const Section = ({ heading, rows, note }: HelpSection) => (
   <section className="mt-4 first:mt-0">
     <h3 className="mb-1.5 font-semibold text-muted">{heading}</h3>
     <dl>
-      {rows.map(([name, text, look]) => (
+      {rows.map(([name, text]) => (
         <div key={name} className="grid gap-x-4 border-t border-raised py-1.5 sm:grid-cols-[12rem_minmax(0,1fr)]">
           <dt className="font-semibold">
             <Marked text={name} />
           </dt>
           <dd>
             <Marked text={text} />
-            {look === undefined ? null : (
-              <p className="mt-0.5 text-muted">
-                <Marked text={look} />
-              </p>
-            )}
           </dd>
         </div>
       ))}
@@ -46,8 +31,8 @@ const Section = ({ heading, rows, note }: HelpSection) => (
   </section>
 );
 
-/** 「はじめに」: 番号の付いた手順、8 つの実験の見どころ、補足 */
-const Start = ({ start: { intro, before, steps, experiments, notes } }: Pick<HelpTexts, 'start'>) => (
+/** 「はじめに」: 番号の付いた手順と、補足 */
+const Start = ({ start: { intro, before, steps, notes } }: Pick<HelpTexts, 'start'>) => (
   <>
     <p>
       <Marked text={intro} />
@@ -73,14 +58,13 @@ const Start = ({ start: { intro, before, steps, experiments, notes } }: Pick<Hel
         </li>
       ))}
     </ol>
-    <ul className="mt-1 mb-5 list-disc border-t border-line pt-3 pl-5 text-muted">
+    <ul className="mt-1 list-disc border-t border-line pt-3 pl-5 text-muted">
       {notes.map((note) => (
         <li key={note}>
           <Marked text={note} />
         </li>
       ))}
     </ul>
-    <Section {...experiments} />
   </>
 );
 
@@ -177,8 +161,9 @@ export function HelpDialog({ language, start, onClose }: HelpDialogProps) {
         if (event.target === event.currentTarget && outside.current) finish();
       }}
     >
-      {/* ふだん送るのは中身だけ。窓がとても低いときは、箱ごと送る */}
-      <div className="flex h-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg border border-line bg-panel text-sm leading-relaxed">
+      {/* ふだん送るのは中身だけ。窓がとても低いときは、箱ごと送る。
+          どちらの relative も、読み上げだけの文字（sr-only）を、送る箱の中に収めるため。無いと、ダイアログまで送れて、題とタブが隠れる */}
+      <div className="relative flex h-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg border border-line bg-panel text-sm leading-relaxed">
         <div className="flex shrink-0 items-center justify-between gap-3 py-2 pr-3 pl-4">
           <h2 id={`${id}title`} className="text-base font-bold">
             {text.title}
@@ -221,9 +206,15 @@ export function HelpDialog({ language, start, onClose }: HelpDialogProps) {
           onScroll={({ currentTarget }) => {
             if (dialog.current?.open === true) top.current = currentTarget.scrollTop;
           }}
-          className="scroll-pane min-h-32 flex-1 overscroll-contain px-4 wrap-anywhere py-3 focus-visible:-outline-offset-2"
+          className="scroll-pane relative min-h-32 flex-1 overscroll-contain px-4 wrap-anywhere py-3 focus-visible:-outline-offset-2"
         >
-          {tab === 'start' ? <Start start={text.start} /> : text[tab].map((section) => <Section key={section.heading} {...section} />)}
+          {tab === 'start' ? (
+            <Start start={text.start} />
+          ) : tab === 'engines' ? (
+            <HelpEngines language={language} />
+          ) : (
+            text[tab].map((section) => <Section key={section.heading} {...section} />)
+          )}
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line px-4 py-2">
           <a href={README_URLS[language]} target="_blank" rel="noopener noreferrer" className="text-accent underline">
