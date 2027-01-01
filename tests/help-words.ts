@@ -38,13 +38,21 @@ const NUMBER = {
   ja: /[0-9]|[一二]次/,
   en: /[0-9]|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|first|second|third|fourth|fifth|tenth|half|once|twice)\b/i,
 };
-/** 確かめた言葉を、1 回につき 1 か所だけ消す。同じ言葉を別の主張でくり返すと、残る（4A-06） */
-export const withoutTold = (text: string, words: readonly string[]): string => words.reduce((rest, word) => rest.replace(word, ''), text);
+/**
+ * 文から、確かめた言葉を消す。1 回の確かめにつき、1 つの文の 1 か所だけ。同じ言葉を別の主張でくり返すと、残る（4A-06）。
+ * 概要と見どころのように、つないで確かめた文でも、2 つの文には使わない（4S-01）。長い文から見るので、ほかの文に含まれる短い文が、先に使うことは無い
+ */
+export function withoutTold(texts: readonly (readonly [path: string, text: string])[], words: readonly (readonly [whole: string, word: string])[], usual?: RegExp): readonly (readonly [path: string, rest: string])[] {
+  const places = texts.map(([path, text]) => ({ path, text, rest: usual === undefined ? text : text.replace(usual, '') }));
+  const longest = [...places].sort((a, b) => b.text.length - a.text.length);
+  for (const [whole, word] of words) {
+    const place = longest.find(({ text, rest }) => whole.includes(text) && rest.includes(word));
+    if (place !== undefined) place.rest = place.rest.replace(word, '');
+  }
+  return places.map(({ path, rest }) => [path, rest]);
+}
 /** 案内の文のうち、`isHere` の道にあって、`expectWords` でまだ確かめていない数か、数の言葉が残るもの。`usual` は、計算と関わらない言い回し */
 export const numbersLeft = (language: Language, isHere: (path: string) => boolean, usual: RegExp): readonly string[] =>
-  stringsOf(HELP_TEXTS[language]).filter(([path]) => isHere(path)).flatMap(([path, text]) => {
-    const rest = withoutTold(text.replace(usual, ''), told[language].filter(([whole]) => whole.includes(text)).map(([, word]) => word));
-    return NUMBER[language].test(rest) ? [`${path}: ${rest}`] : [];
-  });
+  withoutTold(stringsOf(HELP_TEXTS[language]).filter(([path]) => isHere(path)), told[language], usual).filter(([, rest]) => NUMBER[language].test(rest)).map(([path, rest]) => `${path}: ${rest}`);
 /** help-engines.test.ts で確かめる文。見どころと概要と断りは、ほかの文と同じ数を使うので、help.test.ts で確かめる */
 export const isEnginesOnly = (path: string): boolean => path.startsWith('.engines.') && !/^\.engines\.(?:note|experiments\.[^.]+\.(?:text|look))$/.test(path);

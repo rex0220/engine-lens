@@ -466,9 +466,19 @@ describe('数と、比べの向きと、わけ（HLP-08〜10、付録 J.1・J.2�
   };
   it.each(Object.keys(checks))('%s は、エンジンから求めた値と同じ', run);
 
-  it('確かめた言葉は、1 回につき 1 か所だけを消す。同じ言葉のくり返しは残る（4A-06）', () => {
-    expect(withoutTold('1 サイクル目の 20% と、2 サイクル目の 20%', ['20%'])).toBe('1 サイクル目の  と、2 サイクル目の 20%');
-    expect(withoutTold('1 サイクル目の 20% と、2 サイクル目の 20%', ['20%', '20%'])).toBe('1 サイクル目の  と、2 サイクル目の ');
+  it('確かめた言葉は、1 回につき、1 つの文の 1 か所だけを消す。同じ言葉のくり返しは残る（4A-06、4S-01）', () => {
+    const rests = (texts: readonly string[], words: readonly (readonly [whole: string, word: string])[]): readonly string[] => withoutTold(texts.map((text, i) => [`${i}`, text]), words).map(([, rest]) => rest);
+    const twice = '初めの 20% と、後の 20%';
+    expect(rests([twice], [[twice, '20%']])).toEqual(['初めの  と、後の 20%']);
+    expect(rests([twice], [[twice, '20%'], [twice, '20%']])).toEqual(['初めの  と、後の ']);
+    // 概要と見どころは、つないで確かめる。確かめが 1 回なら、消えるのも片方だけ
+    const pair = ['標準の 10 分の 1 にしたもの', '押し返された後も、標準の 10 分の 1'] as const;
+    const joined = pair.join();
+    expect(rests(pair, [[joined, '10 分の 1']])).toEqual(['標準の 10 分の 1 にしたもの', '押し返された後も、標準の ']);
+    expect(rests(pair, [[joined, '10 分の 1'], [joined, '10 分の 1']])).toEqual(['標準の  にしたもの', '押し返された後も、標準の ']);
+    // 別の文の確かめは使わない。別の文に含まれる短い文より、確かめた文そのものが先
+    expect(rests(pair, [[pair[0], '10 分の 1']])).toEqual(['標準の  にしたもの', pair[1]]);
+    expect(rests(['20%', twice], [[twice, '20%'], [twice, '20%']])).toEqual(['20%', '初めの  と、後の ']);
   });
 
   it('確かめていない数と、数の言葉が、文に残っていない', () => {
