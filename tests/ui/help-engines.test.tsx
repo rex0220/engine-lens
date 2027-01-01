@@ -95,13 +95,16 @@ describe('目次（HLP-07・11、AD-68）', () => {
     expect(within(content()).queryAllByRole('link')).toEqual([]);
     for (const name of places) {
       sent.length = 0;
-      fireEvent.click(within(contents(language)).getByRole('button', { name }));
+      const entry = within(contents(language)).getByRole('button', { name });
+      fireEvent.click(entry);
       expect(sent).toEqual([[heading(name), { block: 'start' }]]);
       expect(document.activeElement).toBe(heading(name));
       // 見出しは、Tab では止まらない
       expect(heading(name).tabIndex).toBe(-1);
-      const back = within(heading(name).parentElement!).getByRole('button');
-      expect(back.textContent).toBe(`${HELP_TEXTS[language].engines.back} ${name}`);
+      // 読み上げの名前に、見出しの名前が入る（4B-02）
+      const back = within(heading(name).parentElement!).getByRole('button', { name: `${HELP_TEXTS[language].engines.back} ${name}` });
+      // どちらのボタンも、Tab で止まる（4B-03）
+      expect([entry.tabIndex, back.tabIndex]).toEqual([0, 0]);
       fireEvent.click(back);
       expect(sent.at(-1)).toEqual([contents(language), { block: 'start' }]);
       expect(document.activeElement).toBe(contents(language));

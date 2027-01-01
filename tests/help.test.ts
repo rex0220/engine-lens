@@ -80,7 +80,8 @@ describe('案内の文（HLP-05、UI-07）', () => {
 
   it('英語では、画面の切り替えの `Run` と、ボタンの `▶ Run` を書き分ける。`Run` は、どこにあるかも書く（3bB-17）', () => {
     const places = (name: string): readonly string[] => stringsOf(HELP_TEXTS.en).filter(([, text]) => namesIn(text).includes(name)).map(([path]) => path);
-    expect(places('Run')).toEqual(['.start.before', '.moving.5.rows.0.0', '.moving.5.rows.0.1']);
+    expect(places('Run')).toEqual(['.start.before', '.engines.intro', '.moving.5.rows.0.0', '.moving.5.rows.0.1']);
+    expect(HELP_TEXTS.en.engines.intro).toContain('the [Run] screen');
     for (const path of ['.start.before', '.moving.5.rows.0.1']) expect(stringsOf(HELP_TEXTS.en).find(([each]) => each === path)![1]).toContain('next to the title');
     expect(places('▶ Run').length).toBeGreaterThan(8);
     expect([NAMES.en.get('▶ Run'), NAMES.ja.get('Run'), NAMES.ja.has('▶ Run')]).toEqual([new Set(['.controls.run']), new Set(['.controls.run']), false]);
@@ -1128,7 +1129,7 @@ describe('案内の中身（HLP-02）', () => {
       expectWords(screenOf(5, 0), ['[排気口] は外周の壁に、[吸気口] は横の平らな壁にあります'], ['The [Exhaust port] is in the outer wall, and the [Intake port] is in the flat side wall']);
       expectWords(screenOf(5, 1), ['1 行が 1 つの部屋', `出力軸の ${ends[1]}° ごとに、どれかの部屋が次の行程に入ります`], ['Each row is one chamber', `Every ${ends[1]}° of the output shaft, one of them goes on to its next stroke`]);
       expectWords(screenOf(5, 2), [`右の端の ${wide}° までが 1 サイクル。濃い線が直近の ${wide}°、薄い線がその前の ${wide}°`], [`one cycle, up to ${wide}° at the right end. The bold line covers the last ${wide}°, and the faint line the ${wide}° before that`]);
-      expectWords(screenOf(5, 3), ['[部屋 1 つの容積の増減]', '[出力軸の 2 回転に吸う量]', 'どれも、部屋の形から求めた容積です'], ['[Volume change of 1 chamber]', '[Drawn in over 2 shaft turns]', 'All three are volumes found from the shape of the chambers']);
+      expectWords(screenOf(5, 3), ['[部屋 1 つの容積の増減]', '[出力軸の 2 回転に吸う量]', '比べるときは、[出力軸の 2 回転に吸う量] を使います', 'どれも、部屋の形から求めた容積です'], ['[Volume change of 1 chamber]', '[Drawn in over 2 shaft turns]', 'use the amount [Drawn in over 2 shaft turns]', 'All three are volumes found from the shape of the chambers']);
       expectWords(screenOf(5, 4), ['ピストンどうしで替えたときも出ます'], ['They also appear when you go from one piston layout to another']);
       // 計算していないことは、値の欄の終わりの 1 行と、同じことを書く（10.3）
       for (const language of BOTH) {

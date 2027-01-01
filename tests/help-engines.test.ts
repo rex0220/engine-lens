@@ -2,17 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { advance, type Advance, AMBIENT, type Engine, type EventKind, FUELS, initialState, inspect, isDiesel, isHydrogen, RADIANS_PER_SECOND_PER_RPM, shakeOrders, type State, type Sway } from '../src/engine';
 import { burnDuration, DIESEL_OIL, type FuelProperties, GASOLINE, HYDROGEN_DIRECT, HYDROGEN_PORT, WORKING_GAS } from '../src/engine/gas';
 import { dieselDelay, gasolineDelay, hydrogenDelay } from '../src/engine/ignition';
+import { explain } from '../src/explain';
 import { type Model, MODELS, type SampleId } from '../src/samples';
 import { build, sampleEngine, type Settings, settingsOf, standardFor } from '../src/share/experiment';
-import { type LayoutId, LAYOUTS, PISTON_LAYOUTS } from '../src/share/layout';
-import { type Language, TEXTS } from '../src/text';
+import { LAYOUT_IDS, type LayoutId, LAYOUTS, PISTON_LAYOUTS } from '../src/share/layout';
+import { type Language, tellStory, TEXTS } from '../src/text';
 import * as f from '../src/text/format';
 import { HELP_TEXTS } from '../src/text/help';
 import type { Fuel, HelpFeature } from '../src/text/help-engines';
 import { createComparer, type Outcome } from '../src/ui/model/compare';
 import { createPlayer } from '../src/ui/model/player';
+import { createRecent } from '../src/ui/model/recent';
 import { CYCLE, SAMPLE_IDS } from './helpers';
-import { BOTH, expectWords, isEnginesOnly, NUMBERS, numbersLeft, type Pick, stringsOf } from './help-words';
+import { BOTH, expectWords, isEnginesOnly, NUMBERS, numbersLeft, type Pick, stringsOf, withoutTold } from './help-words';
 
 // 使い方の案内の「エンジンと実験」の文（HLP-08〜11、docs/architecture.md 12.4・12.5、付録 J.1・J.2）。
 // 実験の概要と見どころ、画面の名前、2 つの言語の対は help.test.ts、タブの動きは tests/ui/help-engines.test.tsx。
@@ -80,7 +82,17 @@ function wallOf({ heat }: Outcome): number {
 }
 /** 標準のアイドルを、いくつかの気筒に分けたもの。10 サイクル目 */
 const SETTLED = 10;
-const dividedTo = (layout: LayoutId): Outcome => outcomeOf('idle-1', { layout }, SETTLED);
+const dividedTo = (layout: LayoutId, cycles = SETTLED): Outcome => outcomeOf('idle-1', { layout }, cycles);
+/** 1 サイクル目の吸気が終わったときの、画面の解説 */
+function toldAfterIntake(id: SampleId, language: Language): string {
+  const player = createPlayer(sampleEngine(id));
+  player.setAnimated(false);
+  while (player.record.state.angle < 180) player.step();
+  const { engine, record, halt } = player;
+  const { near, far } = createRecent(player).at(record.position);
+  const before = player.recordAt(record.position - 1).state.controls;
+  return tellStory(explain(engine, { record, before, sections: [...far, ...near], halt }, 0), TEXTS[language]).topics.join('\n');
+}
 const sizeOf = ({ vertical, horizontal }: Sway): number => Math.hypot(vertical, horizontal);
 /** 一次と二次の揺れ（N） */
 function shakesOf(id: SampleId, changes: Partial<Settings>, rpm: number): readonly [first: number, second: number] {
@@ -126,6 +138,8 @@ describe('「エンジンと実験」の形（HLP-07・09〜11）', () => {
 const checks: Readonly<Record<string, () => void>> = {
   '数（前文）': () => {
     expectWords(({ engines }) => engines.intro, [`${KINDS.length} つの種類`, `${SAMPLE_IDS.length} の実験`], [`the ${NUMBERS[KINDS.length]} kinds of engine`, `the ${NUMBERS[SAMPLE_IDS.length]} experiments`]);
+    // 選ぶ欄は「動かす」にしか無く、狭い窓では、欄の名前が見えない（4B-01）
+    expectWords(({ engines }) => engines.intro, ['[動かす] の画面の、題名の横の欄（[実験]）で選びます'], ['open the [Run] screen and use the list next to the title ([Experiment])']);
   },
 
   '燃料の比べの表（HLP-08）': () => {
@@ -196,31 +210,35 @@ const checks: Readonly<Record<string, () => void>> = {
     // 分けるほど、壁へ逃げる割合が増える。並びが同じなら、数だけで比べる
     const walls = ['1', '2-360', '4', '6'].map((layout) => wallOf(dividedTo(layout as LayoutId)));
     expect([isRising(walls), others.every(({ outcome }) => wallOf(outcome) > wallOf(one!.outcome))]).toEqual([true, true]);
-    expectWords(feature('multi', 'weak'), [`[標準のアイドル] の ${SETTLED} サイクル目で ${share(walls[0]!)}`, `[直列 6 気筒] の ${SETTLED} サイクル目で ${share(walls[3]!)}`, `の ${SETTLED} サイクル目で ${share(walls[3]!)}`], [`In cycle ${SETTLED} it is ${share(walls[0]!)} in [Standard idle] and ${share(walls[3]!)}`, `${share(walls[3]!)} in [Inline six]`]);
+    expectWords(feature('multi', 'weak'), [`${SETTLED} サイクル目で、[標準のアイドル] は ${share(walls[0]!)}、[直列 6 気筒] は ${share(walls[3]!)}`, `${SETTLED} サイクル目で、`, `[標準のアイドル] は ${share(walls[0]!)}、`, `は ${share(walls[3]!)} です`], [`In cycle ${SETTLED} it is ${share(walls[0]!)} in [Standard idle] and ${share(walls[3]!)}`, `${share(walls[3]!)} in [Inline six]`]);
     // 「直列 6 気筒」の実験は、標準のアイドルを 6 つに分けたもの
     expect(wallOf(outcomeOf('six-1', {}, SETTLED))).toBe(walls[3]);
-    // 回転の揺れは、気筒が順番に燃えると減る
-    expect(others.every(({ outcome }) => outcome.swing! < one!.outcome.swing!)).toBe(true);
+    // 回転の揺れは、気筒が順番に燃えると減る。始めの回転数を上げると逆になることがあるので、標準のアイドルとの比べに限る（4A-02）
+    for (const cycles of [1, SETTLED]) expect(others.every(({ layout }) => dividedTo(layout, cycles).swing! < dividedTo('1', cycles).swing!)).toBe(true);
     const run = play('idle-1', {}, 3);
     expect(run.sections.flatMap(({ events }) => events).filter(({ kind }) => kind === 'spark')).toHaveLength(3);
     const turns = CYCLE / 360;
     expectWords(feature('single', 'weak'), [`${turns} 回転に 1 回`], [`once in ${NUMBERS[turns]} turns`]);
-    // ピストンの動きをずらすと、打ち消し合う
+    // ピストンの動きがずれていると、打ち消し合う。直列 4 気筒では、二次が残る（4A-04）
     const alone = shakesOf('idle-1', {}, 1000);
     const [four, six] = [shakesOf('four-1', {}, 1000), shakesOf('six-1', {}, 1000)];
-    expect([four[0] < 1e-9, six.every((each) => each < 1e-9), alone[0] > 10]).toEqual([true, true, true]);
+    expect([four[0] < 1e-9, four[1] > 10, six.every((each) => each < 1e-9), alone.every((each) => each > 10)]).toEqual([true, true, true, true]);
     expect(shakesOf('idle-1', { layout: '2-180' }, 1000)[0]).toBeLessThan(shakesOf('idle-1', { layout: '2-360' }, 1000)[0] / 1e6);
-    expectWords(feature('single', 'good'), ['いくつもの気筒に分けたときより、壁へ逃げる熱の割合が小さく'], ['A smaller share of the heat is lost to the walls than when the same displacement is divided']);
+    expectWords(feature('single', 'good'), ['[標準のアイドル] は、同じ排気量をいくつもの気筒に分けたものより、壁へ逃げる熱の割合が小さく'], ['In [Standard idle], a smaller share of the heat is lost to the walls than when the same displacement is divided']);
     expectWords(feature('single', 'weak'), ['回転の揺れが大きく', '勢いが足りないと、圧縮を越えられません'], ['The speed fluctuates a lot', 'with too little energy it cannot get over the compression']);
-    expectWords(feature('multi', 'good'), ['回転の揺れが減ります', '互いにずらすと、台を揺らす力も打ち消し合います'], ['the speed fluctuates less', 'When the pistons move out of step, they also cancel each other’s shaking']);
-    expectWords(feature('multi', 'weak'), ['気筒が小さいほど、壁へ逃げる熱の割合が増えます'], ['The smaller the cylinders, the larger the share of the heat lost to the walls']);
+    expectWords(feature('multi', 'good'), ['回転の揺れが、[標準のアイドル] より減ります', 'ピストンの動きがずれているので、台を揺らす力は、[直列 4 気筒] では一次が、[直列 6 気筒] では一次と二次が、気筒どうしで打ち消し合います'], ['the speed fluctuates less than in [Standard idle]', 'The pistons move out of step, so the cylinders of [Inline four] cancel each other’s first-order shaking, and those of [Inline six] both first and second order']);
+    // 実験の名前を除いた所だけ。数の言葉の検査は、名前を先に消す
+    expectWords(feature('multi', 'good'), ['では一次が、', 'では一次と二次が、'], ['cancel each other’s first-order shaking', 'both first and second order']);
+    expectWords(feature('multi', 'weak'), ['[標準のアイドル] を小さい気筒に分けるほど、壁へ逃げる熱の割合が増えます'], ['The smaller the cylinders that [Standard idle] is divided into, the larger the share of the heat lost to the walls']);
   },
 
   'ディーゼルと水素の特長（HLP-09）': () => {
     const [gasoline, diesel] = (['idle-1', 'diesel-idle-1'] as const).map((id) => -workOf(play(id), 0, 180));
     expect(diesel! < gasoline! / 10).toBe(true);
-    const [less, more] = [diesel!, gasoline!].map((joules) => `${joules.toFixed(1)} J`);
-    expectWords(feature('diesel', 'good'), ['1 サイクル目の吸気', `勢いは ${less} で、[標準のアイドル] の ${more} より`], ['the intake stroke of cycle 1', `takes only ${less}, against ${more} in [Standard idle]`]);
+    const [less, more] = [diesel!, gasoline!].map(f.energy);
+    expectWords(feature('diesel', 'good'), ['1 サイクル目の吸気', `ガスを吸い込むのに使う勢いは ${less} で、[標準のアイドル] の ${more} より`], ['the intake stroke of cycle 1', `drawing gas in uses only ${less}, against ${more} in [Standard idle]`]);
+    // 摩擦と負荷に使うぶんは入らない。画面の解説が、同じ言葉で、同じ値を出す（4A-01）
+    for (const [id, used] of [['diesel-idle-1', less], ['idle-1', more]] as const) expect([toldAfterIntake(id, 'ja').includes(`ガスを吸い込むのに ${used}、摩擦と負荷に`), toldAfterIntake(id, 'en').includes(`drawing gas in used ${used}, and friction and load used`)]).toEqual([true, true]);
     expect(burnDuration(HYDROGEN_PORT, 300)).toBeLessThan(burnDuration(GASOLINE, 300) / 2);
     const airOf = (supply: 'port' | 'direct'): number => readingAt(play('hydrogen-idle-1', { supply }), 225).hydrogen!.air;
     expect(airOf('direct')).toBeGreaterThan(airOf('port') * 1.2);
@@ -346,7 +364,7 @@ const checks: Readonly<Record<string, () => void>> = {
     expect([delaysOf('twin-1').map(crank), LAYOUTS['2-180'].delays.map(crank)]).toEqual([[0, 0], [0, 180]]);
     const sparks = play('twin-1', {}, 2).sections.filter(({ from }) => from.cycle === 1).flatMap(({ events }) => events).filter(({ kind }) => kind === 'spark');
     expect(sparks).toHaveLength(2);
-    expectWords(why('twin-1'), ['180° では、片方が上がるときに', '一次は打ち消し合い', '1 気筒より減ります'], ['At 180°, one piston goes up while the other goes down', 'the first-order forces cancel', 'fluctuates less than with one']);
+    expectWords(why('twin-1'), ['180° では、片方が上がるときに', '一次は打ち消し合い', '回転の揺れは、[標準のアイドル] より減ります'], ['At 180°, one piston goes up while the other goes down', 'the first-order forces cancel', 'the speed fluctuates less than in [Standard idle]']);
 
     const four = play('four-1', {}, 20);
     expect(delaysOf('four-1')).toEqual([0, 180, 360, 540]);
@@ -359,15 +377,16 @@ const checks: Readonly<Record<string, () => void>> = {
     const { engine } = play('six-1', {}, 0);
     const single = shakeOrders({ ...engine, chambers: [engine.chambers[0]] }, 1000).balanced;
     expect([sizeOf(single.first) > 1, sizeOf(single.second) > 1, ...shakesOf('six-1', {}, 1000).map((each) => each < 1e-9)]).toEqual([true, true, true, true]);
-    // 揺れがいちばん小さい並び
-    const swings = PISTON_LAYOUTS.map((layout) => dividedTo(layout).swing!);
-    expect([Math.min(...swings, outcomeOf('rotary-1', {}, SETTLED).swing!)]).toEqual([dividedTo('6').swing]);
+    // 揺れがいちばん小さい並び。ロータリーも入れて比べる
+    for (const cycles of [1, SETTLED]) expect(Math.min(...LAYOUT_IDS.map((layout) => dividedTo(layout, cycles).swing!))).toBe(dividedTo('6', cycles).swing);
+    // 3 つの実験は、標準のアイドルの並びだけを替えたもの
+    for (const [id, layout] of [['twin-1', '2-360'], ['four-1', '4'], ['six-1', '6']] as const) expect(settingsOf(id)).toEqual({ ...settingsOf('idle-1'), layout });
     expectWords(why('six-1'), ['6 つのピストンは、2 つずつ組になって、120° ずつずれて', '等しくずれた 3 組の揺れは、一次も二次も、足すと 0'], ['The six pistons move in three pairs, 120° apart', 'three evenly spaced pairs adds up to zero, both first and second order']);
     const couplesOf = (layout: LayoutId): number => sizeOf(shakeOrders(build('idle-1', { ...settingsOf('idle-1'), layout }).engine, 1000).balanced.first.couple);
     expect([couplesOf('2-360') < 1e-9, couplesOf('2-180') > 0.1]).toEqual([true, true]);
     expectWords(why('twin-1'), ['ピストンが一緒に動くと、揺らす力は足し合わされます', '台を傾ける偶力が出ます'], ['When the pistons move together, their shaking forces add up', 'a couple that tilts the mount appears']);
-    expectWords(why('four-1'), ['回転の揺れが減ります'], ['the speed fluctuates less']);
-    expectWords(why('six-1'), ['回転の揺れも、この教材の並びの中で、いちばん小さく'], ['the speed fluctuates the least of all the layouts here']);
+    expectWords(why('four-1'), ['回転の揺れが、[標準のアイドル] より減ります'], ['the speed fluctuates less than in [Standard idle]']);
+    expectWords(why('six-1'), ['回転の揺れも、[標準のアイドル] で選べる並びの中で、いちばん小さく'], ['the speed fluctuates the least of all the layouts you can choose in [Standard idle]']);
   },
 
   'なぜ: ディーゼルの 2 つの実験': () => {
@@ -384,11 +403,15 @@ const checks: Readonly<Record<string, () => void>> = {
     // 進みは、冷えてからは増えない
     const shown = marks.map(({ autoignition }) => f.progress(autoignition!.progress!));
     expect([shown[1], new Set(shown.slice(1)).size]).toEqual([shown[3], 1]);
-    expectWords(why('diesel-cold-1'), [`圧縮比 ${low} では、[着火の進み] が ${shown[3]} まで`], [`With a compression ratio of ${low}, the [Ignition progress] gets only to ${shown[3]}`]);
+    // ピストンが下がり始める上死点では、まだ半分も進んでいない。下がって冷える間に進んで、止まる（4A-03）
+    const [top, ...later] = [360, 375, 390].map((angle) => readingAt(run, angle));
+    expect(top!.autoignition!.progress!).toBeLessThan(marks[3]!.autoignition!.progress! / 2);
+    expect([isFalling([top!, ...later].map(({ temperature }) => temperature)), isRising([top!, ...later].map(({ autoignition }) => autoignition!.progress!))]).toEqual([true, true]);
+    expectWords(why('diesel-cold-1'), [`圧縮比 ${low} では、火が付かないうちに`, `[着火の進み] は ${shown[3]} で止まります`], [`With a compression ratio of ${low}, the piston moves down`, `the [Ignition progress] stops at ${shown[3]}`]);
     const late = play('diesel-idle-1');
     expect(eventIn(late, 'ignition')).toBeGreaterThan(eventIn(late, 'injection')! + 1);
     expectWords(why('diesel-idle-1'), ['圧縮比が高いほど、押し縮めた空気は熱くなります', '着火の遅れが尽きてから、火が付きます'], ['The higher the compression ratio, the hotter the compressed air', 'ignites once its ignition delay has run out']);
-    expectWords(why('diesel-cold-1'), ['温度が低いほど、着火の遅れは急に長くなります', 'ガスが冷え、進まなくなります'], ['The lower the temperature, the longer the ignition delay, and it grows steeply', 'before the piston moves down and the gas cools, and then it stops rising']);
+    expectWords(why('diesel-cold-1'), ['温度が低いほど、着火の遅れは急に長くなります', '火が付かないうちにピストンが下がってガスが冷え、[着火の進み] は'], ['The lower the temperature, the longer the ignition delay, and it grows steeply', 'the piston moves down and the gas cools before the fuel ignites, and the [Ignition progress] stops']);
   },
 
   'なぜ: 水素の 2 つの実験': () => {
@@ -442,6 +465,11 @@ describe('数と、比べの向きと、わけ（HLP-08〜10、付録 J.1・J.2�
     done.add(name);
   };
   it.each(Object.keys(checks))('%s は、エンジンから求めた値と同じ', run);
+
+  it('確かめた言葉は、1 回につき 1 か所だけを消す。同じ言葉のくり返しは残る（4A-06）', () => {
+    expect(withoutTold('1 サイクル目の 20% と、2 サイクル目の 20%', ['20%'])).toBe('1 サイクル目の  と、2 サイクル目の 20%');
+    expect(withoutTold('1 サイクル目の 20% と、2 サイクル目の 20%', ['20%', '20%'])).toBe('1 サイクル目の  と、2 サイクル目の ');
+  });
 
   it('確かめていない数と、数の言葉が、文に残っていない', () => {
     Object.keys(checks).forEach(run);

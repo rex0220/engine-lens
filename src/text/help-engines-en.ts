@@ -2,7 +2,7 @@ import type { HelpEngines } from './help-engines';
 
 // help-engines-ja.ts の英語。
 export const helpEnginesEn: HelpEngines = {
-  intro: 'How the fuels differ, the strong and weak points of the five kinds of engine, what to look for in the fifteen experiments, and why it happens. Choose an experiment under [Experiment] next to the title.',
+  intro: 'How the fuels differ, the strong and weak points of the five kinds of engine, what to look for in the fifteen experiments, and why it happens. To choose an experiment, open the [Run] screen and use the list next to the title ([Experiment]).',
   contents: 'Contents',
   back: 'Contents',
   labels: { good: 'Strong points', weak: 'Weak points', real: 'In reality', look: 'What to look for', why: 'Why' },
@@ -27,18 +27,18 @@ export const helpEnginesEn: HelpEngines = {
   features: {
     single: {
       what: 'An engine that burns gasoline in one cylinder.',
-      good: 'The simplest build. A smaller share of the heat is lost to the walls than when the same displacement is divided among several cylinders.',
+      good: 'In [Standard idle], a smaller share of the heat is lost to the walls than when the same displacement is divided among several cylinders.',
       weak: 'It gets a hard push only once in two turns. The speed fluctuates a lot, and with too little energy it cannot get over the compression ([Light flywheel], [Kick start]).',
       real: 'Gasoline engines in cars have compression ratios of 9 to 13.',
     },
     multi: {
       what: 'Engines with the displacement of [Standard idle] divided equally among several cylinders.',
-      good: 'The cylinders fire in turn, so the speed fluctuates less. When the pistons move out of step, they also cancel each other’s shaking ([Inline four], [Inline six]).',
-      weak: 'The smaller the cylinders, the larger the share of the heat lost to the walls. In cycle 10 it is 56.3% in [Standard idle] and 65.5% in [Inline six].',
+      good: 'The cylinders fire in turn, so the speed fluctuates less than in [Standard idle]. The pistons move out of step, so the cylinders of [Inline four] cancel each other’s first-order shaking, and those of [Inline six] both first and second order.',
+      weak: 'The smaller the cylinders that [Standard idle] is divided into, the larger the share of the heat lost to the walls. In cycle 10 it is 56.3% in [Standard idle] and 65.5% in [Inline six].',
     },
     diesel: {
       what: 'Engines that draw in only air, compress it hard and inject diesel fuel into the hot air.',
-      good: 'The power is set by the amount of fuel, so the intake is not throttled. In the intake stroke of cycle 1, pulling the piston down takes only 0.3 J, against 18.5 J in [Standard idle].',
+      good: 'The power is set by the amount of fuel, so the intake is not throttled. In the intake stroke of cycle 1, drawing gas in uses only 0.31 J, against 18.5 J in [Standard idle].',
       weak: 'The fuel does not ignite unless compression makes the air hot enough ([Cold start, low compression]).',
       real: 'A compression ratio of about 20 is common. The fuel economy is better than that of gasoline engines.',
     },
@@ -94,17 +94,17 @@ export const helpEnginesEn: HelpEngines = {
     'twin-1': {
       text: 'The displacement of [Standard idle] divided equally between two small cylinders. The two pistons move up and down together, and the cylinders fire in turn, 360° apart.',
       look: 'Some first-order shaking remains in [Vibration]. Set [Cylinder layout] in [Rebuild] to [Inline twin (180°)], and the first-order shaking is gone, but a [First-order couple] appears instead.',
-      why: 'When the pistons move together, their shaking forces add up. At 180°, one piston goes up while the other goes down, so the first-order forces cancel, but they act at different places, and a couple that tilts the mount appears. The cylinders fire in turn, so the speed fluctuates less than with one.',
+      why: 'When the pistons move together, their shaking forces add up. At 180°, one piston goes up while the other goes down, so the first-order forces cancel, but they act at different places, and a couple that tilts the mount appears. The cylinders fire in turn, so the speed fluctuates less than in [Standard idle].',
     },
     'four-1': {
       text: 'The same displacement divided among four cylinders. Every 180°, one of them starts its expansion stroke.',
       look: 'While the selected cylinder compresses its gas, another cylinder is expanding and adds energy. The table in [Values] shows them separately, as [This cyl.] and [Other cyl.].',
-      why: 'The strokes of the four cylinders are 180° apart, so one of them is expanding in every 180°. Energy is added just when it is being used, and the speed fluctuates less.',
+      why: 'The strokes of the four cylinders are 180° apart, so one of them is expanding in every 180°. Energy is added just when it is being used, so the speed fluctuates less than in [Standard idle].',
     },
     'six-1': {
       text: 'The same displacement divided among six cylinders. They fire every 120°, so the next cylinder starts to expand before the one before it has finished.',
       look: 'Choose [Vibration], and you see that the cylinders cancel each other’s shaking, both first and second order.',
-      why: 'The six pistons move in three pairs, 120° apart. The shaking of three evenly spaced pairs adds up to zero, both first and second order. The expansion strokes overlap without a gap, so the speed fluctuates the least of all the layouts here.',
+      why: 'The six pistons move in three pairs, 120° apart. The shaking of three evenly spaced pairs adds up to zero, both first and second order. The expansion strokes overlap without a gap, so the speed fluctuates the least of all the layouts you can choose in [Standard idle].',
     },
     'diesel-idle-1': {
       text: 'A single-cylinder engine turning slowly with a little diesel fuel injected. The compression ratio is 18, and there is no spark.',
@@ -114,7 +114,7 @@ export const helpEnginesEn: HelpEngines = {
     'diesel-cold-1': {
       text: 'A kick sets a cold diesel engine moving. The compression ratio is only 10.',
       look: 'At the injection in cycle 1, the air is at 318 ℃. The injected fuel never ignites, and in time the engine stops. Set [Compression ratio] to 18 in [Rebuild], and the fuel ignites from the very first time.',
-      why: 'The lower the temperature, the longer the ignition delay, and it grows steeply. With a compression ratio of 10, the [Ignition progress] gets only to 20% before the piston moves down and the gas cools, and then it stops rising.',
+      why: 'The lower the temperature, the longer the ignition delay, and it grows steeply. With a compression ratio of 10, the piston moves down and the gas cools before the fuel ignites, and the [Ignition progress] stops at 20%.',
     },
     'hydrogen-idle-1': {
       text: 'An engine that burns hydrogen and turns slowly. The hydrogen mixes with the air in the intake pipe before it is drawn in. The spark fires 5° before top dead center.',
